@@ -1,0 +1,44 @@
+"""Modelos de filings SEC.
+
+Idempotencia garantizada por unique constraints a nivel DB:
+re-ingestar nunca duplica filas.
+"""
+
+from django.db import models
+
+from apps.core.models import TimeStampedUUIDModel
+
+
+class Company(TimeStampedUUIDModel):
+    ticker = models.CharField(max_length=16, unique=True)
+    cik = models.CharField(max_length=10, blank=True, default="")
+    name = models.CharField(max_length=255, blank=True, default="")
+    sic = models.CharField(max_length=10, blank=True, default="")
+    exchange = models.CharField(max_length=16, blank=True, default="")
+
+    def __str__(self) -> str:
+        return self.ticker
+
+
+class Filing(TimeStampedUUIDModel):
+    company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name="filings")
+    accession_number = models.CharField(max_length=32)
+    form_type = models.CharField(max_length=16)
+    filing_date = models.DateField(null=True, blank=True)
+    period_of_report = models.DateField(null=True, blank=True)
+    primary_document = models.CharField(max_length=255, blank=True, default="")
+    source_url = models.URLField(max_length=500, blank=True, default="")
+    raw_payload = models.JSONField(default=dict)
+
+    class Meta:
+        ordering = ["-filing_date"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["company", "accession_number", "form_type"],
+                name="uniq_filing_company_acc_form",
+            )
+        ]
+        indexes = [models.Index(fields=["company", "filing_date"])]
+
+    def __str__(self) -> str:
+        return f"{self.company.ticker} {self.form_type} {self.accession_number}"

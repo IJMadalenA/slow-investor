@@ -1,0 +1,85 @@
+"""Endpoints REST de filings (Django-Ninja).
+
+Cada endpoint = serialización + delegación al service. Sin lógica de negocio aquí.
+"""
+
+from datetime import date
+
+from django.http import HttpRequest
+from django.shortcuts import get_object_or_404
+from ninja import Query, Router
+from pydantic import BaseModel, ConfigDict
+
+from apps.filings.models import Company, Filing
+from apps.filings.services.ingestion import ingest_company
+
+router = Router(tags=["filings"])
+
+
+class CompanyOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    ticker: str
+    cik: str
+    name: str
+    sic: str
+    exchange: str
+
+
+class FilingOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    accession_number: str
+    form_type: str
+    filing_date: date | None
+    period_of_report: date | None
+    primary_document: str
+    source_url: str
+
+
+class FilingFilters(BaseModel):
+    form_type: str | None = None
+    start: date | None = None
+    end: date | None = None
+
+
+class IngestOut(BaseModel):
+    ticker: str
+    fetched: int
+    created: int
+    existing: int
+    invalid: int
+
+
+@router.get("/companies/{ticker}", response=CompanyOut)
+def company_detail(request: HttpRequest, ticker: str) -> Company:
+    return get_object_or_404(Company, ticker=ticker.upper())
+
+
+@router.get("/companies/{ticker}/filings", response=list[FilingOut])
+def company_filings(
+    request: HttpRequest,
+    ticker: str,
+    filters: FilingFilters = Query(...),  # ty: ignore[call-non-callable]
+) -> list:
+    company = get_object_or_404(Company, ticker=ticker.upper())
+    qs = Filing.objects.filter(company=company)
+    if filters.form_type:
+        qs = qs.filter(form_type=filters.form_type.upper())
+    if filters.start:
+        qs = qs.filter(filing_date__gte=filters.start)
+    if filters.end:
+        qs = qs.filter(filing_date__lte=filters.end)
+    return list(qs)
+
+
+@router.post("/companies/{ticker}/ingest", response=IngestOut)
+def company_ingest(request: HttpRequest, ticker: str) -> IngestOut:
+    result = ingest_company(ticker)
+    return IngestOut(
+        ticker=result.company.ticker,
+        fetched=result.stats.fetched,
+        created=result.stats.created,
+        existing=result.stats.existing,
+        invalid=result.stats.invalid,
+    )
