@@ -1,0 +1,101 @@
+{
+  "name": "Daily SEC Ingestion + Ratios",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerTimes": {
+                "item": [
+                  {
+                    "mode": "everyDay",
+                    "hour": 2,
+                    "minute": 0
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000001",
+      "name": "Daily Cron 02:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Tickers de prueba fase 1\nconst tickers = ['AAPL', 'MSFT', 'ASML'];\nreturn tickers.map((ticker) => ({ json: { ticker } }));"
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000002",
+      "name": "Build tickers",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://web:8000/api/v1/companies/{{ $json.ticker }}/ingest",
+        "sendBody": false,
+        "options": {}
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000003",
+      "name": "Ingest filings",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, 0]
+    },
+    {
+      "parameters": {
+        "url": "http://web:8000/api/v1/companies/{{ $('Build tickers').item.json.ticker }}/ratios",
+        "options": {}
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000004",
+      "name": "Fetch ratios",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [660, 0]
+    }
+  ],
+  "connections": {
+    "Daily Cron 02:00": {
+      "main": [
+        [
+          {
+            "node": "Build tickers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build tickers": {
+      "main": [
+        [
+          {
+            "node": "Ingest filings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ingest filings": {
+      "main": [
+        [
+          {
+            "node": "Fetch ratios",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
