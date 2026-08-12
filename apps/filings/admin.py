@@ -1,0 +1,49 @@
+from __future__ import annotations
+
+from django.contrib import admin
+from unfold.admin import ModelAdmin
+from unfold.decorators import display
+
+from apps.filings.models import Company, Filing, FilingDocument
+
+
+@admin.register(Company)
+class CompanyAdmin(ModelAdmin):
+    list_display = ("ticker", "cik", "name", "exchange", "sic")
+    search_fields = ("ticker", "cik", "name")
+    ordering = ("ticker",)
+
+
+@admin.register(Filing)
+class FilingAdmin(ModelAdmin):
+    list_display = (
+        "company_ticker",
+        "form_type",
+        "filing_date",
+        "period_of_report",
+        "accession_number",
+    )
+    list_filter = ("form_type", "filing_date")
+    search_fields = ("company__ticker", "accession_number")
+    ordering = ("-filing_date",)
+    compressed_fields = True
+
+    @display(description="Ticker", ordering="company__ticker")
+    def company_ticker(self, obj: Filing) -> str:
+        return obj.company.ticker
+
+
+@admin.register(FilingDocument)
+class FilingDocumentAdmin(ModelAdmin):
+    list_display = ("filing_ticker", "document_type", "char_count", "created_at")
+    search_fields = ("filing__company__ticker",)
+    readonly_fields = ("full_text",)
+    compressed_fields = True
+
+    @display(description="Ticker", ordering="filing__company__ticker")
+    def filing_ticker(self, obj: FilingDocument) -> str:
+        return obj.filing.company.ticker
+
+    @display(description="Chars")
+    def char_count(self, obj: FilingDocument) -> int:
+        return len(obj.full_text)

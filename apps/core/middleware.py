@@ -8,14 +8,14 @@ from django.http import HttpRequest, HttpResponse, JsonResponse
 
 
 class ApiKeyMiddleware:
-    PUBLIC_PATHS = ("/health",)
+    PUBLIC_PATHS = ("/health", "/admin")
 
     def __init__(self, get_response: Callable[[HttpRequest], HttpResponse]) -> None:
         self.get_response = get_response
 
     def __call__(self, request: HttpRequest) -> HttpResponse:
         api_key = settings.API_KEY
-        if not api_key or request.path in self.PUBLIC_PATHS:
+        if not api_key or any(request.path.startswith(p) for p in self.PUBLIC_PATHS):
             return self.get_response(request)
         supplied = request.headers.get("X-API-Key", "")
         if not hmac.compare_digest(supplied, api_key):

@@ -13,6 +13,7 @@ dependencies = [
     "pydantic-settings>=2.4,<3",
     "gunicorn>=23,<24",
     "uvicorn[standard]>=0.34",
+    "django-unfold>=0.104,<0.105",
 ]
 
 [dependency-groups]
