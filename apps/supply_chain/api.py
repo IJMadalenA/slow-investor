@@ -9,9 +9,9 @@ router = Router(tags=["supply-chain"])
 
 
 @router.post("/companies/{ticker}/supply-chain/analyze", response=svc.SupplyChainResult)
-def analyze(request, ticker: str) -> svc.SupplyChainResult:
+def analyze(request, ticker: str, refresh: bool = False) -> svc.SupplyChainResult:
     try:
-        return svc.analyze_company(ticker)
+        return svc.analyze_company(ticker, refresh=refresh)
     except FilingNotFoundError as exc:
         raise HttpError(404, str(exc)) from exc
     except LLMError as exc:

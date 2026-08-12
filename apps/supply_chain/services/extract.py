@@ -139,14 +139,28 @@ def _analyze_with_retry(schema: type[BusinessAnalysis | RiskAnalysis], system: s
     raise LLMError(f"respuesta LLM inválida tras 2 intentos: {last_exc}") from last_exc
 
 
-def analyze_company(ticker: str) -> SupplyChainResult:
-    """Analiza el último 10-K/20-F del ticker: 2 llamadas LLM + persistencia."""
+def analyze_company(ticker: str, *, refresh: bool = False) -> SupplyChainResult:
+    """Analiza el último 10-K/20-F del ticker: 2 llamadas LLM + persistencia.
+
+    Si ya existe una extracción para el mismo filing, devuelve la existente
+    con status="cached" (cero llamadas LLM). refresh=True fuerza re-análisis.
+    """
     context = get_latest_annual_context(ticker)
     filing = Filing.objects.filter(
         company__ticker=context.ticker, accession_number=context.accession_number
     ).first()
     if filing is None:
         raise FilingNotFoundError(ticker)
+    if not refresh:
+        cached = (
+            Extraction.objects.filter(company=filing.company, filing=filing)
+            .order_by("-created_at")
+            .first()
+        )
+        if cached is not None:
+            result = _to_result(cached)
+            result.status = "cached"
+            return result
     from django.conf import settings
 
     model = settings.OPENROUTER_MODEL

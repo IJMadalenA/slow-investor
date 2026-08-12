@@ -199,7 +199,31 @@ def test_analyze_validation_fails_both(
 
 
 @pytest.mark.django_db
-def test_double_analyze_creates_two_rows(
+def test_reanalyze_same_filing_returns_cached(
+    monkeypatch: pytest.MonkeyPatch, company: Company, filing: Filing
+) -> None:
+    monkeypatch.setattr(svc, "get_latest_annual_context", lambda ticker: _fake_context())
+    with LLM_SETTINGS, respx.mock(base_url="http://llm.test") as router:
+        route = router.post("/chat/completions").mock(
+            side_effect=[
+                httpx.Response(
+                    200, json={"choices": [{"message": {"content": json.dumps(BUSINESS_OK)}}]}
+                ),
+                httpx.Response(
+                    200, json={"choices": [{"message": {"content": json.dumps(RISKS_OK)}}]}
+                ),
+            ]
+        )
+        first = svc.analyze_company("aapl")
+        second = svc.analyze_company("aapl")
+    assert first.status == "ok"
+    assert second.status == "cached"
+    assert Extraction.objects.count() == 1
+    assert route.call_count == 2
+
+
+@pytest.mark.django_db
+def test_refresh_forces_new_row(
     monkeypatch: pytest.MonkeyPatch, company: Company, filing: Filing
 ) -> None:
     monkeypatch.setattr(svc, "get_latest_annual_context", lambda ticker: _fake_context())
@@ -221,8 +245,9 @@ def test_double_analyze_creates_two_rows(
             ]
         )
         svc.analyze_company("aapl")
-        svc.analyze_company("aapl")
+        result = svc.analyze_company("aapl", refresh=True)
     assert Extraction.objects.count() == 2
+    assert result.status == "ok"
 
 
 @pytest.mark.django_db
@@ -280,7 +305,7 @@ def test_api_analyze_200(
         customers=[],
         risks=[],
     )
-    monkeypatch.setattr(svc, "analyze_company", lambda ticker: result)
+    monkeypatch.setattr(svc, "analyze_company", lambda ticker, refresh=False: result)
     resp = client.post("/api/v1/companies/aapl/supply-chain/analyze")
     assert resp.status_code == 200
     assert resp.json()["ticker"] == "AAPL"
@@ -288,7 +313,7 @@ def test_api_analyze_200(
 
 @pytest.mark.django_db
 def test_api_analyze_404(monkeypatch: pytest.MonkeyPatch, client) -> None:
-    def boom(ticker: str) -> svc.SupplyChainResult:
+    def boom(ticker: str, *, refresh: bool = False) -> svc.SupplyChainResult:
         raise FilingNotFoundError(ticker)
 
     monkeypatch.setattr(svc, "analyze_company", boom)
@@ -298,7 +323,7 @@ def test_api_analyze_404(monkeypatch: pytest.MonkeyPatch, client) -> None:
 
 @pytest.mark.django_db
 def test_api_analyze_503(monkeypatch: pytest.MonkeyPatch, client) -> None:
-    def boom(ticker: str) -> svc.SupplyChainResult:
+    def boom(ticker: str, *, refresh: bool = False) -> svc.SupplyChainResult:
         raise LLMError("sin key")
 
     monkeypatch.setattr(svc, "analyze_company", boom)

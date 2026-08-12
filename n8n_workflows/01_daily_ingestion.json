@@ -58,6 +58,22 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [660, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://web:8000/api/v1/companies/{{ $('Build tickers').item.json.ticker }}/supply-chain/analyze",
+        "sendBody": false,
+        "options": {
+          "timeout": 300000
+        },
+        "onError": "continueRegularOutput"
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000005",
+      "name": "Analyze supply chain",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [880, 0]
     }
   ],
   "connections": {
@@ -88,6 +104,17 @@
         [
           {
             "node": "Fetch ratios",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch ratios": {
+      "main": [
+        [
+          {
+            "node": "Analyze supply chain",
             "type": "main",
             "index": 0
           }
