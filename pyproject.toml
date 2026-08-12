@@ -9,6 +9,7 @@ dependencies = [
     "openbb>=4.7,<5",
     "openbb-sec>=1.6,<2",
     "psycopg[binary]>=3.2,<4",
+    "requests>=2.32,<3",
     "pydantic-settings>=2.4,<3",
     "gunicorn>=23,<24",
     "uvicorn[standard]>=0.34",

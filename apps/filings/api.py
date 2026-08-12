@@ -8,9 +8,11 @@ from datetime import date
 from django.http import HttpRequest
 from django.shortcuts import get_object_or_404
 from ninja import Query, Router
+from ninja.errors import HttpError
 from pydantic import BaseModel, ConfigDict
 
 from apps.filings.models import Company, Filing
+from apps.filings.services import document as document_svc
 from apps.filings.services.ingestion import ingest_company
 
 router = Router(tags=["filings"])
@@ -51,6 +53,16 @@ class IngestOut(BaseModel):
     invalid: int
 
 
+class FilingContextOut(BaseModel):
+    ticker: str
+    accession_number: str
+    form_type: str
+    filing_date: date | None
+    primary_document: str
+    sections: dict[str, str]
+    char_counts: dict[str, int]
+
+
 @router.get("/companies/{ticker}", response=CompanyOut)
 def company_detail(request: HttpRequest, ticker: str) -> Company:
     return get_object_or_404(Company, ticker=ticker.upper())
@@ -83,3 +95,12 @@ def company_ingest(request: HttpRequest, ticker: str) -> IngestOut:
         existing=result.stats.existing,
         invalid=result.stats.invalid,
     )
+
+
+@router.get("/companies/{ticker}/filings/latest-10k/context", response=FilingContextOut)
+def latest_10k_context(request: HttpRequest, ticker: str) -> FilingContextOut:
+    try:
+        ctx = document_svc.get_latest_annual_context(ticker)
+    except document_svc.FilingNotFoundError:
+        raise HttpError(404, f"sin 10-K/20-F ingerido para {ticker.upper()}") from None
+    return FilingContextOut(**document_svc.filing_context_to_dict(ctx))

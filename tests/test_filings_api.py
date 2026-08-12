@@ -65,3 +65,43 @@ def test_ingest_endpoint(monkeypatch: pytest.MonkeyPatch, client) -> None:
     assert body["created"] == 0
     assert body["existing"] == 1
     assert Filing.objects.count() == 1
+
+
+@pytest.mark.django_db
+def test_latest_10k_context_endpoint(monkeypatch: pytest.MonkeyPatch, client) -> None:
+    import apps.filings.services.document as doc_svc
+
+    company = Company.objects.create(ticker="AAPL")
+    Filing.objects.create(
+        company=company,
+        accession_number="0000320193-25-000079",
+        form_type="10-K",
+        filing_date="2025-10-31",
+        primary_document="aapl-20250927.htm",
+        source_url="https://www.sec.gov/Archives/edgar/data/320193/0000320193-25-000079-index.htm",
+    )
+    monkeypatch.setattr(
+        doc_svc,
+        "fetch_document_text",
+        lambda filing, fetcher=None: (
+            "Item 1. Business\nWe sell widgets.\nItem 1A. Risk Factors\nRisks.\n"
+        ),
+    )
+    resp = client.get("/api/v1/companies/AAPL/filings/latest-10k/context")
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["form_type"] == "10-K"
+    assert "We sell widgets." in body["sections"]["business"]
+    assert body["char_counts"]["business"] > 0
+    assert body["char_counts"]["risk_factors"] > 0
+
+
+@pytest.mark.django_db
+def test_latest_10k_context_404_no_company(client) -> None:
+    assert client.get("/api/v1/companies/NOPE/filings/latest-10k/context").status_code == 404
+
+
+@pytest.mark.django_db
+def test_latest_10k_context_404_no_annual_forms(client) -> None:
+    Company.objects.create(ticker="AAPL")
+    assert client.get("/api/v1/companies/AAPL/filings/latest-10k/context").status_code == 404

@@ -42,3 +42,17 @@ class Filing(TimeStampedUUIDModel):
 
     def __str__(self) -> str:
         return f"{self.company.ticker} {self.form_type} {self.accession_number}"
+
+
+class FilingDocument(TimeStampedUUIDModel):
+    """Texto completo del documento primario de un filing (sanitizado).
+
+    La DB es el caché: se fetcha una vez por filing.
+    """
+
+    filing = models.OneToOneField(Filing, on_delete=models.CASCADE, related_name="document")
+    document_type = models.CharField(max_length=16)
+    full_text = models.TextField(blank=True, default="")
+
+    def __str__(self) -> str:
+        return f"{self.filing.company.ticker} {self.document_type} document"
