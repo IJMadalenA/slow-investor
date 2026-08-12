@@ -1,0 +1,7 @@
+[[repos]]
+repo = "local"
+hooks = [
+  { id = "ruff-format", name = "ruff format", entry = "uv run ruff format", language = "system", files = "\\.py$" },
+  { id = "ruff-check", name = "ruff check", entry = "uv run ruff check --fix", language = "system", files = "\\.py$" },
+  { id = "ty-check", name = "ty check", entry = "uv run ty check", language = "system", pass_filenames = false },
+]

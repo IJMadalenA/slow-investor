@@ -1,0 +1,55 @@
+[project]
+name = "slow-investor"
+version = "0.1.0"
+description = "Data engine: análisis fundamental y filings SEC para inversión Deep Value"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+    "django>=5.2,<5.3",
+    "django-ninja>=1.6,<2",
+    "openbb>=4.7,<5",
+    "openbb-sec>=1.6,<2",
+    "psycopg[binary]>=3.2,<4",
+    "pydantic-settings>=2.4,<3",
+    "gunicorn>=23,<24",
+    "uvicorn[standard]>=0.34",
+]
+
+[dependency-groups]
+dev = [
+    "ruff>=0.15,<0.16",
+    "ty>=0.0.70",
+    "prek>=0.4",
+    "pytest>=8.3",
+    "pytest-django>=4.9",
+    "respx>=0.22",
+    "django-stubs>=5.2",
+    "ipython",
+]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "config.settings.test"
+pythonpath = ["."]
+python_files = ["test_*.py"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["**/migrations/**"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "N", "UP", "B", "SIM", "C4", "RUF", "ASYNC", "PIE", "PT"]
+
+[tool.ruff.lint.per-file-ignores]
+"config/settings/*.py" = ["E501", "F403"]
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.ty.environment]
+python-version = "3.12"
+
+[tool.ty.src]
+exclude = ["**/migrations"]
