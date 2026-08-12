@@ -16,6 +16,9 @@ class Env(BaseSettings):
     api_key: str = ""
     database_url: str = "postgres://slow_investor:slow_investor@localhost:5432/slow_investor"
     allowed_hosts: str = "*"
+    openrouter_api_key: str = ""
+    openrouter_model: str = "deepseek/deepseek-v4-flash"
+    openrouter_base_url: str = "https://openrouter.ai/api/v1"
 
 
 env = Env()
@@ -38,6 +41,9 @@ SECRET_KEY = env.secret_key
 DEBUG = env.debug
 API_KEY = env.api_key
 ALLOWED_HOSTS = [h.strip() for h in env.allowed_hosts.split(",") if h.strip()]
+OPENROUTER_API_KEY = env.openrouter_api_key
+OPENROUTER_MODEL = env.openrouter_model
+OPENROUTER_BASE_URL = env.openrouter_base_url
 
 INSTALLED_APPS = [
     "unfold",
@@ -51,6 +57,7 @@ INSTALLED_APPS = [
     "apps.core",
     "apps.filings",
     "apps.fundamentals",
+    "apps.supply_chain",
 ]
 
 MIDDLEWARE = [

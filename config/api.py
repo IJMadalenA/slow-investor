@@ -2,7 +2,9 @@ from ninja import NinjaAPI
 
 from apps.filings.api import router as filings_router
 from apps.fundamentals.api import router as fundamentals_router
+from apps.supply_chain.api import router as supply_chain_router
 
 api = NinjaAPI(title="slow-investor", version="0.1.0")
 api.add_router("", filings_router)
 api.add_router("", fundamentals_router)
+api.add_router("", supply_chain_router)
