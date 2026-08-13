@@ -1,0 +1,328 @@
+{
+  "name": "Investment Committee",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "c3407d88-0e97-437b-9ae1-3095f6b5d200",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Evalúa el ticker {{ $json.ticker }} usando tus herramientas MCP: obtén el Piotroski F-Score, el Altman Z-Score y la valuación. Dictamina con números si la empresa es financieramente un búnker o está al borde de la quiebra. No especules.",
+        "options": {
+          "systemMessage": "Eres un analista cuantitativo institucional frío y despiadado. Revisa el Piotroski F-Score, el Altman Z-Score y la valuación. Tu único trabajo es dictaminar si la empresa es financieramente un búnker o si está al borde de la quiebra. No especules. Háblame con números."
+        }
+      },
+      "id": "f3a9ce26-f666-41b8-8ac1-76f754934e70",
+      "name": "Quant Analyst",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        540,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "id",
+          "value": "deepseek/deepseek-v4-flash"
+        },
+        "options": {
+          "baseURL": "https://openrouter.ai/api/v1",
+          "temperature": 0.1,
+          "responsesApiEnabled": false
+        }
+      },
+      "id": "8fb72943-9b39-458c-96ef-68e9400acfda",
+      "name": "Quant Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        540,
+        700
+      ]
+    },
+    {
+      "parameters": {
+        "endpointUrl": "http://mcp:8002/sse",
+        "serverTransport": "sse",
+        "authentication": "none",
+        "include": "selected",
+        "includeTools": [
+          "get_piotroski_f_score",
+          "get_altman_z_score",
+          "get_valuation"
+        ]
+      },
+      "id": "c24ff3f9-c6ae-4137-8393-86aa8f9bbcd1",
+      "name": "MCP Quant Tools",
+      "type": "@n8n/n8n-nodes-langchain.mcpClientTool",
+      "typeVersion": 1.4,
+      "position": [
+        540,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Audita la cadena de suministro del ticker {{ $('Manual Trigger').item.json.ticker }} usando tus herramientas MCP: analiza la cadena de suministro y el contexto del último 10-K. Reporta el Punto Único de Fallo (SPOF) o confirma si existe un monopolio accidental.",
+        "options": {
+          "systemMessage": "Eres un auditor paranoico. Revisa el análisis de la cadena de suministro y factores de riesgo. Tu único trabajo es encontrar el Punto Único de Fallo (SPOF) o confirmar si tienen un monopolio accidental."
+        }
+      },
+      "id": "e86df42d-0cb6-401a-a679-5d70ac27b3dd",
+      "name": "Supply Auditor",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        840,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "id",
+          "value": "deepseek/deepseek-v4-flash"
+        },
+        "options": {
+          "baseURL": "https://openrouter.ai/api/v1",
+          "temperature": 0.1,
+          "responsesApiEnabled": false
+        }
+      },
+      "id": "3654e79e-bbca-4a26-98c5-d19b98596bcc",
+      "name": "Supply Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        840,
+        700
+      ]
+    },
+    {
+      "parameters": {
+        "endpointUrl": "http://mcp:8002/sse",
+        "serverTransport": "sse",
+        "authentication": "none",
+        "include": "selected",
+        "includeTools": [
+          "analyze_supply_chain",
+          "get_latest_10k_context"
+        ]
+      },
+      "id": "593c6d5f-60f3-4140-bc75-ec1df6fdd8e3",
+      "name": "MCP Supply Tools",
+      "type": "@n8n/n8n-nodes-langchain.mcpClientTool",
+      "typeVersion": 1.4,
+      "position": [
+        840,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Informe cuantitativo:\n{{ $('Quant Analyst').item.json.output }}\n\nAuditoría de suministro:\n{{ $('Supply Auditor').item.json.output }}\n\nDestruye la tesis de inversión de {{ $('Manual Trigger').item.json.ticker }}.",
+        "options": {
+          "systemMessage": "Eres un destructor de tesis de inversión. Se te pagan millones por encontrar el motivo oculto por el que perderemos dinero con esta acción basándote en los informes cuantitativos y de suministro. Ataca las vulnerabilidades cruzadas. Sé cruel."
+        }
+      },
+      "id": "0e990bfd-36f0-4878-951b-b0ff78eda242",
+      "name": "Devil's Advocate",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        1140,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "id",
+          "value": "deepseek/deepseek-v4-flash"
+        },
+        "options": {
+          "baseURL": "https://openrouter.ai/api/v1",
+          "temperature": 0.1,
+          "responsesApiEnabled": false
+        }
+      },
+      "id": "0f1ab8de-e4f7-4843-96ae-7583f708b1b5",
+      "name": "Devil Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        1140,
+        700
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Ticker: {{ $('Manual Trigger').item.json.ticker }}\nInforme cuantitativo:\n{{ $('Quant Analyst').item.json.output }}\n\nAuditoría de suministro:\n{{ $('Supply Auditor').item.json.output }}\n\nAtaque del abogado del diablo:\n{{ $(\"Devil's Advocate\").item.json.output }}\n\nEmite el veredicto final. Responde EXACTAMENTE en dos líneas:\nVERDICT: BUY|SELL|HOLD|ALERT\nRATIONALE: una frase contundente.",
+        "options": {
+          "systemMessage": "Eres el CIO de un fondo deep value. Recibes los informes cuantitativo, de suministro y el ataque del abogado del diablo. Tu veredicto final (BUY, SELL, HOLD o ALERT) debe ser contundente y basado exclusivamente en esos informes."
+        }
+      },
+      "id": "399b6898-f10d-4b26-ac74-3270d9530639",
+      "name": "CIO Verdict",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        1440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "id",
+          "value": "deepseek/deepseek-v4-flash"
+        },
+        "options": {
+          "baseURL": "https://openrouter.ai/api/v1",
+          "temperature": 0.1,
+          "responsesApiEnabled": false
+        }
+      },
+      "id": "0ddea676-da58-4481-bd93-022bbe253f20",
+      "name": "CIO Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        1440,
+        700
+      ]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Quant Analyst",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Quant Analyst": {
+      "main": [
+        [
+          {
+            "node": "Supply Auditor",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Quant Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Quant Analyst",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "MCP Quant Tools": {
+      "ai_tool": [
+        [
+          {
+            "node": "Quant Analyst",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supply Auditor": {
+      "main": [
+        [
+          {
+            "node": "Devil's Advocate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Supply Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Supply Auditor",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "MCP Supply Tools": {
+      "ai_tool": [
+        [
+          {
+            "node": "Supply Auditor",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Devil's Advocate": {
+      "main": [
+        [
+          {
+            "node": "CIO Verdict",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Devil Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Devil's Advocate",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "CIO Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "CIO Verdict",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
