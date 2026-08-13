@@ -49,6 +49,9 @@ POST /api/v1/companies/{ticker}/prices/ingest
 GET  /api/v1/companies/{ticker}/valuation                        # P/E, P/B, P/S, EV/EBITDA, etc. on-the-fly
 POST /api/v1/companies/{ticker}/supply-chain/analyze?refresh=&model=
 GET  /api/v1/companies/{ticker}/supply-chain
+GET  /api/v1/companies/{ticker}/scoring                        # Piotroski F-Score + Altman Z-Score
+GET  /api/v1/portfolio/positions                               # posiciones ACTIVAS (solo lectura)
+GET  /api/v1/portfolio/positions/{ticker}                      # lotes activos de un ticker
 GET  /api/docs
 ```
 
@@ -72,6 +75,27 @@ sin datos duros → HOLD/ALERT por defecto.
 Golden set (benchmark, `golden_set.json`): AAPL/NVDA/ASML = FRAGILE ALERT, MSFT/AMZN = HOLD,
 FN (Fabrinet) = HIDDEN BUY. Eval T11 (3 modelos, 6 tickers): deepseek-v4-flash 66.7% a $0.024,
 qwen3-30b-a3b 66.7% a $0.090, gemini-2.5-flash 50% a $0.059 — deepseek gana en coste con igual accuracy.
+
+## Skills Deterministas (scoring)
+
+Matemática pura, cero IA. `GET /api/v1/companies/{ticker}/scoring` devuelve sobre el último
+anual (10-K) y el anterior:
+
+- `piotroski_score` (0-9) — rentabilidad, apalancamiento/liquidez y eficiencia. `None` si falta
+  cualquier dato crítico (nada de scores parciales engañosos).
+- `altman_z_score` + `altman_zone` — Z público no financiero: safe (>2.99), grey (1.81-2.99),
+  distress (<1.81). `None` ante market cap inválido o componentes ausentes.
+
+Funciones puras en `apps/fundamentals/services/scoring.py` con defensas anti-NaN/Inf/None y
+divisiones por cero blindadas.
+
+## Portfolio (solo lectura)
+
+`apps/portfolio` expone las posiciones del inversor (`Position`: precio medio, acciones,
+fecha de entrada, status ACTIVE/CLOSED) vía `GET /portfolio/positions` y
+`/portfolio/positions/{ticker}`. Sin endpoints de escritura: las filas se inyectan
+manualmente desde NocoDB (misma Postgres). El orquestador las lee para evaluar margen
+de seguridad contra `/valuation` y `/scoring`.
 
 ## Calidad
 
