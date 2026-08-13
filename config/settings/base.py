@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from urllib.parse import urlparse
 
+from django.urls import reverse_lazy
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
@@ -113,11 +114,108 @@ UNFOLD = {
         "navigation": [
             {
                 "title": "Dashboard",
+                "separator": True,
                 "items": [
                     {
                         "title": "Panorama",
                         "icon": "dashboard",
                         "link": "/admin/dashboard/",
+                    },
+                ],
+            },
+            {
+                "title": "Filings",
+                "separator": True,
+                "items": [
+                    {
+                        "title": "Companies",
+                        "icon": "domain",
+                        "link": reverse_lazy("admin:filings_company_changelist"),
+                    },
+                    {
+                        "title": "Filings SEC",
+                        "icon": "description",
+                        "link": reverse_lazy("admin:filings_filing_changelist"),
+                    },
+                    {
+                        "title": "Filing Documents",
+                        "icon": "folder_open",
+                        "link": reverse_lazy("admin:filings_filingdocument_changelist"),
+                    },
+                ],
+            },
+            {
+                "title": "Fundamentals",
+                "separator": True,
+                "items": [
+                    {
+                        "title": "Statements",
+                        "icon": "table_chart",
+                        "link": reverse_lazy("admin:fundamentals_statement_changelist"),
+                    },
+                ],
+            },
+            {
+                "title": "Market",
+                "separator": True,
+                "items": [
+                    {
+                        "title": "Precios diarios",
+                        "icon": "bar_chart",
+                        "link": reverse_lazy("admin:market_dailyprice_changelist"),
+                    },
+                ],
+            },
+            {
+                "title": "Portfolio",
+                "separator": True,
+                "items": [
+                    {
+                        "title": "Posiciones",
+                        "icon": "payments",
+                        "link": reverse_lazy("admin:portfolio_position_changelist"),
+                    },
+                ],
+            },
+            {
+                "title": "Supply Chain",
+                "separator": True,
+                "items": [
+                    {
+                        "title": "Extracciones",
+                        "icon": "hub",
+                        "link": reverse_lazy("admin:supply_chain_extraction_changelist"),
+                    },
+                    {
+                        "title": "Menciones proveedores",
+                        "icon": "local_shipping",
+                        "link": reverse_lazy("admin:supply_chain_suppliermention_changelist"),
+                    },
+                    {
+                        "title": "Menciones clientes",
+                        "icon": "group",
+                        "link": reverse_lazy("admin:supply_chain_customermention_changelist"),
+                    },
+                    {
+                        "title": "Menciones riesgos",
+                        "icon": "warning",
+                        "link": reverse_lazy("admin:supply_chain_riskmention_changelist"),
+                    },
+                ],
+            },
+            {
+                "title": "Accesos",
+                "separator": True,
+                "items": [
+                    {
+                        "title": "Usuarios",
+                        "icon": "manage_accounts",
+                        "link": reverse_lazy("admin:auth_user_changelist"),
+                    },
+                    {
+                        "title": "Grupos",
+                        "icon": "groups",
+                        "link": reverse_lazy("admin:auth_group_changelist"),
                     },
                 ],
             },

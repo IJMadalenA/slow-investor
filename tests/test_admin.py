@@ -53,6 +53,16 @@ def test_dashboard_requires_login(client: Client, db) -> None:
     assert response.status_code == 302
 
 
+def test_sidebar_sections(client: Client, db, admin_user: User) -> None:
+    client.force_login(admin_user)
+    content = client.get("/admin/").content.decode()
+    assert "Panorama" in content
+    assert "Filings" in content
+    assert "Posiciones" in content
+    assert "Supply Chain" in content
+    assert "Precios diarios" in content
+
+
 def test_dashboard_renders(client: Client, db, admin_user: User) -> None:
     from apps.filings.models import Company
     from apps.portfolio.models import Position

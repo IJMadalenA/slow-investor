@@ -12,6 +12,13 @@ from apps.market.models import DailyPrice
 from apps.portfolio.models import Position
 from apps.supply_chain.models import Extraction
 
+VERDICT_COLORS = {
+    "HIDDEN BUY": "text-green-700",
+    "CONTRARIAN SELL": "text-red-600",
+    "FRAGILE ALERT": "text-orange-700",
+    "HOLD": "text-blue-700",
+}
+
 
 def dashboard(request: HttpRequest) -> HttpResponse:
     stats = {
@@ -29,7 +36,7 @@ def dashboard(request: HttpRequest) -> HttpResponse:
         .distinct("company_id")
         .values("company_id", "close")
     }
-    portfolio_rows = []
+    portfolio_rows: list[list[dict | str]] = []
     for position in positions:
         close = latest_close.get(position.company_id)
         pnl = None
@@ -39,20 +46,52 @@ def dashboard(request: HttpRequest) -> HttpResponse:
                 / float(position.average_buy_price)
                 * 100
             )
-        portfolio_rows.append(
-            {
-                "ticker": position.company.ticker,
-                "average_buy_price": position.average_buy_price,
-                "shares": position.shares,
-                "entry_date": position.entry_date,
-                "close": close,
-                "pnl": pnl,
+        if pnl is None:
+            pnl_cell: dict | str = {"content": "—", "class": "text-font-subtle"}
+        else:
+            pnl_cell = {
+                "content": f"{pnl:+.2f}%",
+                "class": "font-semibold text-green-700"
+                if pnl >= 0
+                else "font-semibold text-red-600",
             }
+        portfolio_rows.append(
+            [
+                position.company.ticker,
+                str(position.average_buy_price),
+                str(position.shares),
+                position.entry_date.strftime("%Y-%m-%d"),
+                {"content": f"{close:.2f}" if close is not None else "—"},
+                pnl_cell,
+            ]
         )
+    portfolio_table = {
+        "headers": ["Ticker", "Precio medio", "Shares", "Entrada", "Último", "P&L"],
+        "rows": portfolio_rows,
+    }
 
-    latest_verdicts = list(
-        Extraction.objects.select_related("company", "filing").order_by("-created_at")[:5]
-    )
+    verdict_rows: list[list[dict | str]] = []
+    for extraction in Extraction.objects.select_related("company", "filing").order_by(
+        "-created_at"
+    )[:5]:
+        verdict_rows.append(
+            [
+                extraction.company.ticker,
+                extraction.filing.form_type,
+                {
+                    "content": extraction.strategic_verdict,
+                    "class": (
+                        f"font-semibold {VERDICT_COLORS.get(extraction.strategic_verdict, '')}"
+                    ),
+                },
+                {"content": extraction.verdict_rationale, "class": "text-font-subtle"},
+                extraction.created_at.strftime("%Y-%m-%d %H:%M"),
+            ]
+        )
+    verdicts_table = {
+        "headers": ["Ticker", "Filing", "Veredicto", "Motivo", "Fecha"],
+        "rows": verdict_rows,
+    }
 
     return render(
         request,
@@ -60,8 +99,11 @@ def dashboard(request: HttpRequest) -> HttpResponse:
         {
             "title": "Panorama",
             "stats": stats,
-            "portfolio_rows": portfolio_rows,
-            "latest_verdicts": latest_verdicts,
+            "portfolio_table": portfolio_table,
+            "verdicts_table": verdicts_table,
+            "has_positions": bool(portfolio_rows),
+            "has_verdicts": bool(verdict_rows),
             "teable_url": "http://localhost:8081",
+            "teable_attrs": {"target": "_blank"},
         },
     )
