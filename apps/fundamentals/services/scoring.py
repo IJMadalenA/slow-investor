@@ -11,9 +11,14 @@ La matemática no alucina: si la SEC no da el dato, no opera.
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from typing import Any
 
+from apps.fundamentals.models import Statement
 from apps.fundamentals.services.ratios import _div
+from apps.fundamentals.services.statements import common_periods
+from apps.market.models import DailyPrice
+from apps.market.services.valuation import market_cap
 
 # Campos críticos para un Piotroski completo (9/9). Cualquiera ausente,
 # None o no finito en CUALQUIERA de los dos periodos → None.
@@ -134,3 +139,47 @@ def altman_zone(z_score: float | None) -> str | None:
     if z_score < 1.81:
         return "distress"
     return "grey"
+
+
+@dataclass(frozen=True)
+class ScoringSnapshot:
+    period_end: Any
+    previous_period_end: Any | None
+    current: dict[str, Any]
+    previous: dict[str, Any]
+    market_cap: float | None
+
+
+def scoring_snapshot(company: Any) -> ScoringSnapshot | None:
+    """Últimos dos anuales completos + market cap. None si no hay statements."""
+    statements = Statement.objects.filter(company=company)
+    common = common_periods(statements)
+    if not common:
+        return None
+    period_end = common[-1]
+    previous_period_end = common[-2] if len(common) > 1 else None
+
+    def merged(period: Any) -> dict[str, Any]:
+        income = statements.get(period_end=period, statement_type="income").data
+        balance = statements.get(period_end=period, statement_type="balance").data
+        cash = statements.get(period_end=period, statement_type="cash").data
+        return {**balance, **income, **cash}
+
+    current = merged(period_end)
+    previous = merged(previous_period_end) if previous_period_end is not None else {}
+
+    latest_price = DailyPrice.objects.filter(company=company).order_by("-trade_date").first()
+    shares = current.get("weighted_ave_diluted_shares_os") or current.get(
+        "weighted_ave_basic_shares_os"
+    )
+    mcap = market_cap(
+        latest_price.close if latest_price is not None else None,
+        float(shares) if shares is not None else None,
+    )
+    return ScoringSnapshot(
+        period_end=period_end,
+        previous_period_end=previous_period_end,
+        current=current,
+        previous=previous,
+        market_cap=mcap,
+    )

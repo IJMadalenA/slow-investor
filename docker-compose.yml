@@ -49,6 +49,25 @@ services:
       retries: 5
       start_period: 20s
 
+  mcp:
+    build: .
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      DATABASE_URL: postgres://slow_investor:slow_investor@db:5432/slow_investor
+      DJANGO_SETTINGS_MODULE: config.settings.development
+    ports:
+      - "8002:8002"
+    volumes:
+      - ./config:/app/config
+      - ./apps:/app/apps
+      - ./mcp_server.py:/app/mcp_server.py
+    command: ["python", "mcp_server.py", "--transport", "sse", "--host", "0.0.0.0", "--port", "8002"]
+    depends_on:
+      db:
+        condition: service_healthy
+
   nocodb:
     image: nocodb/nocodb:latest
     environment:

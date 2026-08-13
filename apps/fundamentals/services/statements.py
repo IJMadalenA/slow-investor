@@ -83,3 +83,15 @@ def ingest_statements(
         else:
             existing += 1
     return created, existing
+
+
+def common_periods(statements: Any) -> list[Any]:
+    """Periodos con income+balance+cash completos, orden ascendente."""
+    periods = set(statements.values_list("period_end", flat=True))
+    return sorted(
+        p
+        for p in periods
+        if statements.filter(period_end=p, statement_type="income").exists()
+        and statements.filter(period_end=p, statement_type="balance").exists()
+        and statements.filter(period_end=p, statement_type="cash").exists()
+    )

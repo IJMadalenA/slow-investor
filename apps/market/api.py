@@ -1,10 +1,11 @@
 from datetime import date
 
+from django.shortcuts import get_object_or_404
 from ninja import Path, Query, Router
 from ninja.errors import HttpError
 from pydantic import BaseModel, ConfigDict
 
-from apps.fundamentals.models import Statement
+from apps.filings.models import Company
 from apps.market.models import DailyPrice
 from apps.market.services import prices as prices_svc
 from apps.market.services import valuation as valuation_svc
@@ -50,15 +51,6 @@ class ValuationOut(BaseModel):
     total_equity: float | None
 
 
-def _latest_data(company_id: str, statement_type: str) -> dict | None:
-    statement = (
-        Statement.objects.filter(company_id=company_id, statement_type=statement_type)
-        .order_by("-period_end")
-        .first()
-    )
-    return statement.data if statement else None
-
-
 @router.get("/companies/{ticker}/prices", response=list[DailyPriceOut])
 def list_prices(
     request,
@@ -94,15 +86,8 @@ def ingest_prices(
 
 @router.get("/companies/{ticker}/valuation", response=ValuationOut)
 def valuation(request, ticker: str = TickerPath):
-    price_row = prices_svc.latest_price(ticker)
-    if price_row is None:
+    company = get_object_or_404(Company, ticker=ticker.upper())
+    result = valuation_svc.valuation_snapshot(company)
+    if result is None:
         raise HttpError(404, f"no hay precios para {ticker}: ejecuta POST /prices/ingest antes")
-    company_id = price_row.company.id
-    result = valuation_svc.compute_valuation(
-        ticker,
-        price_row.close,
-        _latest_data(company_id, "income"),
-        _latest_data(company_id, "balance"),
-        _latest_data(company_id, "cash"),
-    )
     return result

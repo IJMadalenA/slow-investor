@@ -19,10 +19,9 @@ from apps.fundamentals.services.scoring import (
     altman_zone,
     calculate_altman_z_score,
     calculate_piotroski_f_score,
+    scoring_snapshot,
 )
-from apps.fundamentals.services.statements import ingest_statements
-from apps.market.models import DailyPrice
-from apps.market.services.valuation import market_cap
+from apps.fundamentals.services.statements import common_periods, ingest_statements
 
 router = Router(tags=["fundamentals"])
 
@@ -109,14 +108,7 @@ def financials_ingest(
 
 
 def _common_periods(statements: Any) -> list[Any]:
-    periods = set(statements.values_list("period_end", flat=True))
-    return sorted(
-        p
-        for p in periods
-        if statements.filter(period_end=p, statement_type="income").exists()
-        and statements.filter(period_end=p, statement_type="balance").exists()
-        and statements.filter(period_end=p, statement_type="cash").exists()
-    )
+    return common_periods(statements)
 
 
 @router.get("/companies/{ticker}/ratios", response=RatiosOut)
@@ -140,39 +132,17 @@ def ratios(request: HttpRequest, ticker: str = TickerPath) -> RatiosOut:
 @router.get("/companies/{ticker}/scoring", response=ScoringOut)
 def scoring(request: HttpRequest, ticker: str = TickerPath) -> ScoringOut:
     company = get_object_or_404(Company, ticker=ticker.upper())
-    statements = Statement.objects.filter(company=company)
-    common = _common_periods(statements)
-    if not common:
+    snapshot = scoring_snapshot(company)
+    if snapshot is None:
         raise HttpError(404, "faltan statements: ejecuta POST /financials/ingest antes")
-    period_end = common[-1]
-    previous_period_end = common[-2] if len(common) > 1 else None
-
-    def merged(period: date) -> dict[str, Any]:
-        income = statements.get(period_end=period, statement_type="income").data
-        balance = statements.get(period_end=period, statement_type="balance").data
-        cash = statements.get(period_end=period, statement_type="cash").data
-        return {**balance, **income, **cash}
-
-    current = merged(period_end)
-    previous = merged(previous_period_end) if previous_period_end is not None else {}
-
-    latest_price = DailyPrice.objects.filter(company=company).order_by("-trade_date").first()
-    shares = current.get("weighted_ave_diluted_shares_os") or current.get(
-        "weighted_ave_basic_shares_os"
-    )
-    mcap = market_cap(
-        latest_price.close if latest_price is not None else None,
-        float(shares) if shares is not None else None,
-    )
-
-    piotroski = calculate_piotroski_f_score(current, previous)
-    z_score = calculate_altman_z_score(current, mcap)
+    piotroski = calculate_piotroski_f_score(snapshot.current, snapshot.previous)
+    z_score = calculate_altman_z_score(snapshot.current, snapshot.market_cap)
     return ScoringOut(
         ticker=company.ticker,
-        period_end=period_end,
-        previous_period_end=previous_period_end,
+        period_end=snapshot.period_end,
+        previous_period_end=snapshot.previous_period_end,
         piotroski_score=piotroski,
         altman_z_score=z_score,
         altman_zone=altman_zone(z_score),
-        market_cap=mcap,
+        market_cap=snapshot.market_cap,
     )
