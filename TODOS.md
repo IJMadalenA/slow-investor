@@ -9,14 +9,11 @@ Formato: What / Why / Pros / Cons / Context / Depends.
 - **Why:** SEC XBRL no trae precios; valuación y scoring los necesitan.
 - **Context:** Implementado en `apps/market` (DailyPrice, FMP free tier, fallback cboe para símbolos premium). yfinance desechado (inestable en entornos automatizados).
 
-## 2. Empaquetado MCP server — [NEXT] (Fase 14: FastMCP)
+## 2. Empaquetado MCP server — [DONE] (Fase 14: FastMCP)
 
 - **What:** Servidor MCP (fastmcp) que expone cada service como tool para agentes LLM locales.
 - **Why:** Misión del proyecto: data engine consumible por subagentes.
-- **Pros:** Reusa services 1:1; OpenAPI ninja da los schemas; scoring/ratios/extractor SEC ya son funciones puras.
-- **Cons:** Proceso entrypoint extra; dep fastmcp; tests de tools.
-- **Context:** Tools candidatas: Piotroski, Altman, compute_ratios, extractor 10-K/20-F (context), valuation, supply-chain analyze (LLM). Entrypoint `mcp_server.py` + compose service opcional.
-- **Depends:** Nada (services listos tras F12/F13).
+- **Context:** Implementado: `mcp_server.py` con 7 tools (get_ratios, get_piotroski_f_score, get_altman_z_score, get_valuation, get_latest_10k_context, analyze_supply_chain, get_portfolio_positions), schemas Ninja reutilizados, transporte stdio + SSE (compose :8002). Verificado end-to-end con handshake real.
 
 ## 3. Capa normalizada FMP/Polygon — [OPEN]
 
