@@ -73,6 +73,8 @@ services:
     environment:
       # SQLite interno por defecto; solo desactivamos cookies seguras para HTTP local
       N8N_SECURE_COOKIE: "false"
+      # Sin esto n8n deriva su URL pública de N8N_PORT (5678) = puerto interno; OAuth/MCP fallarían
+      N8N_EDITOR_BASE_URL: "http://localhost:5681"
     ports:
       - "5681:5678"
     volumes:

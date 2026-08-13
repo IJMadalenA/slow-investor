@@ -58,6 +58,7 @@ INSTALLED_APPS = [
     "apps.filings",
     "apps.fundamentals",
     "apps.supply_chain",
+    "apps.market",
 ]
 
 MIDDLEWARE = [

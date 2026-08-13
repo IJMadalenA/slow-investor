@@ -3,30 +3,17 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import date, datetime
-from math import isfinite
+from datetime import date
 from typing import Any
 
 from openbb import obb
 
 from apps.core.services.client import fetch_cached
+from apps.core.services.json import to_json_safe
 from apps.filings.models import Company
 from apps.fundamentals.models import Statement
 
 STATEMENT_TYPES = ("income", "balance", "cash")
-
-
-def to_json_safe(value: Any) -> Any:
-    """Convierte date/datetime anidados a isoformat y NaN/Inf a None para JSONB estricto."""
-    if isinstance(value, (date, datetime)):
-        return value.isoformat()
-    if isinstance(value, float) and not isfinite(value):
-        return None
-    if isinstance(value, dict):
-        return {k: to_json_safe(v) for k, v in value.items()}
-    if isinstance(value, (list, tuple)):
-        return [to_json_safe(v) for v in value]
-    return value
 
 
 def _obb_fetch(symbol: str, statement_type: str) -> Any:
