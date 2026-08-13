@@ -7,7 +7,7 @@ from datetime import date
 
 from django.http import HttpRequest
 from django.shortcuts import get_object_or_404
-from ninja import Query, Router
+from ninja import Path, Query, Router
 from ninja.errors import HttpError
 from pydantic import BaseModel, ConfigDict
 
@@ -16,6 +16,8 @@ from apps.filings.services import document as document_svc
 from apps.filings.services.ingestion import ingest_company
 
 router = Router(tags=["filings"])
+
+TickerPath = Path(pattern=r"^[A-Za-z0-9.\-]{1,16}$")  # ty: ignore[call-non-callable]
 
 
 class CompanyOut(BaseModel):
@@ -64,14 +66,14 @@ class FilingContextOut(BaseModel):
 
 
 @router.get("/companies/{ticker}", response=CompanyOut)
-def company_detail(request: HttpRequest, ticker: str) -> Company:
+def company_detail(request: HttpRequest, ticker: str = TickerPath) -> Company:
     return get_object_or_404(Company, ticker=ticker.upper())
 
 
 @router.get("/companies/{ticker}/filings", response=list[FilingOut])
 def company_filings(
     request: HttpRequest,
-    ticker: str,
+    ticker: str = TickerPath,
     filters: FilingFilters = Query(...),  # ty: ignore[call-non-callable]
 ) -> list:
     company = get_object_or_404(Company, ticker=ticker.upper())
@@ -86,7 +88,7 @@ def company_filings(
 
 
 @router.post("/companies/{ticker}/ingest", response=IngestOut)
-def company_ingest(request: HttpRequest, ticker: str) -> IngestOut:
+def company_ingest(request: HttpRequest, ticker: str = TickerPath) -> IngestOut:
     result = ingest_company(ticker)
     return IngestOut(
         ticker=result.company.ticker,
@@ -98,7 +100,7 @@ def company_ingest(request: HttpRequest, ticker: str) -> IngestOut:
 
 
 @router.get("/companies/{ticker}/filings/latest-10k/context", response=FilingContextOut)
-def latest_10k_context(request: HttpRequest, ticker: str) -> FilingContextOut:
+def latest_10k_context(request: HttpRequest, ticker: str = TickerPath) -> FilingContextOut:
     try:
         ctx = document_svc.get_latest_annual_context(ticker)
     except document_svc.FilingNotFoundError:

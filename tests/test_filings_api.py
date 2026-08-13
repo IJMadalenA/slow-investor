@@ -105,3 +105,10 @@ def test_latest_10k_context_404_no_company(client) -> None:
 def test_latest_10k_context_404_no_annual_forms(client) -> None:
     Company.objects.create(ticker="AAPL")
     assert client.get("/api/v1/companies/AAPL/filings/latest-10k/context").status_code == 404
+
+
+@pytest.mark.django_db
+def test_invalid_ticker_returns_422_not_500(client) -> None:
+    ticker = "TOO-LONG-TICKER-XXX"
+    assert client.get(f"/api/v1/companies/{ticker}/filings").status_code == 422
+    assert client.post(f"/api/v1/companies/{ticker}/ingest").status_code == 422

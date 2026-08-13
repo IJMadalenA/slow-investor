@@ -38,7 +38,7 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "http://web:8000/api/v1/companies/{{ $json.ticker }}/ingest",
+        "url": "=http://web:8000/api/v1/companies/{{ $json.ticker }}/ingest",
         "sendBody": false,
         "options": {}
       },
@@ -50,7 +50,7 @@
     },
     {
       "parameters": {
-        "url": "http://web:8000/api/v1/companies/{{ $('Build tickers').item.json.ticker }}/ratios",
+        "url": "=http://web:8000/api/v1/companies/{{ $('Build tickers').item.json.ticker }}/ratios",
         "options": {}
       },
       "id": "a1b2c3d4-0001-4000-8000-000000000004",
@@ -62,7 +62,7 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "http://web:8000/api/v1/companies/{{ $('Build tickers').item.json.ticker }}/supply-chain/analyze",
+        "url": "=http://web:8000/api/v1/companies/{{ $('Build tickers').item.json.ticker }}/supply-chain/analyze",
         "sendBody": false,
         "options": {
           "timeout": 300000

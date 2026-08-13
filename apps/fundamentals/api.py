@@ -8,7 +8,7 @@ from typing import Literal
 
 from django.http import HttpRequest
 from django.shortcuts import get_object_or_404
-from ninja import Query, Router
+from ninja import Path, Query, Router
 from ninja.errors import HttpError
 from pydantic import BaseModel, ConfigDict
 
@@ -18,6 +18,8 @@ from apps.fundamentals.services.ratios import compute_ratios
 from apps.fundamentals.services.statements import ingest_statements
 
 router = Router(tags=["fundamentals"])
+
+TickerPath = Path(pattern=r"^[A-Za-z0-9.\-]{1,16}$")  # ty: ignore[call-non-callable]
 
 
 class StatementOut(BaseModel):
@@ -52,7 +54,7 @@ class RatiosOut(BaseModel):
 @router.get("/companies/{ticker}/financials", response=list[StatementOut])
 def financials(
     request: HttpRequest,
-    ticker: str,
+    ticker: str = TickerPath,
     filters: FinancialsFilters = Query(...),  # ty: ignore[call-non-callable]
 ) -> list:
     company = get_object_or_404(Company, ticker=ticker.upper())
@@ -70,7 +72,7 @@ StatementType = Literal["all", "income", "balance", "cash"]
 @router.post("/companies/{ticker}/financials/ingest", response=IngestFinancialsOut)
 def financials_ingest(
     request: HttpRequest,
-    ticker: str,
+    ticker: str = TickerPath,
     statement: StatementType = Query("all"),  # ty: ignore[call-non-callable]
 ) -> IngestFinancialsOut:
     symbol = ticker.upper()
@@ -90,7 +92,7 @@ def financials_ingest(
 
 
 @router.get("/companies/{ticker}/ratios", response=RatiosOut)
-def ratios(request: HttpRequest, ticker: str) -> RatiosOut:
+def ratios(request: HttpRequest, ticker: str = TickerPath) -> RatiosOut:
     company = get_object_or_404(Company, ticker=ticker.upper())
     statements = Statement.objects.filter(company=company)
     periods = set(statements.values_list("period_end", flat=True))
