@@ -46,7 +46,24 @@
       "name": "Ingest filings",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
+      "onError": "continueRegularOutput",
       "position": [440, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=http://web:8000/api/v1/companies/{{ $json.ticker }}/financials/ingest",
+        "sendBody": false,
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000006",
+      "name": "Ingest financials",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "onError": "continueRegularOutput",
+      "position": [656, 0]
     },
     {
       "parameters": {
@@ -57,7 +74,8 @@
       "name": "Fetch ratios",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [660, 0]
+      "onError": "continueRegularOutput",
+      "position": [880, 0]
     },
     {
       "parameters": {
@@ -73,7 +91,7 @@
       "name": "Analyze supply chain",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [880, 0]
+      "position": [1100, 0]
     }
   ],
   "connections": {
@@ -100,6 +118,17 @@
       ]
     },
     "Ingest filings": {
+      "main": [
+        [
+          {
+            "node": "Ingest financials",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ingest financials": {
       "main": [
         [
           {
