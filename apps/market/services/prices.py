@@ -1,4 +1,4 @@
-"""Precios históricos vía openbb-yfinance, con cache y persistencia idempotente."""
+"""Precios históricos vía openbb-fmp, con cache y persistencia idempotente."""
 
 from __future__ import annotations
 
@@ -7,6 +7,8 @@ from datetime import date, timedelta
 from typing import Any
 
 from openbb import obb
+from openbb_core.provider.utils.errors import UnauthorizedError
+from pydantic import SecretStr
 
 from apps.core.services.client import fetch_cached
 from apps.core.services.json import to_json_safe
@@ -14,10 +16,25 @@ from apps.filings.models import Company
 from apps.market.models import DailyPrice
 
 
+def _ensure_fmp_credentials() -> None:
+    from django.conf import settings
+
+    key = settings.FMP_API_KEY
+    if key and obb.user.credentials.fmp_api_key is None:  # ty: ignore[unresolved-attribute]
+        obb.user.credentials.fmp_api_key = SecretStr(key)  # ty: ignore[unresolved-attribute]  # type: ignore[assignment]
+
+
 def _obb_fetch(symbol: str, start_date: str, end_date: str) -> Any:
-    result = obb.equity.price.historical(  # ty: ignore
-        symbol=symbol, start_date=start_date, end_date=end_date, provider="yfinance"
-    )
+    _ensure_fmp_credentials()
+    try:
+        result = obb.equity.price.historical(  # ty: ignore
+            symbol=symbol, start_date=start_date, end_date=end_date, provider="fmp"
+        )
+    except UnauthorizedError:
+        # ponytail: fallback cboe (gratis, sin key) para símbolos fuera del free tier de FMP.
+        result = obb.equity.price.historical(  # ty: ignore
+            symbol=symbol, start_date=start_date, end_date=end_date, provider="cboe"
+        )
     return result.results if result is not None else None
 
 
@@ -30,7 +47,7 @@ def fetch_historical(
     fetcher: Callable[[], Any] | None = None,
 ) -> list[dict[str, Any]]:
     symbol = ticker.upper()
-    cache_key = f"openbb:yfinance:historical:{symbol}:{start_date}:{end_date}"
+    cache_key = f"openbb:prices:historical:{symbol}:{start_date}:{end_date}"
     raw = fetch_cached(
         cache_key, fetcher or (lambda: _obb_fetch(symbol, start_date, end_date)), ttl=ttl
     )

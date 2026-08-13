@@ -32,7 +32,7 @@ services:
       - ./apps:/app/apps
       - ./tests:/app/tests
       - ./manage.py:/app/manage.py
-    command: ["python", "manage.py", "runserver", "0.0.0.0:8000"]
+    command: ["python", "manage.py", "runserver", "0.0.0.0:8000", "--noreload"]
     depends_on:
       db:
         condition: service_healthy

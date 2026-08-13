@@ -3,13 +3,15 @@
 Data engine de análisis fundamental y filings SEC para inversión Deep Value.
 
 Backend Django + Django-Ninja (solo REST, cero UI). Consumidores: n8n y agentes LLM locales.
-Datos: openbb + openbb-sec (SEC EDGAR/XBRL). Postgres compartido (NocoDB inspecciona/edita).
+Datos: openbb (SEC EDGAR/XBRL sin key, FMP free tier con fallback CBOE). Postgres compartido (NocoDB inspecciona/edita).
+Análisis de cadena de suministro: LLM vía OpenRouter (modelo oficial: deepseek/deepseek-v4-flash).
 
 ## Stack
 
 - Python 3.12, UV, Django 5.2 LTS, Django-Ninja
 - PostgreSQL 16 (compartido: backend define schema vía migraciones aditivas; NocoDB copropietario)
-- openbb 4.7 + openbb-sec (única fuente de datos: SEC XBRL, sin API keys)
+- openbb 4.7: openbb-sec (filings/estados SEC, sin key), openbb-fmp (precios, free tier), openbb-cboe (fallback gratuito para símbolos premium)
+- LLM: OpenRouter (OpenAI-compatible), deepseek/deepseek-v4-flash único modelo oficial
 - Ruff (format+lint), Ty (tipado estricto), prek (hooks), pytest + pytest-django
 
 ## Quickstart
@@ -17,7 +19,7 @@ Datos: openbb + openbb-sec (SEC EDGAR/XBRL). Postgres compartido (NocoDB inspecc
 ```bash
 uv sync                          # instala deps + dev
 uv run prek install -f           # hooks git (ruff format, ruff check, ty)
-cp .env.example .env             # opcional en dev
+cp .env.example .env             # OPENROUTER_API_KEY (LLM) y OPENBB_FMP_API_KEY (precios)
 docker compose up -d --build     # web + db + nocodb + n8n
 docker compose run --rm web python manage.py migrate   # migraciones aditivas (explícito, no automático)
 ```
@@ -41,10 +43,35 @@ POST /api/v1/companies/{ticker}/ingest
 GET  /api/v1/companies/{ticker}/financials?statement=&period=
 POST /api/v1/companies/{ticker}/financials/ingest?statement=all|income|balance|cash
 GET  /api/v1/companies/{ticker}/ratios
+GET  /api/v1/companies/{ticker}/filings/latest-10k/context        # Item 1 Business + 1A Risk Factors (texto limpio)
+GET  /api/v1/companies/{ticker}/prices?start=&end=
+POST /api/v1/companies/{ticker}/prices/ingest
+GET  /api/v1/companies/{ticker}/valuation                        # P/E, P/B, P/S, EV/EBITDA, etc. on-the-fly
+POST /api/v1/companies/{ticker}/supply-chain/analyze?refresh=&model=
+GET  /api/v1/companies/{ticker}/supply-chain
 GET  /api/docs
 ```
 
 Auth: header `X-API-Key` obligatorio si `API_KEY` está seteada (desactivada en dev).
+
+## Análisis LLM (supply-chain)
+
+3 llamadas por análisis: Business → Risk → Verdict. Tier determinista (mcap ≥$200B = Tier 1,
+$5-200B = Tier 2/3) + contexto XBRL compacto (P/E, P/B, P/S, EV/EBITDA reales de los estados).
+
+Veredicto forzado y asimétrico:
+
+- `HIDDEN BUY` — proveedor estratégico infravalorado (monopolio accidental, Tier 2/3)
+- `CONTRARIAN SELL` — sobrevalorada o riesgo de suministro crítico expuesto
+- `HOLD` — sólida a precio justo
+- `FRAGILE ALERT` — mega-cap con dependencia externa peligrosa
+
+Sesgo anti-hype: los Tier 1 requieren métrica XBRL infravalorada o foso no evidente para BUY;
+sin datos duros → HOLD/ALERT por defecto.
+
+Golden set (benchmark, `golden_set.json`): AAPL/NVDA/ASML = FRAGILE ALERT, MSFT/AMZN = HOLD,
+FN (Fabrinet) = HIDDEN BUY. Eval T11 (3 modelos, 6 tickers): deepseek-v4-flash 66.7% a $0.024,
+qwen3-30b-a3b 66.7% a $0.090, gemini-2.5-flash 50% a $0.059 — deepseek gana en coste con igual accuracy.
 
 ## Calidad
 
@@ -62,8 +89,9 @@ DATABASE_URL=postgres://slow_investor:slow_investor@localhost:5433/slow_investor
 ## Arquitectura
 
 ```
-n8n (cron/orquestación) ──HTTP──▶ web (Django+Ninja) ──▶ services (puros) ──▶ openbb ──▶ SEC EDGAR
-                                        │                                              (XBRL 10-K/10-Q)
+n8n (cron/orquestación) ──HTTP──▶ web (Django+Ninja) ──▶ services (puros) ──▶ openbb ──▶ SEC EDGAR / FMP / CBOE
+                                        │   │                                        (XBRL 10-K/10-Q, precios)
+                                        │   └──▶ OpenRouter (deepseek-v4-flash) ── supply-chain analysis
                                         ▼
                               Postgres ◀── NocoDB (inspección/edición)
 ```

@@ -228,3 +228,55 @@ def test_api_valuation_full(client, company: Company) -> None:
 def test_api_valuation_404_without_price(client, company: Company) -> None:
     resp = client.get("/api/v1/companies/aapl/valuation")
     assert resp.status_code == 404
+
+
+# --- provider FMP + fallback cboe ---
+
+
+def test_ensure_fmp_credentials_sets_secret() -> None:
+    from openbb import obb
+
+    from apps.market.services.prices import _ensure_fmp_credentials
+
+    with override_settings(FMP_API_KEY="test-fmp-key"):
+        obb.user.credentials.fmp_api_key = None  # ty: ignore[unresolved-attribute]
+        _ensure_fmp_credentials()
+        creds = obb.user.credentials  # ty: ignore[unresolved-attribute]
+        assert creds.fmp_api_key is not None
+        assert creds.fmp_api_key.get_secret_value() == "test-fmp-key"
+        obb.user.credentials.fmp_api_key = None  # ty: ignore[unresolved-attribute]
+
+
+def test_ensure_fmp_credentials_without_key_is_noop() -> None:
+    from openbb import obb
+
+    from apps.market.services.prices import _ensure_fmp_credentials
+
+    with override_settings(FMP_API_KEY=""):
+        obb.user.credentials.fmp_api_key = None  # ty: ignore[unresolved-attribute]
+        assert _ensure_fmp_credentials() is None
+        assert obb.user.credentials.fmp_api_key is None  # ty: ignore[unresolved-attribute]
+
+
+def test_obb_fetch_falls_back_to_cboe_on_unauthorized(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from openbb import obb
+    from openbb_core.provider.utils.errors import UnauthorizedError
+
+    calls: list[dict[str, object]] = []
+
+    def fake_historical(symbol: str, start_date: object, end_date: object, provider: str) -> object:
+        calls.append({"symbol": symbol, "provider": provider})
+        if provider == "fmp":
+            raise UnauthorizedError("402 Premium Query Parameter")
+        return type("R", (), {"results": [_item()]})()
+
+    fake_router = type("R", (), {"historical": staticmethod(fake_historical)})()
+    monkeypatch.setattr(type(obb.equity), "price", fake_router)  # ty: ignore[unresolved-attribute]
+    with override_settings(CACHES=LOCMEM, FMP_API_KEY=""):
+        monkeypatch.setattr(prices_svc, "_ensure_fmp_credentials", lambda: None)
+        cache.clear()
+        result = prices_svc._obb_fetch("FN", "2025-01-01", "2025-06-01")
+    assert [c["provider"] for c in calls] == ["fmp", "cboe"]
+    assert result[0]["close"] == 200.0

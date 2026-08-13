@@ -983,6 +983,20 @@ wheels = [
 ]
 
 [[package]]
+name = "openbb-cboe"
+version = "1.6.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "aiohttp-client-cache" },
+    { name = "aiosqlite" },
+    { name = "openbb-core" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/6b/84/12ce3fd9b6045ecbe0c44557a2b036af961399481e7684ab85a5e77fce50/openbb_cboe-1.6.1.tar.gz", hash = "sha256:a9533664bfa85d2eb996586657636497d6e5a9a3fb48d8089abcad535bbdb3e2", size = 16293, upload-time = "2026-05-26T17:02:05.815Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/08/75/91f0f562173c5977fdf06aa93d57964c6af144c80e2ff787d4652828439f/openbb_cboe-1.6.1-py3-none-any.whl", hash = "sha256:3334a3a8f5f720d1d67468db0ef81066f967d1a2be6d3d0110f35d77cc1e399d", size = 27463, upload-time = "2026-05-26T17:02:06.634Z" },
+]
+
+[[package]]
 name = "openbb-cftc"
 version = "1.4.2"
 source = { registry = "https://pypi.org/simple" }
@@ -1957,8 +1971,9 @@ dependencies = [
     { name = "gunicorn" },
     { name = "httpx" },
     { name = "openbb" },
+    { name = "openbb-cboe" },
+    { name = "openbb-fmp" },
     { name = "openbb-sec" },
-    { name = "openbb-yfinance" },
     { name = "psycopg", extra = ["binary"] },
     { name = "pydantic-settings" },
     { name = "requests" },
@@ -1985,8 +2000,9 @@ requires-dist = [
     { name = "gunicorn", specifier = ">=23,<24" },
     { name = "httpx", specifier = ">=0.27,<1" },
     { name = "openbb", specifier = ">=4.7,<5" },
+    { name = "openbb-cboe", specifier = ">=1.6,<2" },
+    { name = "openbb-fmp", specifier = ">=1.6,<2" },
     { name = "openbb-sec", specifier = ">=1.6,<2" },
-    { name = "openbb-yfinance", specifier = ">=1.6,<2" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.2,<4" },
     { name = "pydantic-settings", specifier = ">=2.4,<3" },
     { name = "requests", specifier = ">=2.32,<3" },
