@@ -1,0 +1,42 @@
+{
+  "name": "T11 v2 golden set — supply chain verdicts",
+  "version": 2,
+  "tickers": [
+    {
+      "ticker": "AAPL",
+      "tier": "1",
+      "expected_verdict": "FRAGILE ALERT",
+      "rationale": "Mega-Cap con dependencias externas conocidas; auditoría paranoica espera riesgo en cadena."
+    },
+    {
+      "ticker": "NVDA",
+      "tier": "1",
+      "expected_verdict": "FRAGILE ALERT",
+      "rationale": "Mega-Cap con cuellos de botella de suministro (TSMC/HBM); foso fuerte pero externo."
+    },
+    {
+      "ticker": "ASML",
+      "tier": "1",
+      "expected_verdict": "FRAGILE ALERT",
+      "rationale": "Dependencia geopolítica (China ~29% ventas) y cadena crítica verificada en filings."
+    },
+    {
+      "ticker": "MSFT",
+      "tier": "1",
+      "expected_verdict": "HOLD",
+      "rationale": "Mega-Cap sólida sin métrica XBRL infravalorada evidente ni dependencia crítica nueva."
+    },
+    {
+      "ticker": "AMZN",
+      "tier": "1",
+      "expected_verdict": "HOLD",
+      "rationale": "Mega-Cap sólida, sin señal dura de infravaloración ni vulnerabilidad nueva."
+    },
+    {
+      "ticker": "FN",
+      "tier": "2",
+      "expected_verdict": "HIDDEN BUY",
+      "rationale": "Fabrinet: ensamblador óptico crítico, alta concentración Nvidia/Cisco (Customer A/B), switching costs altos — monopolio accidental."
+    }
+  ]
+}

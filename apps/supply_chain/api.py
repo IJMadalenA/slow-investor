@@ -1,4 +1,4 @@
-from ninja import Path, Router
+from ninja import Path, Query, Router
 from ninja.errors import HttpError
 
 from apps.filings.services.document import FilingNotFoundError
@@ -11,9 +11,14 @@ TickerPath = Path(pattern=r"^[A-Za-z0-9.\-]{1,16}$")  # ty: ignore[call-non-call
 
 
 @router.post("/companies/{ticker}/supply-chain/analyze", response=svc.SupplyChainResult)
-def analyze(request, ticker: str = TickerPath, refresh: bool = False) -> svc.SupplyChainResult:
+def analyze(
+    request,
+    ticker: str = TickerPath,
+    refresh: bool = False,
+    model: str | None = Query(default=None),  # ty: ignore[call-non-callable]
+) -> svc.SupplyChainResult:
     try:
-        return svc.analyze_company(ticker, refresh=refresh)
+        return svc.analyze_company(ticker, refresh=refresh, model=model)
     except FilingNotFoundError as exc:
         raise HttpError(404, str(exc)) from exc
     except LLMError as exc:

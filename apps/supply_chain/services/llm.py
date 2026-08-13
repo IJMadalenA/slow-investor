@@ -24,22 +24,30 @@ def complete_json(
     system: str,
     user: str,
     *,
+    model: str | None = None,
     retries: int = 3,
     base_delay: float = 1.0,
     timeout: int = 300,
 ) -> dict[str, Any]:
-    """POST /chat/completions con response_format json_object. Devuelve dict parseado."""
+    """POST /chat/completions con response_format json_object. Devuelve dict parseado.
+
+    model: override del settings.OPENROUTER_MODEL (benchmark cross-model).
+    cache_control ephemeral: prompt caching de OpenRouter solo cuando base_url
+    es OpenRouter (Ollama local no lo soporta).
+    """
     api_key = settings.OPENROUTER_API_KEY
     if not api_key:
         raise LLMError("OPENROUTER_API_KEY no configurada")
     base_url = settings.OPENROUTER_BASE_URL
-    model = settings.OPENROUTER_MODEL
     url = f"{base_url}/chat/completions"
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
+    system_message: dict[str, Any] = {"role": "system", "content": system}
+    if "openrouter.ai" in base_url:
+        system_message["cache_control"] = {"type": "ephemeral"}
     payload = {
-        "model": model,
+        "model": model or settings.OPENROUTER_MODEL,
         "messages": [
-            {"role": "system", "content": system},
+            system_message,
             {"role": "user", "content": user},
         ],
         "response_format": {"type": "json_object"},

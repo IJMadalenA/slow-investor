@@ -14,6 +14,8 @@ class Extraction(TimeStampedUUIDModel):
     )
     model = models.CharField(max_length=64)
     status = models.CharField(max_length=16, default="ok")
+    strategic_verdict = models.CharField(max_length=32, blank=True)
+    verdict_rationale = models.TextField(blank=True)
     raw_response = models.JSONField(default=dict)
 
     class Meta:
