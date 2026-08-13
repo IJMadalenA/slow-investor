@@ -118,6 +118,10 @@ n8n (cron/orquestación) ──HTTP──▶ web (Django+Ninja) ──▶ servic
                                         │   └──▶ OpenRouter (deepseek-v4-flash) ── supply-chain analysis
                                         ▼
                               Postgres ◀── NocoDB (inspección/edición)
+
+Workflows n8n (`n8n_workflows/`): `01_daily_ingestion` (cron 02:00) y
+`02_investment_committee` (tribunal multi-agente: Quant → Supply Auditor →
+Devil's Advocate → CIO Verdict, tools MCP vía FastMCP :8002).
 ```
 
 Ver `TODOS.md` para el roadmap diferido.

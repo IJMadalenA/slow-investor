@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 from datetime import date
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings.development")
@@ -69,9 +70,12 @@ class AltmanOut(BaseModel):
 
 
 def _company(ticker: str) -> Company:
-    company = Company.objects.filter(ticker=ticker.upper()).first()
+    symbol = ticker.strip().upper()
+    if not re.fullmatch(r"[A-Z0-9.\-]{1,16}", symbol):
+        raise ValueError(f"ticker inválido: {ticker!r} (formato A-Za-z0-9.-, 1-16 chars)")
+    company = Company.objects.filter(ticker=symbol).first()
     if company is None:
-        raise ValueError(f"ticker no ingerido: {ticker.upper()}")
+        raise ValueError(f"ticker no ingerido: {symbol}")
     return company
 
 

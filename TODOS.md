@@ -55,3 +55,9 @@ Formato: What / Why / Pros / Cons / Context / Depends.
 
 - **What:** Posiciones del inversor, solo lectura para el backend.
 - **Context:** Implementado en `apps/portfolio`: modelo `Position` (Decimal 12,4, status ACTIVE/CLOSED, sin unique para lotes DCA). Endpoints `GET /portfolio/positions` y `/portfolio/positions/{ticker}`. Sin escritura: las filas se inyectan manualmente desde NocoDB.
+
+## 10. Tribunal de inversión n8n — [DONE] (Fase 15 + F16 hardening)
+
+- **What:** Workflow n8n multi-agente: Quant (tools MCP scoring/valuation) → Supply Auditor (tools MCP supply-chain/10-K) → Devil's Advocate → CIO Verdict.
+- **Why:** Debate asimétrico que produce veredicto contundente antes de invertir.
+- **Context:** `n8n_workflows/02_investment_committee.json` (13 nodos). F16: validación de payload (Code node con throw explícito ante ticker roto), Error Trigger same-workflow, timeout 300s en MCP Client Tools, directrices anti-alucinación en los 4 agentes. Modelos lmChatOpenRouter nativos (deepseek-v4-flash).

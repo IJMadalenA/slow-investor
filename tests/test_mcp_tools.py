@@ -100,6 +100,14 @@ class TestToolRouting:
         with pytest.raises(ValueError, match="ticker no ingerido"):
             mcp_server.get_ratios("ZZZZ")
 
+    def test_invalid_ticker_format_raises_value_error(self, db) -> None:
+        with pytest.raises(ValueError, match="ticker inválido"):
+            mcp_server.get_ratios("bad ticker!")
+
+    def test_empty_ticker_raises_value_error(self, db) -> None:
+        with pytest.raises(ValueError, match="ticker inválido"):
+            mcp_server.get_ratios("")
+
     def test_get_latest_10k_context_routes_to_document(self, monkeypatch, company) -> None:
         from apps.filings.services.document import FilingContext
 
