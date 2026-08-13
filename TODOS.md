@@ -54,7 +54,7 @@ Formato: What / Why / Pros / Cons / Context / Depends.
 ## 9. App Portfolio — [DONE] (Fase 13)
 
 - **What:** Posiciones del inversor, solo lectura para el backend.
-- **Context:** Implementado en `apps/portfolio`: modelo `Position` (Decimal 12,4, status ACTIVE/CLOSED, sin unique para lotes DCA). Endpoints `GET /portfolio/positions` y `/portfolio/positions/{ticker}`. Sin escritura: las filas se inyectan manualmente desde NocoDB.
+- **Context:** Implementado en `apps/portfolio`: modelo `Position` (Decimal 12,4, status ACTIVE/CLOSED, sin unique para lotes DCA). Endpoints `GET /portfolio/positions` y `/portfolio/positions/{ticker}`. Sin escritura: las filas se inyectan manualmente desde Teable.
 
 ## 10. Tribunal de inversión n8n — [DONE] (Fase 15 + F16 hardening)
 
