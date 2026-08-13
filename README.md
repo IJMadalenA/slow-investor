@@ -3,13 +3,13 @@
 Data engine de análisis fundamental y filings SEC para inversión Deep Value.
 
 Backend Django + Django-Ninja (solo REST, cero UI). Consumidores: n8n y agentes LLM locales.
-Datos: openbb (SEC EDGAR/XBRL sin key, FMP free tier con fallback CBOE). Postgres compartido (NocoDB inspecciona/edita).
+Datos: openbb (SEC EDGAR/XBRL sin key, FMP free tier con fallback CBOE). Postgres compartido (Teable inspecciona/edita).
 Análisis de cadena de suministro: LLM vía OpenRouter (modelo oficial: deepseek/deepseek-v4-flash).
 
 ## Stack
 
 - Python 3.12, UV, Django 5.2 LTS, Django-Ninja
-- PostgreSQL 16 (compartido: backend define schema vía migraciones aditivas; NocoDB copropietario)
+- PostgreSQL 16 (compartido: backend define schema vía migraciones aditivas; Teable copropietario)
 - openbb 4.7: openbb-sec (filings/estados SEC, sin key), openbb-fmp (precios, free tier), openbb-cboe (fallback gratuito para símbolos premium)
 - LLM: OpenRouter (OpenAI-compatible), deepseek/deepseek-v4-flash único modelo oficial
 - Ruff (format+lint), Ty (tipado estricto), prek (hooks), pytest + pytest-django
@@ -20,7 +20,7 @@ Análisis de cadena de suministro: LLM vía OpenRouter (modelo oficial: deepseek
 uv sync                          # instala deps + dev
 uv run prek install -f           # hooks git (ruff format, ruff check, ty)
 cp .env.example .env             # OPENROUTER_API_KEY (LLM) y OPENBB_FMP_API_KEY (precios)
-docker compose up -d --build     # web + db + nocodb + n8n
+docker compose up -d --build     # web + db + teable + n8n + mcp
 docker compose run --rm web python manage.py migrate   # migraciones aditivas (explícito, no automático)
 ```
 
@@ -29,7 +29,7 @@ Servicios:
 | Servicio | Host | Nota |
 |----------|------|------|
 | web (API) | http://localhost:8000 | /health, /api/docs (OpenAPI) |
-| NocoDB | http://localhost:8081 | misma Postgres que el backend |
+| Teable | http://localhost:8081 | misma Postgres que el backend (Connect Data Source → tabla por tabla) |
 | n8n | http://localhost:5681 | llama a `http://web:8000` en red interna |
 | db | localhost:5433 (host) | interno db:5432 |
 
@@ -94,7 +94,7 @@ divisiones por cero blindadas.
 `apps/portfolio` expone las posiciones del inversor (`Position`: precio medio, acciones,
 fecha de entrada, status ACTIVE/CLOSED) vía `GET /portfolio/positions` y
 `/portfolio/positions/{ticker}`. Sin endpoints de escritura: las filas se inyectan
-manualmente desde NocoDB (misma Postgres). El orquestador las lee para evaluar margen
+manualmente desde Teable (misma Postgres). El orquestador las lee para evaluar margen
 de seguridad contra `/valuation` y `/scoring`.
 
 ## Calidad
@@ -108,7 +108,7 @@ DATABASE_URL=postgres://slow_investor:slow_investor@localhost:5433/slow_investor
 - Tipado estricto obligatorio; pragmas `# ty: ignore[...]` solo en fronteras de terceros (ORM dinámico, openbb).
 - Modelos idempotentes: unique constraints a nivel DB, ingestión con `get_or_create`.
 - Lógica de negocio en funciones puras (`apps/*/services/`); views solo serializan.
-- Migraciones SOLO aditivas (Postgres compartida con NocoDB).
+- Migraciones SOLO aditivas (Postgres compartida con Teable).
 
 ## Arquitectura
 
@@ -117,7 +117,7 @@ n8n (cron/orquestación) ──HTTP──▶ web (Django+Ninja) ──▶ servic
                                         │   │                                        (XBRL 10-K/10-Q, precios)
                                         │   └──▶ OpenRouter (deepseek-v4-flash) ── supply-chain analysis
                                         ▼
-                              Postgres ◀── NocoDB (inspección/edición)
+                              Postgres ◀── Teable (inspección/edición)
 
 Workflows n8n (`n8n_workflows/`): `01_daily_ingestion` (cron 02:00) y
 `02_investment_committee` (tribunal multi-agente: Quant → Supply Auditor →

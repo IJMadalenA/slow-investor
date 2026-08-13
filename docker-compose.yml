@@ -68,24 +68,34 @@ services:
       db:
         condition: service_healthy
 
-  nocodb:
-    image: nocodb/nocodb:latest
-    environment:
-      # Misma Postgres que el backend: NocoDB inspecciona/edita las tablas compartidas
-      NC_DB: "pg://db:5432?u=slow_investor&p=slow_investor&d=slow_investor"
-    ports:
-      - "8081:8080"
+  teable-cache:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes", "--requirepass", "teable_redis"]
     volumes:
-      - nocodb_data:/usr/app/data
+      - teable_cache:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a teable_redis --raw incr ping >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  teable:
+    image: ghcr.io/teableio/teable:latest
+    environment:
+      TIMEZONE: UTC
+      PRISMA_DATABASE_URL: postgresql://slow_investor:slow_investor@db:5432/slow_investor
+      PUBLIC_ORIGIN: http://localhost:8081
+      BACKEND_CACHE_PROVIDER: redis
+      BACKEND_CACHE_REDIS_URI: redis://default:teable_redis@teable-cache:6379/0
+    ports:
+      - "8081:3000"
+    volumes:
+      - teable_data:/app/.assets
     depends_on:
       db:
         condition: service_healthy
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/ >/dev/null 2>&1 || exit 1"]
-      interval: 30s
-      timeout: 10s
-      retries: 5
-      start_period: 30s
+      teable-cache:
+        condition: service_healthy
 
   n8n:
     image: n8nio/n8n:latest
@@ -107,5 +117,6 @@ services:
 
 volumes:
   db_data:
-  nocodb_data:
+  teable_cache:
+  teable_data:
   n8n_data:
