@@ -1,0 +1,315 @@
+{
+  "name": "Portfolio Monitor",
+  "nodes": [
+    {
+      "id": "9c4f80ae-b266-43a3-83ba-4d33acaaa360",
+      "name": "Portfolio Monitor Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.3,
+      "position": [
+        0,
+        352
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 23,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "4dce87df-d07b-4b17-a082-fcb7203ffed8",
+      "name": "Fetch Active Positions",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        224,
+        352
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "http://web:8000/api/v1/portfolio/positions"
+      }
+    },
+    {
+      "id": "03c5c31a-e836-4096-8729-6ca18114a7ae",
+      "name": "Get Valuation",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        672,
+        112
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=http://web:8000/api/v1/companies/{{ $json.ticker }}/valuation",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "id": "c3f989d0-1ded-4ffc-9a5f-1ad84574fff2",
+      "name": "Get Scoring",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        896,
+        112
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "=http://web:8000/api/v1/companies/{{ $json.ticker }}/scoring",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 1000
+    },
+    {
+      "id": "ae942b9e-5829-4d39-82ed-23d828bfa00e",
+      "name": "Merge Position Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        112
+      ],
+      "parameters": {
+        "jsCode": "const position = $('Loop Positions').item.json;\nconst valuation = $('Get Valuation').first().json;\nconst scoring = $('Get Scoring').first().json;\nreturn [{\n  json: {\n    ticker: position.ticker,\n    average_buy_price: position.average_buy_price,\n    shares: position.shares,\n    entry_date: position.entry_date,\n    valuation: valuation,\n    scoring: scoring,\n  },\n}];"
+      }
+    },
+    {
+      "id": "45273bd8-c30d-4052-9104-c0b54d84b16e",
+      "name": "El Verdugo",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        1344,
+        112
+      ],
+      "parameters": {
+        "promptType": "define",
+        "text": "=Analiza esta posición de cartera:\n{{ JSON.stringify($json) }}\n\nLa posición tiene average_buy_price (nuestro precio de entrada), shares, la valuación actual y las métricas de salud financiera (Piotroski/Altman). Responde EXACTAMENTE en dos líneas:\nVERDICT: SELL|HOLD|ALERT\nRATIONALE: una frase contundente.",
+        "options": {
+          "systemMessage": "Eres el gestor de riesgos de un fondo de inversión (El Verdugo). Tu único trabajo es proteger el capital y ser paranoico. Se te entrega una posición actualmente en cartera, nuestro precio de compra, la cotización actual, y las métricas de salud financiera (Piotroski/Altman). Compara la cotización contra nuestro precio de entrada. Si la empresa se ha deteriorado contablemente o el precio actual ya no ofrece margen de seguridad respecto a su valoración, tu veredicto debe ser una orden estricta de VENTA (SELL) con una frase letal justificando el motivo. Si los fundamentales siguen siendo un búnker y está infravalorada, ordena HOLD. No tengas piedad. Si faltan datos o una petición falló, emite VERDICT: ALERT y RATIONALE explicando el fallo; nunca inventes datos."
+        }
+      }
+    },
+    {
+      "id": "4cefa176-e727-4ed3-bff5-c76d4a729f67",
+      "name": "Verdict Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+      "typeVersion": 1,
+      "position": [
+        1424,
+        336
+      ],
+      "parameters": {
+        "model": "deepseek/deepseek-v4-flash",
+        "options": {
+          "temperature": 0.1,
+          "maxRetries": 3
+        }
+      },
+      "credentials": {
+        "openRouterApi": {
+          "name": "OpenRouter account"
+        }
+      }
+    },
+    {
+      "id": "61da845f-d4fb-41fc-b5d1-68d353aab780",
+      "name": "Is SELL?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        1696,
+        112
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.output }}",
+              "rightValue": "SELL",
+              "operator": {
+                "type": "string",
+                "operation": "contains"
+              }
+            }
+          ],
+          "combinator": "and"
+        }
+      }
+    },
+    {
+      "id": "98e821c5-2bcb-4775-aac0-096b0453fe49",
+      "name": "Prepare Sell Order",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1920,
+        224
+      ],
+      "parameters": {
+        "jsCode": "const position = $('Loop Positions').item.json;\nconst verdict = $json.output;\nreturn [{\n  json: {\n    order: 'SELL',\n    ticker: position.ticker,\n    shares: position.shares,\n    average_buy_price: position.average_buy_price,\n    verdict: verdict,\n  },\n}];"
+      }
+    },
+    {
+      "id": "3171a5a5-fc65-4339-a125-da441c2e5936",
+      "name": "Loop Positions",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        448,
+        352
+      ],
+      "parameters": {
+        "batchSize": 1
+      }
+    }
+  ],
+  "connections": {
+    "Portfolio Monitor Trigger": {
+      "main": [
+        [
+          {
+            "node": "Fetch Active Positions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Active Positions": {
+      "main": [
+        [
+          {
+            "node": "Loop Positions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Valuation": {
+      "main": [
+        [
+          {
+            "node": "Get Scoring",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Scoring": {
+      "main": [
+        [
+          {
+            "node": "Merge Position Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Merge Position Data": {
+      "main": [
+        [
+          {
+            "node": "El Verdugo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "El Verdugo": {
+      "main": [
+        [
+          {
+            "node": "Is SELL?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verdict Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "El Verdugo",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is SELL?": {
+      "main": [
+        [
+          {
+            "node": "Prepare Sell Order",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Loop Positions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Sell Order": {
+      "main": [
+        [
+          {
+            "node": "Loop Positions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Positions": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Get Valuation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
