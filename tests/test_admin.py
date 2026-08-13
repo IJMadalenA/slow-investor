@@ -33,6 +33,12 @@ def test_admin_index(client: Client, db, admin_user: User) -> None:
         "/admin/filings/filing/",
         "/admin/filings/filingdocument/",
         "/admin/fundamentals/statement/",
+        "/admin/market/dailyprice/",
+        "/admin/portfolio/position/",
+        "/admin/supply_chain/extraction/",
+        "/admin/supply_chain/suppliermention/",
+        "/admin/supply_chain/customermention/",
+        "/admin/supply_chain/riskmention/",
         "/admin/auth/user/",
         "/admin/auth/group/",
     ],
@@ -40,3 +46,30 @@ def test_admin_index(client: Client, db, admin_user: User) -> None:
 def test_admin_changelists(client: Client, db, admin_user: User, url: str) -> None:
     client.force_login(admin_user)
     assert client.get(url).status_code == 200
+
+
+def test_dashboard_requires_login(client: Client, db) -> None:
+    response = client.get("/admin/dashboard/")
+    assert response.status_code == 302
+
+
+def test_dashboard_renders(client: Client, db, admin_user: User) -> None:
+    from apps.filings.models import Company
+    from apps.portfolio.models import Position
+
+    company = Company.objects.create(ticker="AAPL")
+    Position.objects.create(
+        company=company,
+        average_buy_price="150.2500",
+        shares="10.0000",
+        entry_date="2026-01-15",
+    )
+    client.force_login(admin_user)
+    response = client.get("/admin/dashboard/")
+    assert response.status_code == 200
+    content = response.content.decode()
+    assert "Panorama" in content
+    assert "AAPL" in content
+    assert "150.2500" in content
+    assert "Abrir Teable" in content
+    assert "http://localhost:8081" in content

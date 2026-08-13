@@ -81,7 +81,7 @@ WSGI_APPLICATION = "config.wsgi.application"
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",
-        "DIRS": [],
+        "DIRS": [BASE_DIR / "templates"],
         "APP_DIRS": True,
         "OPTIONS": {
             "context_processors": [
@@ -101,6 +101,28 @@ UNFOLD = {
     "SHOW_HISTORY": True,
     "SHOW_VIEW_ON_SITE": False,
     "THEME": None,
+    "SITE_LINKS": [
+        {
+            "name": "Teable",
+            "url": "http://localhost:8081",
+            "icon": "table_chart",
+            "target": "_blank",
+        },
+    ],
+    "SIDEBAR": {
+        "navigation": [
+            {
+                "title": "Dashboard",
+                "items": [
+                    {
+                        "title": "Panorama",
+                        "icon": "dashboard",
+                        "link": "/admin/dashboard/",
+                    },
+                ],
+            },
+        ],
+    },
 }
 
 DATABASES = {"default": _parse_db_url(env.database_url)}
