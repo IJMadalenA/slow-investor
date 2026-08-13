@@ -1,0 +1,136 @@
+"""Skills deterministas: Piotroski F-Score y Altman Z-Score.
+
+Funciones puras sobre dicts XBRL combinados (income | balance | cash).
+Defensivas por diseño: NaN/Inf/None o división inválida → la métrica
+afectada se vuelve None; si falta cualquier dato crítico, el score
+completo devuelve None en lugar de un número parcial engañoso.
+
+La matemática no alucina: si la SEC no da el dato, no opera.
+"""
+
+from __future__ import annotations
+
+import math
+from typing import Any
+
+from apps.fundamentals.services.ratios import _div
+
+# Campos críticos para un Piotroski completo (9/9). Cualquiera ausente,
+# None o no finito en CUALQUIERA de los dos periodos → None.
+_PIOTROSKI_CRITICAL_FIELDS: tuple[str, ...] = (
+    "net_income",
+    "net_cash_from_operating_activities",
+    "total_assets",
+    "long_term_debt",
+    "total_current_assets",
+    "total_current_liabilities",
+    "total_gross_profit",
+    "total_revenue",
+)
+
+_ALTMAN_CRITICAL_FIELDS: tuple[str, ...] = (
+    "total_current_assets",
+    "total_current_liabilities",
+    "retained_earnings",
+    "total_assets",
+    "total_liabilities",
+    "total_operating_income",
+    "total_revenue",
+)
+
+
+def _finite(value: Any) -> float | None:
+    """Sanea un valor XBRL a float finito o None."""
+    if value is None:
+        return None
+    try:
+        result = float(value)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(result):
+        return None
+    return result
+
+
+def _shares(period: dict[str, Any]) -> float | None:
+    return _finite(
+        period.get("weighted_ave_diluted_shares_os") or period.get("weighted_ave_basic_shares_os")
+    )
+
+
+def calculate_piotroski_f_score(
+    current_period: dict[str, Any],
+    previous_period: dict[str, Any],
+) -> int | None:
+    """F-Score de 0 a 9 sumando condiciones verdaderas (rentabilidad,
+    apalancamiento/liquidez, eficiencia). None si faltan datos críticos.
+    """
+    cur = {field: _finite(current_period.get(field)) for field in _PIOTROSKI_CRITICAL_FIELDS}
+    prev = {field: _finite(previous_period.get(field)) for field in _PIOTROSKI_CRITICAL_FIELDS}
+    cur["shares_outstanding"] = _shares(current_period)
+    prev["shares_outstanding"] = _shares(previous_period)
+    if any(v is None for v in (*cur.values(), *prev.values())):
+        return None
+
+    roa_cur = _div(cur["net_income"], cur["total_assets"])
+    roa_prev = _div(prev["net_income"], prev["total_assets"])
+    cr_cur = _div(cur["total_current_assets"], cur["total_current_liabilities"])
+    cr_prev = _div(prev["total_current_assets"], prev["total_current_liabilities"])
+    gm_cur = _div(cur["total_gross_profit"], cur["total_revenue"])
+    gm_prev = _div(prev["total_gross_profit"], prev["total_revenue"])
+    at_cur = _div(cur["total_revenue"], cur["total_assets"])
+    at_prev = _div(prev["total_revenue"], prev["total_assets"])
+
+    score = 0
+    # Rentabilidad
+    score += int((cur["net_income"] or 0) > 0)
+    score += int((cur["net_cash_from_operating_activities"] or 0) > 0)
+    score += int((roa_cur or -math.inf) > (roa_prev or -math.inf))
+    score += int(
+        (cur["net_cash_from_operating_activities"] or -math.inf) > (cur["net_income"] or -math.inf)
+    )
+    # Apalancamiento/Liquidez
+    score += int((cur["long_term_debt"] or 0) < (prev["long_term_debt"] or 0))
+    score += int((cr_cur or -math.inf) > (cr_prev or -math.inf))
+    score += int((cur["shares_outstanding"] or 0) <= (prev["shares_outstanding"] or 0))
+    # Eficiencia
+    score += int((gm_cur or -math.inf) > (gm_prev or -math.inf))
+    score += int((at_cur or -math.inf) > (at_prev or -math.inf))
+    return score
+
+
+def calculate_altman_z_score(
+    statement: dict[str, Any],
+    market_cap: float | None,
+) -> float | None:
+    """Z-Score público no financiero:
+    Z = 1.2(X1) + 1.4(X2) + 3.3(X3) + 0.6(X4) + 1.0(X5).
+    None si falta cualquier componente o el market cap es inválido.
+    """
+    values = {field: _finite(statement.get(field)) for field in _ALTMAN_CRITICAL_FIELDS}
+    mcap = _finite(market_cap)
+    if any(v is None for v in values.values()) or mcap is None or mcap <= 0:
+        return None
+
+    x1 = _div(
+        (values["total_current_assets"] or 0) - (values["total_current_liabilities"] or 0),
+        values["total_assets"],
+    )
+    x2 = _div(values["retained_earnings"], values["total_assets"])
+    x3 = _div(values["total_operating_income"], values["total_assets"])
+    x4 = _div(mcap, values["total_liabilities"])
+    x5 = _div(values["total_revenue"], values["total_assets"])
+    if x1 is None or x2 is None or x3 is None or x4 is None or x5 is None:
+        return None
+    return round(1.2 * x1 + 1.4 * x2 + 3.3 * x3 + 0.6 * x4 + 1.0 * x5, 6)
+
+
+def altman_zone(z_score: float | None) -> str | None:
+    """Zona de riesgo: safe (>2.99), grey (1.81-2.99), distress (<1.81)."""
+    if z_score is None:
+        return None
+    if z_score > 2.99:
+        return "safe"
+    if z_score < 1.81:
+        return "distress"
+    return "grey"
