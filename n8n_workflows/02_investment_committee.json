@@ -9,21 +9,9 @@
       "typeVersion": 1,
       "position": [
         240,
-        300
-      ]
-    },
-    {
-      "parameters": {
-        "jsCode": "const payload = $json || {};\nconst raw = payload.ticker;\nconst ticker = (typeof raw === 'string' ? raw : '').trim().toUpperCase();\nif (!/^[A-Z0-9.\\-]{1,16}$/.test(ticker)) {\n  throw new Error(`Payload inválido: campo 'ticker' obligatorio (formato A-Za-z0-9.-, 1-16 chars). Payload recibido: ${JSON.stringify(payload)}`);\n}\nreturn [{ json: { ticker } }];"
-      },
-      "id": "d2d91767-46fd-46a2-ba15-650368d2295b",
-      "name": "Validate Ticker",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        400,
-        300
-      ]
+        304
+      ],
+      "alwaysOutputData": false
     },
     {
       "parameters": {
@@ -38,31 +26,9 @@
       "type": "@n8n/n8n-nodes-langchain.agent",
       "typeVersion": 3.1,
       "position": [
-        540,
-        300
+        688,
+        304
       ]
-    },
-    {
-      "parameters": {
-        "model": "deepseek/deepseek-v4-flash",
-        "options": {
-          "temperature": 0.1,
-          "maxRetries": 3
-        }
-      },
-      "id": "2bc255cf-fb31-412a-8216-505a2edf89e2",
-      "name": "Quant Model",
-      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
-      "typeVersion": 1,
-      "position": [
-        540,
-        700
-      ],
-      "credentials": {
-        "openRouterApi": {
-          "name": "OpenRouter account"
-        }
-      }
     },
     {
       "parameters": {
@@ -83,8 +49,8 @@
       "type": "@n8n/n8n-nodes-langchain.mcpClientTool",
       "typeVersion": 1.4,
       "position": [
-        540,
-        500
+        824,
+        536
       ]
     },
     {
@@ -100,31 +66,9 @@
       "type": "@n8n/n8n-nodes-langchain.agent",
       "typeVersion": 3.1,
       "position": [
-        840,
-        300
+        1040,
+        304
       ]
-    },
-    {
-      "parameters": {
-        "model": "deepseek/deepseek-v4-flash",
-        "options": {
-          "temperature": 0.1,
-          "maxRetries": 3
-        }
-      },
-      "id": "e5614651-8bd0-4531-ac69-6c030af6aee7",
-      "name": "Supply Model",
-      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
-      "typeVersion": 1,
-      "position": [
-        840,
-        700
-      ],
-      "credentials": {
-        "openRouterApi": {
-          "name": "OpenRouter account"
-        }
-      }
     },
     {
       "parameters": {
@@ -144,16 +88,16 @@
       "type": "@n8n/n8n-nodes-langchain.mcpClientTool",
       "typeVersion": 1.4,
       "position": [
-        840,
-        500
+        1176,
+        536
       ]
     },
     {
       "parameters": {
         "promptType": "define",
-        "text": "=Informe cuantitativo:\n{{ $('Quant Analyst').item.json.output }}\n\nAuditoría de suministro:\n{{ $('Supply Auditor').item.json.output }}\n\nDestruye la tesis de inversión de {{ $('Validate Ticker').item.json.ticker }}.",
+        "text": "=Informe cuantitativo:\n{{ $('Quant Analyst').item.json.output }}\n\nAuditoría de suministro:\n{{ $('Supply Auditor').item.json.output }}\n\nParte geopolítico:\n{{ $('Geopolitical Analyst').item.json.output }}\n\nDestruye la tesis de inversión: ataca las vulnerabilidades cruzadas de los tres informes. Sé cruel y busca el colapso.",
         "options": {
-          "systemMessage": "Eres un destructor de tesis de inversión. Se te pagan millones por encontrar el motivo oculto por el que perderemos dinero con esta acción basándote en los informes cuantitativos y de suministro. Ataca las vulnerabilidades cruzadas. Sé cruel. Si los informes contienen ERROR o están vacíos, dilo explícitamente y nunca inventes datos."
+          "systemMessage": "Eres un destructor de tesis de inversión. Se te pagan millones por encontrar el motivo oculto por el que perderemos dinero. Ataca las vulnerabilidades cruzadas utilizando el informe cuantitativo, el de cadena de suministro y el nuevo parte geopolítico de noticias. Sé cruel y busca el colapso. Si los informes contienen ERROR o están vacíos, señálalo y no inventes datos."
         }
       },
       "id": "0e990bfd-36f0-4878-951b-b0ff78eda242",
@@ -161,31 +105,9 @@
       "type": "@n8n/n8n-nodes-langchain.agent",
       "typeVersion": 3.1,
       "position": [
-        1140,
-        300
+        1744,
+        304
       ]
-    },
-    {
-      "parameters": {
-        "model": "deepseek/deepseek-v4-flash",
-        "options": {
-          "temperature": 0.1,
-          "maxRetries": 3
-        }
-      },
-      "id": "44fe9084-0037-4c9b-81d8-8aea0639dc9b",
-      "name": "Devil Model",
-      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
-      "typeVersion": 1,
-      "position": [
-        1140,
-        700
-      ],
-      "credentials": {
-        "openRouterApi": {
-          "name": "OpenRouter account"
-        }
-      }
     },
     {
       "parameters": {
@@ -200,9 +122,75 @@
       "type": "@n8n/n8n-nodes-langchain.agent",
       "typeVersion": 3.1,
       "position": [
-        1440,
-        300
+        2096,
+        304
       ]
+    },
+    {
+      "parameters": {
+        "model": "deepseek/deepseek-v4-flash",
+        "options": {
+          "temperature": 0.1,
+          "maxRetries": 3
+        }
+      },
+      "id": "2bc255cf-fb31-412a-8216-505a2edf89e2",
+      "name": "Quant Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+      "typeVersion": 1,
+      "position": [
+        696,
+        536
+      ],
+      "credentials": {
+        "openRouterApi": {
+          "name": "OpenRouter account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "model": "deepseek/deepseek-v4-flash",
+        "options": {
+          "temperature": 0.1,
+          "maxRetries": 3
+        }
+      },
+      "id": "e5614651-8bd0-4531-ac69-6c030af6aee7",
+      "name": "Supply Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+      "typeVersion": 1,
+      "position": [
+        1048,
+        536
+      ],
+      "credentials": {
+        "openRouterApi": {
+          "name": "OpenRouter account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "model": "deepseek/deepseek-v4-flash",
+        "options": {
+          "temperature": 0.1,
+          "maxRetries": 3
+        }
+      },
+      "id": "44fe9084-0037-4c9b-81d8-8aea0639dc9b",
+      "name": "Devil Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+      "typeVersion": 1,
+      "position": [
+        1816,
+        536
+      ],
+      "credentials": {
+        "openRouterApi": {
+          "name": "OpenRouter account"
+        }
+      }
     },
     {
       "parameters": {
@@ -217,8 +205,8 @@
       "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
       "typeVersion": 1,
       "position": [
-        1440,
-        700
+        2168,
+        536
       ],
       "credentials": {
         "openRouterApi": {
@@ -227,67 +215,96 @@
       }
     },
     {
+      "parameters": {
+        "jsCode": "const payload = $json || {};\nconst raw = payload.ticker;\nconst ticker = (typeof raw === 'string' ? raw : '').trim().toUpperCase();\nif (!/^[A-Z0-9.\\-]{1,16}$/.test(ticker)) {\n  throw new Error(`Payload inválido: campo 'ticker' obligatorio (formato A-Za-z0-9.-, 1-16 chars). Payload recibido: ${JSON.stringify(payload)}`);\n}\nreturn [{ json: { ticker } }];"
+      },
+      "id": "d2d91767-46fd-46a2-ba15-650368d2295b",
+      "name": "Validate Ticker",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        464,
+        304
+      ]
+    },
+    {
       "parameters": {},
       "id": "2dbfaa02-2d2c-4b96-99d0-1b75e38beabb",
       "name": "Error Handler",
       "type": "n8n-nodes-base.errorTrigger",
       "typeVersion": 1,
       "position": [
-        1440,
-        560
+        240,
+        640
+      ]
+    },
+    {
+      "parameters": {
+        "endpointUrl": "http://mcp:8002/sse",
+        "serverTransport": "sse",
+        "include": "selected",
+        "includeTools": [
+          "search_company_news"
+        ],
+        "options": {
+          "timeout": 300000
+        }
+      },
+      "id": "e6051feaac2a496881c4374af1f8539b",
+      "name": "MCP Geopolitical Tools",
+      "type": "@n8n/n8n-nodes-langchain.mcpClientTool",
+      "typeVersion": 1.4,
+      "position": [
+        1392,
+        768
+      ]
+    },
+    {
+      "parameters": {
+        "model": "deepseek/deepseek-v4-flash",
+        "options": {
+          "temperature": 0.1,
+          "maxRetries": 3
+        }
+      },
+      "id": "13517c1e29244c478032de7a3161f5c5",
+      "name": "Geopolitical Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
+      "typeVersion": 1,
+      "position": [
+        1400,
+        536
+      ],
+      "credentials": {
+        "openRouterApi": {
+          "name": "OpenRouter account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Busca las últimas noticias de {{ $('Validate Ticker').item.json.ticker }} usando la herramienta search_company_news. Entrega tu parte de guerra en bullet-points: 1. Catalizadores Positivos (nuevos contratos, ganancias). 2. Riesgos Inminentes (aranceles, investigaciones, monopolios, demandas). Si no hay noticias relevantes, di 'Sin novedades críticas'.",
+        "options": {
+          "systemMessage": "Eres un analista geopolítico de inteligencia corporativa. Usa tu herramienta para buscar las últimas noticias sobre la empresa. Tu único trabajo es filtrar el ruido y entregar un parte de guerra en 'bullet-points' estables: 1. Catalizadores Positivos (nuevos contratos, ganancias). 2. Riesgos Inminentes (aranceles, investigaciones, monopolios, demandas). Si no hay noticias relevantes, di 'Sin novedades críticas'. Si la herramienta falla o no hay resultados, responde EXACTAMENTE 'ERROR: <detalle>' y nunca inventes noticias."
+        }
+      },
+      "id": "8ee9619506df40e19bb056368f00e4a5",
+      "name": "Geopolitical Analyst",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        1392,
+        304
       ]
     }
   ],
   "connections": {
-    "Manual Trigger": {
-      "main": [
-        [
-          {
-            "node": "Validate Ticker",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Validate Ticker": {
-      "main": [
-        [
-          {
-            "node": "Quant Analyst",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
     "Quant Analyst": {
       "main": [
         [
           {
             "node": "Supply Auditor",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Supply Auditor": {
-      "main": [
-        [
-          {
-            "node": "Devil's Advocate",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Devil's Advocate": {
-      "main": [
-        [
-          {
-            "node": "CIO Verdict",
             "type": "main",
             "index": 0
           }
@@ -305,12 +322,34 @@
         ]
       ]
     },
+    "Supply Auditor": {
+      "main": [
+        [
+          {
+            "node": "Geopolitical Analyst",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
     "MCP Supply Tools": {
       "ai_tool": [
         [
           {
             "node": "Supply Auditor",
             "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Devil's Advocate": {
+      "main": [
+        [
+          {
+            "node": "CIO Verdict",
+            "type": "main",
             "index": 0
           }
         ]
@@ -355,6 +394,61 @@
           {
             "node": "CIO Verdict",
             "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Validate Ticker",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Ticker": {
+      "main": [
+        [
+          {
+            "node": "Quant Analyst",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Geopolitical Analyst": {
+      "main": [
+        [
+          {
+            "node": "Devil's Advocate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Geopolitical Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Geopolitical Analyst",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "MCP Geopolitical Tools": {
+      "ai_tool": [
+        [
+          {
+            "node": "Geopolitical Analyst",
+            "type": "ai_tool",
             "index": 0
           }
         ]
