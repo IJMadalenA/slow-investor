@@ -120,9 +120,15 @@ n8n (cron/orquestación) ──HTTP──▶ web (Django+Ninja) ──▶ servic
                                         ▼
                               Postgres ◀── Teable (inspección/edición)
 
-Workflows n8n (`n8n_workflows/`): `01_daily_ingestion` (cron 02:00) y
+Workflows n8n (`n8n_workflows/`): `01_daily_ingestion` (cron 02:00),
 `02_investment_committee` (tribunal multi-agente: Quant → Supply Auditor →
-Devil's Advocate → CIO Verdict, tools MCP vía FastMCP :8002).
+Geopolitical Analyst → Devil's Advocate → CIO Verdict, tools MCP vía FastMCP :8002),
+`03_portfolio_monitor` (El Verdugo, 23:00 diario) y
+`04_ticker_ingestion` (ETL manual: registra empresa + precios + financials
+anuales/trimestrales + contexto 10-K).
+
+Para añadir una empresa nueva: ejecuta el workflow "Ticker Ingestion" en n8n
+con payload `{"ticker": "ORCL"}`.
 ```
 
 Ver `TODOS.md` para el roadmap diferido.
