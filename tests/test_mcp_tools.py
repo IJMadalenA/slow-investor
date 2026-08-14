@@ -135,4 +135,5 @@ class TestToolRouting:
             "get_latest_10k_context",
             "analyze_supply_chain",
             "get_portfolio_positions",
+            "search_company_news",
         } <= tool_names

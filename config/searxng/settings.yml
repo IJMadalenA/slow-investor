@@ -1,0 +1,13 @@
+# SearXNG settings — instancia interna slow-investor (red Docker privada).
+# Hereda defaults de la imagen y habilita el formato JSON para el radar de noticias.
+use_default_settings: true
+
+server:
+  secret_key: "${SEARXNG_SECRET}"
+  limiter: false
+  image_proxy: false
+
+search:
+  formats:
+    - html
+    - json

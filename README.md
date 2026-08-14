@@ -32,6 +32,7 @@ Servicios:
 | Teable | http://localhost:8081 | misma Postgres que el backend (Connect Data Source → tabla por tabla) |
 | n8n | http://localhost:5681 | llama a `http://web:8000` en red interna |
 | db | localhost:5433 (host) | interno db:5432 |
+| SearXNG | interno `http://searxng:8080` (sin puerto host) | radar geopolítico: noticias vía `?format=json`, soberanía de datos, cero APIs de pago |
 
 ## Endpoints
 

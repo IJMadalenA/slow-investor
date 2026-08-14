@@ -34,6 +34,7 @@ from apps.fundamentals.services.scoring import (
 )
 from apps.fundamentals.services.statements import common_periods
 from apps.market.api import ValuationOut
+from apps.market.services.news import get_company_news
 from apps.market.services.valuation import valuation_snapshot
 from apps.portfolio.schemas import PositionOut
 from apps.portfolio.services.positions import active_positions
@@ -166,6 +167,22 @@ def analyze_supply_chain(ticker: str, refresh: bool = False) -> SupplyChainResul
 def get_portfolio_positions(ticker: str | None = None) -> list[PositionOut]:
     """Posiciones activas del portfolio (opcionalmente filtradas por ticker). Solo lectura."""
     return active_positions(ticker)
+
+
+@mcp.tool()
+def search_company_news(ticker: str, company_name: str | None = None) -> list[dict[str, str]]:
+    """Noticias en tiempo real de una empresa vía SearXNG interno (radar geopolítico).
+
+    Devuelve hasta 7 items {title, snippet, url}. Si SearXNG no responde,
+    lista vacía (sin error).
+    """
+    symbol = ticker.strip().upper()
+    if not re.fullmatch(r"[A-Z0-9.\-]{1,16}", symbol):
+        raise ValueError(f"ticker inválido: {ticker!r} (formato A-Za-z0-9.-, 1-16 chars)")
+    company = Company.objects.filter(ticker=symbol).first()
+    if company is None:
+        raise ValueError(f"ticker no ingerido: {symbol}")
+    return get_company_news(symbol, company_name or company.name or symbol)
 
 
 def main() -> None:
