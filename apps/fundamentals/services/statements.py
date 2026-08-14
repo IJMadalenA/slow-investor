@@ -1,29 +1,110 @@
-"""Ingestión de estados financieros XBRL vía openbb-sec (provider sec)."""
+"""Ingestión de estados financieros XBRL vía openbb (SEC primario, FMP fallback).
+
+Cascada anti-NULL: si SEC devuelve campos críticos nulos, se reintenta
+con FMP y se mapean sus nombres de campo a los canónicos de SEC.
+"""
 
 from __future__ import annotations
 
+import logging
+import math
 from collections.abc import Callable
 from datetime import date
 from typing import Any
 
 from openbb import obb
+from openbb_core.provider.utils.errors import UnauthorizedError
 
 from apps.core.services.client import fetch_cached
 from apps.core.services.json import to_json_safe
 from apps.filings.models import Company
 from apps.fundamentals.models import Statement
 
+logger = logging.getLogger(__name__)
+
 STATEMENT_TYPES = ("income", "balance", "cash")
 
+_CRITICAL_FIELDS: dict[str, tuple[str, ...]] = {
+    "income": ("total_revenue", "net_income"),
+    "balance": ("total_assets", "total_liabilities"),
+    "cash": ("net_cash_from_operating_activities",),
+}
 
-def _obb_fetch(symbol: str, statement_type: str) -> Any:
+_FMP_TO_SEC_MAP: dict[str, str] = {
+    "revenue": "total_revenue",
+    "cost_of_revenue": "total_cost_of_revenue",
+    "gross_profit": "total_gross_profit",
+    "weighted_average_diluted_shares_outstanding": "weighted_ave_diluted_shares_os",
+    "weighted_average_basic_shares_outstanding": "weighted_ave_basic_shares_os",
+    "purchase_of_property_plant_and_equipment": "purchase_of_plant_property_and_equipment",
+}
+
+
+def _fetch_from_provider(
+    symbol: str,
+    statement_type: str,
+    provider: str,
+    *,
+    period: str = "annual",
+) -> list[dict[str, Any]]:
     funcs = {
         "income": obb.equity.fundamental.income,  # ty: ignore
         "balance": obb.equity.fundamental.balance,  # ty: ignore
         "cash": obb.equity.fundamental.cash,  # ty: ignore
     }
-    result = funcs[statement_type](symbol=symbol, provider="sec")
-    return result.results if result is not None else None
+    kwargs: dict[str, Any] = {"symbol": symbol, "provider": provider}
+    if period == "quarter":
+        kwargs["period"] = "quarter"
+    result = funcs[statement_type](**kwargs)
+    if result is None:
+        return []
+    return [to_json_safe(dict(item)) for item in result.results]
+
+
+def _is_missing(value: Any) -> bool:
+    if value is None:
+        return True
+    return isinstance(value, float) and not math.isfinite(value)
+
+
+def _is_incomplete(items: list[dict[str, Any]], statement_type: str) -> bool:
+    if not items:
+        return True
+    return any(_is_missing(items[0].get(field)) for field in _CRITICAL_FIELDS[statement_type])
+
+
+def _map_fmp(item: dict[str, Any]) -> dict[str, Any]:
+    mapped = dict(item)
+    if "bottom_line_net_income" in mapped:
+        mapped["net_income"] = mapped.pop("bottom_line_net_income")
+    elif "consolidated_net_income" in mapped:
+        mapped["net_income"] = mapped.pop("consolidated_net_income")
+    for fmp_key, sec_key in _FMP_TO_SEC_MAP.items():
+        if fmp_key in mapped:
+            mapped[sec_key] = mapped.pop(fmp_key)
+    return mapped
+
+
+def _obb_fetch(symbol: str, statement_type: str, *, period: str = "annual") -> list[dict[str, Any]]:
+    items = _fetch_from_provider(symbol, statement_type, "sec", period=period)
+    if period == "annual" and _is_incomplete(items, statement_type):
+        logger.warning(
+            "SEC data incomplete for %s (%s), falling back to FMP", symbol, statement_type
+        )
+        try:
+            fmp_items = [_map_fmp(i) for i in _fetch_from_provider(symbol, statement_type, "fmp")]
+        except UnauthorizedError:
+            logger.error(
+                "FMP key not configured for %s (%s), keeping SEC data", symbol, statement_type
+            )
+            fmp_items = []
+        if not _is_incomplete(fmp_items, statement_type):
+            return fmp_items
+        if fmp_items:
+            logger.error(
+                "FMP data also incomplete for %s (%s), keeping SEC data", symbol, statement_type
+            )
+    return items
 
 
 def fetch_statements(
@@ -32,10 +113,13 @@ def fetch_statements(
     *,
     ttl: int = 3600,
     fetcher: Callable[[], Any] | None = None,
+    period: str = "annual",
 ) -> list[dict[str, Any]]:
     symbol = ticker.upper()
-    cache_key = f"openbb:sec:{statement_type}:{symbol}"
-    raw = fetch_cached(cache_key, fetcher or (lambda: _obb_fetch(symbol, statement_type)), ttl=ttl)
+    cache_key = f"openbb:sec:{statement_type}:{period}:{symbol}"
+    raw = fetch_cached(
+        cache_key, fetcher or (lambda: _obb_fetch(symbol, statement_type, period=period)), ttl=ttl
+    )
     return [to_json_safe(dict(item)) for item in raw] if raw else []
 
 
@@ -56,11 +140,12 @@ def ingest_statements(
     statement_type: str,
     *,
     fetcher: Callable[[], Any] | None = None,
+    period: str = "annual",
 ) -> tuple[int, int]:
     """Upsert de statements por unique constraint. Devuelve (created, existing)."""
     symbol = ticker.upper().strip()
     company, _ = Company.objects.get_or_create(ticker=symbol)
-    items = fetch_statements(symbol, statement_type, fetcher=fetcher)
+    items = fetch_statements(symbol, statement_type, fetcher=fetcher, period=period)
     created = 0
     existing = 0
     for item in items:

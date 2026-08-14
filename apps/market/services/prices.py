@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from datetime import date, timedelta
 from typing import Any
@@ -14,6 +15,8 @@ from apps.core.services.client import fetch_cached
 from apps.core.services.json import to_json_safe
 from apps.filings.models import Company
 from apps.market.models import DailyPrice
+
+logger = logging.getLogger(__name__)
 
 
 def _ensure_fmp_credentials() -> None:
@@ -32,6 +35,7 @@ def _obb_fetch(symbol: str, start_date: str, end_date: str) -> Any:
         )
     except UnauthorizedError:
         # ponytail: fallback cboe (gratis, sin key) para símbolos fuera del free tier de FMP.
+        logger.warning("FMP 402 for %s, falling back to cboe (delayed data)", symbol)
         result = obb.equity.price.historical(  # ty: ignore
             symbol=symbol, start_date=start_date, end_date=end_date, provider="cboe"
         )

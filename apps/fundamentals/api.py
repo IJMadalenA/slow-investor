@@ -83,6 +83,7 @@ def financials(
 
 
 StatementType = Literal["all", "income", "balance", "cash"]
+PeriodType = Literal["annual", "quarter"]
 
 
 @router.post("/companies/{ticker}/financials/ingest", response=IngestFinancialsOut)
@@ -90,13 +91,14 @@ def financials_ingest(
     request: HttpRequest,
     ticker: str = TickerPath,
     statement: StatementType = Query("all"),  # ty: ignore[call-non-callable]
+    period: PeriodType = Query("annual"),  # ty: ignore[call-non-callable]
 ) -> IngestFinancialsOut:
     symbol = ticker.upper()
     types = ("income", "balance", "cash") if statement == "all" else (statement,)
     created = 0
     existing = 0
     for statement_type in types:
-        c, e = ingest_statements(symbol, statement_type)
+        c, e = ingest_statements(symbol, statement_type, period=period)
         created += c
         existing += e
     return IngestFinancialsOut(

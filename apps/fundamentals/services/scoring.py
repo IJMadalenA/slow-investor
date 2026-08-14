@@ -150,12 +150,74 @@ class ScoringSnapshot:
     market_cap: float | None
 
 
-def scoring_snapshot(company: Any) -> ScoringSnapshot | None:
-    """Últimos dos anuales completos + market cap. None si no hay statements."""
-    statements = Statement.objects.filter(company=company)
-    common = common_periods(statements)
-    if not common:
+def _sum_flow_dicts(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Suma keys numéricas de flujos (income/cash); shares del periodo más reciente."""
+    summed: dict[str, Any] = {}
+    for row in rows:
+        for key, value in row.items():
+            if (
+                isinstance(value, (int, float))
+                and not isinstance(value, bool)
+                and key not in ("weighted_ave_diluted_shares_os", "weighted_ave_basic_shares_os")
+            ):
+                summed[key] = float(summed.get(key, 0.0)) + float(value)
+            elif key not in summed:
+                summed[key] = value
+    return summed
+
+
+def _merge_ttm(statements: Any, period_ends: list[Any]) -> dict[str, Any] | None:
+    income_rows: list[dict[str, Any]] = []
+    cash_rows: list[dict[str, Any]] = []
+    for period_end in period_ends:
+        income = statements.filter(period_end=period_end, statement_type="income").first()
+        cash = statements.filter(period_end=period_end, statement_type="cash").first()
+        if income is None or cash is None:
+            return None
+        income_rows.append(income.data)
+        cash_rows.append(cash.data)
+    balance = statements.filter(period_end=period_ends[0], statement_type="balance").first()
+    if balance is None:
         return None
+    merged = dict(balance.data)
+    merged.update(_sum_flow_dicts(income_rows))
+    merged.update(_sum_flow_dicts(cash_rows))
+    return merged
+
+
+def _ttm_snapshot(company: Any) -> ScoringSnapshot | None:
+    """Reconstruye dos TTM (últimos 4 y 4 previos) cuando no hay anuales completos."""
+    statements = Statement.objects.filter(company=company)
+    period_ends = sorted(set(statements.values_list("period_end", flat=True)), reverse=True)
+    if len(period_ends) < 8:
+        return None
+    current = _merge_ttm(statements, period_ends[:4])
+    previous = _merge_ttm(statements, period_ends[4:8])
+    if current is None or previous is None:
+        return None
+    latest_price = DailyPrice.objects.filter(company=company).order_by("-trade_date").first()
+    shares = current.get("weighted_ave_diluted_shares_os") or current.get(
+        "weighted_ave_basic_shares_os"
+    )
+    mcap = market_cap(
+        latest_price.close if latest_price is not None else None,
+        float(shares) if shares is not None else None,
+    )
+    return ScoringSnapshot(
+        period_end=period_ends[0],
+        previous_period_end=period_ends[4],
+        current=current,
+        previous=previous,
+        market_cap=mcap,
+    )
+
+
+def scoring_snapshot(company: Any) -> ScoringSnapshot | None:
+    """Últimos dos anuales completos + market cap. Fallback TTM trimestral."""
+    statements = Statement.objects.filter(company=company)
+    common = common_periods(statements.filter(fiscal_period="FY"))
+    if not common:
+        return _ttm_snapshot(company)
     period_end = common[-1]
     previous_period_end = common[-2] if len(common) > 1 else None
 

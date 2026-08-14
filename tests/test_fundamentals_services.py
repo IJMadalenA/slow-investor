@@ -72,7 +72,7 @@ def test_ingest_statements_idempotent(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         svc,
         "fetch_statements",
-        lambda ticker, st, *, ttl=3600, fetcher=None: STATEMENT_ITEMS,
+        lambda ticker, st, *, ttl=3600, fetcher=None, period="annual": STATEMENT_ITEMS,
     )
     created, existing = ingest_statements("AAPL", "income")
     assert (created, existing) == (2, 0)
