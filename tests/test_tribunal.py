@@ -277,3 +277,8 @@ def test_prompts_contain_calibration_rules() -> None:
     assert "DOGMATIC RULE 1" in prompts["CIO Verdict"]["system"]
     assert "VALUE TRAP AWARENESS" not in prompts["CIO Verdict"]["system"]
     assert "EXCEPCIÓN BANCARIA" in prompts["Quant Analyst"]["system"]
+    assert "MISSING DATA TOLERANCE" in prompts["Quant Analyst"]["system"]
+    assert "NO NEWS IS GOOD NEWS" in prompts["Geopolitical Analyst"]["system"]
+    assert "DATA ANOMALY TOLERANCE" in prompts["CIO Verdict"]["system"]
+    assert "FORBIDDEN from returning 'ALERT'" in prompts["CIO Verdict"]["system"]
+    assert "ÚNICA excepción" not in prompts["CIO Verdict"]["system"]
