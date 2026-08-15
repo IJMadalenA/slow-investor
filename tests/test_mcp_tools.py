@@ -167,11 +167,13 @@ class TestToolRouting:
 
 
 class TestAltmanFinancialWarning:
-    def test_altman_warns_for_financial_sic(self, company, annual_statements) -> None:
+    def test_altman_masks_for_financial_sic(self, company, annual_statements) -> None:
         company.sic = "6021"
         company.save(update_fields=["sic"])
         DailyPrice.objects.create(company=company, trade_date=date(2025, 9, 27), close=200.0)
         result = mcp_server.get_altman_z_score("aapl")
+        assert result.z_score is None
+        assert result.zone is None
         assert result.warning is not None
         assert "Altman Z no aplica" in result.warning
 
@@ -181,3 +183,30 @@ class TestAltmanFinancialWarning:
         DailyPrice.objects.create(company=company, trade_date=date(2025, 9, 27), close=200.0)
         result = mcp_server.get_altman_z_score("aapl")
         assert result.warning is None
+        assert result.z_score is not None
+
+    def test_ratios_mask_bank_metrics_for_financial_sic(self, db) -> None:
+        company = Company.objects.create(ticker="JPM", sic="6021")
+        for statement_type, data in {
+            "income": {"total_revenue": 1000.0, "total_gross_profit": 400.0, "net_income": 100.0},
+            "balance": {
+                "total_current_assets": 100.0,
+                "total_current_liabilities": 50.0,
+                "total_assets": 200.0,
+                "total_liabilities": 100.0,
+                "retained_earnings": 20.0,
+            },
+            "cash": {"net_cash_from_operating_activities": 300.0},
+        }.items():
+            mcp_server.Statement.objects.create(
+                company=company,
+                statement_type=statement_type,
+                period_end=date(2025, 9, 27),
+                fiscal_year=2025,
+                fiscal_period="FY",
+                data=data,
+            )
+        result = mcp_server.get_ratios("jpm")
+        assert result.ratios["debt_to_equity"] is None
+        assert result.ratios["current_ratio"] is None
+        assert result.ratios["net_margin"] == pytest.approx(0.1)

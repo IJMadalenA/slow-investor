@@ -15,6 +15,7 @@ from apps.fundamentals.services.scoring import (
     calculate_altman_z_score,
     calculate_piotroski_f_score,
     is_financial_sic,
+    mask_bank_fields,
 )
 from apps.market.models import DailyPrice
 
@@ -304,3 +305,25 @@ class TestFinancialSIC:
     )
     def test_is_financial_sic(self, sic, expected) -> None:
         assert is_financial_sic(sic) is expected
+
+    def test_mask_bank_fields_masks_for_bank(self) -> None:
+        data = {
+            "altman_z_score": 3.5,
+            "z_score": 3.5,
+            "debt_to_equity": 2.1,
+            "current_ratio": 0.9,
+            "total_debt": 500.0,
+            "net_margin": 0.2,
+        }
+        masked = mask_bank_fields(data, "6021")
+        assert masked["altman_z_score"] == "N/A - Banking Sector Exception"
+        assert masked["z_score"] == "N/A - Banking Sector Exception"
+        assert masked["debt_to_equity"] == "N/A - Banking Sector Exception"
+        assert masked["current_ratio"] == "N/A - Banking Sector Exception"
+        assert masked["total_debt"] == "N/A - Banking Sector Exception"
+        assert masked["net_margin"] == 0.2
+        assert data["debt_to_equity"] == 2.1  # original no mutado
+
+    def test_mask_bank_fields_passthrough_non_financial(self) -> None:
+        data = {"debt_to_equity": 2.1, "current_ratio": 0.9, "net_margin": 0.2}
+        assert mask_bank_fields(data, "3571") == data

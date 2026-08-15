@@ -13,6 +13,7 @@ from django.test import override_settings
 
 from apps.filings.models import Company
 from apps.filings.services.document import FilingContext
+from apps.fundamentals.services.scoring import ScoringSnapshot
 from apps.supply_chain.services import tribunal as tvl
 
 GOLDEN_SET = Path(__file__).resolve().parent / "fixtures" / "golden_set.json"
@@ -242,6 +243,27 @@ class TestQuantDataBankingException:
         assert "6021" in text
         assert "JPM" in text
 
+    def test_quant_data_masks_altman_for_financial_sic(self, db, monkeypatch) -> None:
+        Company.objects.create(ticker="JPM", sic="6021")
+        snapshot = ScoringSnapshot(date(2025, 9, 27), date(2024, 9, 28), {}, {}, 1e12)
+        monkeypatch.setattr(
+            "apps.fundamentals.services.scoring.scoring_snapshot", lambda c: snapshot
+        )
+        monkeypatch.setattr("apps.market.services.valuation.valuation_snapshot", lambda c: None)
+        text = tvl._quant_data("jpm")
+        assert "ALTMAN Z-SCORE: N/A - Banking Sector Exception" in text
+        assert "ZONA ALTMAN" not in text
+
+    def test_quant_data_keeps_altman_for_non_financial(self, db, monkeypatch) -> None:
+        Company.objects.create(ticker="AAPL", sic="3571")
+        snapshot = ScoringSnapshot(date(2025, 9, 27), date(2024, 9, 28), {}, {}, 1e12)
+        monkeypatch.setattr(
+            "apps.fundamentals.services.scoring.scoring_snapshot", lambda c: snapshot
+        )
+        monkeypatch.setattr("apps.market.services.valuation.valuation_snapshot", lambda c: None)
+        text = tvl._quant_data("aapl")
+        assert "N/A - Banking Sector Exception" not in text
+
     def test_quant_data_omits_exception_for_non_financial(self, db, monkeypatch) -> None:
         Company.objects.create(ticker="AAPL", sic="3571")
         monkeypatch.setattr("apps.fundamentals.services.scoring.scoring_snapshot", lambda c: None)
@@ -252,5 +274,6 @@ class TestQuantDataBankingException:
 
 def test_prompts_contain_calibration_rules() -> None:
     prompts = tvl.load_prompts()
-    assert "VALUE TRAP AWARENESS" in prompts["CIO Verdict"]["system"]
+    assert "DOGMATIC RULE 1" in prompts["CIO Verdict"]["system"]
+    assert "VALUE TRAP AWARENESS" not in prompts["CIO Verdict"]["system"]
     assert "EXCEPCIÓN BANCARIA" in prompts["Quant Analyst"]["system"]

@@ -106,10 +106,12 @@ FALLBACK_SYSTEMS: dict[str, str] = {
         "confía en el informe cuantitativo (proviene de herramientas con datos "
         "verificados) y desestima la cifra divergente, mencionando la discrepancia "
         "en el RATIONALE.\n"
-        "3. VALUE TRAP AWARENESS: Si una empresa tiene un P/E bajo y altos márgenes, "
-        "pero su crecimiento de ingresos a 3-5 años es plano o negativo, NO es un "
-        "BUY. Es una trampa de valor. Debe ser clasificada como WEAK_SELL o SELL. "
-        "Valora el crecimiento orgánico por encima del dividendo."
+        "3. DOGMATIC RULE 1 (VALUE TRAP): If the company is a legacy tech or mature "
+        "business with flat, negligible, or negative revenue growth, the ABSOLUTE "
+        "MAXIMUM rating you can assign is WEAK_SELL. You are STRICTLY FORBIDDEN "
+        "from assigning BUY or SPECULATIVE_BUY to stagnant companies, regardless "
+        "of how cheap their P/E is or how high their dividend yield is. Violating "
+        "this rule is a critical failure."
     ),
 }
 
@@ -243,6 +245,7 @@ def _quant_data(ticker: str) -> str:
         calculate_altman_z_score,
         calculate_piotroski_f_score,
         is_financial_sic,
+        mask_bank_fields,
         scoring_snapshot,
     )
     from apps.market.services.valuation import valuation_snapshot
@@ -257,16 +260,20 @@ def _quant_data(ticker: str) -> str:
             "Altman Z y Deuda/Equity NO aplican. Advierte al CIO."
         )
     snapshot = scoring_snapshot(company)
+    is_bank = is_financial_sic(company.sic)
     if snapshot is not None:
         piotroski = calculate_piotroski_f_score(snapshot.current, snapshot.previous)
-        z_score = calculate_altman_z_score(snapshot.current, snapshot.market_cap)
         lines.append(f"PIOTROSKI F-SCORE: {piotroski if piotroski is not None else 'NULL'}")
-        lines.append(f"ALTMAN Z-SCORE: {z_score if z_score is not None else 'NULL'}")
-        if z_score is not None:
-            lines.append(
-                "ZONA ALTMAN: "
-                + ("safe" if z_score > 2.99 else "grey" if z_score >= 1.81 else "distress")
-            )
+        if is_bank:
+            lines.append("ALTMAN Z-SCORE: N/A - Banking Sector Exception")
+        else:
+            z_score = calculate_altman_z_score(snapshot.current, snapshot.market_cap)
+            lines.append(f"ALTMAN Z-SCORE: {z_score if z_score is not None else 'NULL'}")
+            if z_score is not None:
+                lines.append(
+                    "ZONA ALTMAN: "
+                    + ("safe" if z_score > 2.99 else "grey" if z_score >= 1.81 else "distress")
+                )
         lines.append(f"PERIOD END: {snapshot.period_end} | PREV: {snapshot.previous_period_end}")
     else:
         lines.append("PIOTROSKI F-SCORE: NULL")
@@ -291,6 +298,8 @@ def _quant_data(ticker: str) -> str:
         ratios = compute_ratios(
             statements["income"].data, statements["balance"].data, statements["cash"].data
         )
+        if is_bank:
+            ratios = mask_bank_fields(ratios, company.sic)
         for key, value in ratios.items():
             lines.append(f"{key.upper()}: {value}")
     return "\n".join(lines)

@@ -56,6 +56,25 @@ def is_financial_sic(sic: str) -> bool:
     return 6000 <= code <= 6499 or 6700 <= code <= 6799
 
 
+MASKED_BANK_KEYS = ("altman_z_score", "z_score", "debt_to_equity", "current_ratio", "total_debt")
+
+
+def mask_bank_fields(data: dict, sic: str) -> dict:
+    """Enmascara métricas sin sentido para banca/seguros en payloads LLM.
+
+    Los endpoints REST (/scoring, /ratios, /valuation) NO usan esto: devuelven
+    datos reales para tools deterministas y auditoría. Solo los payloads que
+    van al LLM (tribunal) se enmascaran para no contaminar su juicio.
+    """
+    if not is_financial_sic(sic):
+        return data
+    masked = dict(data)
+    for key in MASKED_BANK_KEYS:
+        if key in masked:
+            masked[key] = "N/A - Banking Sector Exception"
+    return masked
+
+
 def _finite(value: Any) -> float | None:
     """Sanea un valor XBRL a float finito o None."""
     if value is None:

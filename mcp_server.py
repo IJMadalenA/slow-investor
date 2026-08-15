@@ -94,10 +94,15 @@ def get_ratios(ticker: str) -> RatiosOut:
     income = statements.get(period_end=period_end, statement_type="income")
     balance = statements.get(period_end=period_end, statement_type="balance")
     cash = statements.get(period_end=period_end, statement_type="cash")
+    ratios = compute_ratios(income.data, balance.data, cash.data)
+    if is_financial_sic(company.sic):
+        for key in ("debt_to_equity", "current_ratio"):
+            if key in ratios:
+                ratios[key] = None
     return RatiosOut(
         ticker=company.ticker,
         period_end=period_end,
-        ratios=compute_ratios(income.data, balance.data, cash.data),
+        ratios=ratios,
     )
 
 
@@ -124,20 +129,25 @@ def get_altman_z_score(ticker: str) -> AltmanOut:
     snapshot = scoring_snapshot(company)
     if snapshot is None:
         raise ValueError("faltan statements: ejecuta POST /financials/ingest antes")
-    z_score = calculate_altman_z_score(snapshot.current, snapshot.market_cap)
-    warning: str | None = None
     if is_financial_sic(company.sic):
-        warning = (
-            f"Sector financiero/seguros (SIC {company.sic}): Altman Z no aplica. "
-            "Ignorar z_score y zone."
+        return AltmanOut(
+            ticker=company.ticker,
+            period_end=snapshot.period_end,
+            z_score=None,
+            zone=None,
+            market_cap=snapshot.market_cap,
+            warning=(
+                f"Sector financiero/seguros (SIC {company.sic}): Altman Z no aplica. "
+                "Ignorar z_score y zone."
+            ),
         )
+    z_score = calculate_altman_z_score(snapshot.current, snapshot.market_cap)
     return AltmanOut(
         ticker=company.ticker,
         period_end=snapshot.period_end,
         z_score=z_score,
         zone=altman_zone(z_score),
         market_cap=snapshot.market_cap,
-        warning=warning,
     )
 
 
