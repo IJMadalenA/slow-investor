@@ -1,0 +1,127 @@
+"""Tests de perfiles sectoriales (taxonomía GICS + fallback SIC)."""
+
+from __future__ import annotations
+
+import pytest
+
+from apps.fundamentals.services import sector_profile as svc
+from apps.fundamentals.services.sector_profile import SECTOR_PROFILES
+
+
+def test_gics_technology_profile() -> None:
+    class Fake:
+        sector = "Technology"
+        sic = "3571"
+
+    profile = svc.profile_for(Fake())  # type: ignore[arg-type]
+    assert profile == SECTOR_PROFILES["technology"]
+
+
+def test_gics_financial_services_profile() -> None:
+    class Fake:
+        sector = "Financial Services"
+        sic = "6021"
+
+    profile = svc.profile_for(Fake())  # type: ignore[arg-type]
+    assert profile == SECTOR_PROFILES["financial_services"]
+
+
+def test_gics_healthcare_partial_match() -> None:
+    class Fake:
+        sector = "Healthcare"
+        sic = "2834"
+
+    profile = svc.profile_for(Fake())  # type: ignore[arg-type]
+    assert profile == SECTOR_PROFILES["healthcare"]
+
+
+def test_consumer_discretionary_maps_to_consumer() -> None:
+    class Fake:
+        sector = "Consumer Discretionary"
+        sic = "5940"
+
+    profile = svc.profile_for(Fake())  # type: ignore[arg-type]
+    assert profile == SECTOR_PROFILES["consumer"]
+
+
+def test_fallback_to_sic_financial_when_no_gics() -> None:
+    class Fake:
+        sector = ""
+        sic = "6719"
+
+    profile = svc.profile_for(Fake())  # type: ignore[arg-type]
+    assert profile == SECTOR_PROFILES["financial_services"]
+
+
+def test_unknown_sector_falls_back_to_general() -> None:
+    class Fake:
+        sector = "Widgets R Us"
+        sic = "9999"
+
+    profile = svc.profile_for(Fake())  # type: ignore[arg-type]
+    assert profile == SECTOR_PROFILES["general"]
+
+
+def test_empty_everything_falls_back_to_general() -> None:
+    class Fake:
+        sector = ""
+        sic = ""
+
+    profile = svc.profile_for(Fake())  # type: ignore[arg-type]
+    assert profile == SECTOR_PROFILES["general"]
+
+
+def test_sector_note_for_contains_profile_and_context() -> None:
+    class Fake:
+        sector = "Technology"
+        sic = "3571"
+
+    note = svc.sector_note_for(Fake())  # type: ignore[arg-type]
+    assert note.startswith("PERFIL SECTORIAL: TECNOLOGÍA/SOFTWARE (Technology).")
+    assert "CAGR" in note
+
+
+def test_sector_note_for_financial_sic_without_gics() -> None:
+    class Fake:
+        sector = ""
+        sic = "6021"
+
+    note = svc.sector_note_for(Fake())  # type: ignore[arg-type]
+    assert "SIC 6021 (financiero)" in note
+
+
+def test_cio_rule_for_general_is_empty() -> None:
+    class Fake:
+        sector = "Widgets"
+        sic = "9999"
+
+    assert svc.cio_rule_for(Fake()) == ""  # type: ignore[arg-type]
+
+
+def test_cio_rule_for_consumer_mentions_value_trap() -> None:
+    class Fake:
+        sector = "Consumer Defensive"
+        sic = "5411"
+
+    rule = svc.cio_rule_for(Fake())  # type: ignore[arg-type]
+    assert "DOGMATIC RULE 1" in rule
+
+
+@pytest.mark.parametrize(
+    ("gics", "expected_key"),
+    [
+        ("Financial Services", "financial_services"),
+        ("Technology", "technology"),
+        ("Healthcare", "healthcare"),
+        ("Industrials", "industrials"),
+        ("Consumer Cyclical", "consumer"),
+        ("Energy", "energy"),
+        ("Basic Materials", "energy"),
+    ],
+)
+def test_gics_mapping_table(gics: str, expected_key: str) -> None:
+    class Fake:
+        sector = gics
+        sic = "0000"
+
+    assert svc.profile_for(Fake()) == SECTOR_PROFILES[expected_key]  # type: ignore[arg-type]

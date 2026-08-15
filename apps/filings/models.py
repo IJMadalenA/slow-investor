@@ -14,6 +14,7 @@ class Company(TimeStampedUUIDModel):
     cik = models.CharField(max_length=10, blank=True, default="")
     name = models.CharField(max_length=255, blank=True, default="")
     sic = models.CharField(max_length=10, blank=True, default="")
+    sector = models.CharField(max_length=64, blank=True, default="")
     exchange = models.CharField(max_length=16, blank=True, default="")
 
     def __str__(self) -> str:

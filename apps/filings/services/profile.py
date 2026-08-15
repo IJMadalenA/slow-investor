@@ -50,6 +50,7 @@ def _fetch_fmp_profile(symbol: str) -> dict[str, str] | None:
         "cik": str(item.get("cik") or ""),
         "exchange": str(item.get("stock_exchange") or ""),
         "sic": str(item.get("sic") or ""),
+        "sector": str(item.get("sector") or ""),
     }
 
 
@@ -77,7 +78,7 @@ def _fetch_sec_tickers_map() -> dict[str, dict[str, str]]:
 
 
 def fetch_company_profile(ticker: str) -> dict[str, str]:
-    """Cascada FMP -> SEC. Devuelve dict con name/cik/exchange/sic (vacíos si falla todo)."""
+    """Cascada FMP -> SEC. Devuelve dict con name/cik/exchange/sic/sector (vacíos si falla todo)."""
     symbol = ticker.upper().strip()
     fmp = _fetch_fmp_profile(symbol)
     if fmp and fmp["name"]:
@@ -89,9 +90,10 @@ def fetch_company_profile(ticker: str) -> dict[str, str]:
             "cik": sec["cik"],
             "exchange": "",
             "sic": "",
+            "sector": "",
         }
     logger.warning("Sin metadatos para %s ni en FMP ni en SEC", symbol)
-    return {"name": "", "cik": "", "exchange": "", "sic": ""}
+    return {"name": "", "cik": "", "exchange": "", "sic": "", "sector": ""}
 
 
 def enrich_company(company: Any) -> bool:
@@ -102,11 +104,11 @@ def enrich_company(company: Any) -> bool:
         logger.warning("Enriquecimiento falló para %s", company.ticker, exc_info=True)
         return False
     changed = False
-    for field in ("name", "cik", "exchange", "sic"):
+    for field in ("name", "cik", "exchange", "sic", "sector"):
         value = profile.get(field, "")
         if value and not getattr(company, field):
             setattr(company, field, value)
             changed = True
     if changed:
-        company.save(update_fields=["name", "cik", "exchange", "sic"])
+        company.save(update_fields=["name", "cik", "exchange", "sic", "sector"])
     return changed

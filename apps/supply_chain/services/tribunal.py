@@ -292,6 +292,9 @@ def _quant_data(ticker: str) -> str:
     if company is None:
         raise TribunalError(f"ticker no ingerido: {ticker}")
     lines = [f"TICKER: {ticker.upper()}"]
+    from apps.fundamentals.services.sector_profile import sector_note_for
+
+    lines.append(sector_note_for(company))
     if is_financial_sic(company.sic):
         return _bank_data_lines(company, lines)
     snapshot = scoring_snapshot(company)
@@ -481,9 +484,15 @@ def run_cio(
     model: str | None = None,
     prompts: dict[str, dict[str, str]] | None = None,
 ) -> tuple[str, str]:
-    del ticker
     p = prompts or load_prompts()
     user = _json_out(_sub_reports(p["CIO Verdict"]["text"], quant, supply, geo, devil))
+    from apps.filings.models import Company
+    from apps.fundamentals.services.sector_profile import cio_rule_for
+
+    company = Company.objects.filter(ticker=ticker.upper()).first()
+    sector_rule = cio_rule_for(company) if company is not None else ""
+    if sector_rule:
+        user += f"\n\nRESTRICCIÓN SECTORIAL DEL CIO: {sector_rule}"
     output = _run_role(p["CIO Verdict"]["system"], user, model=model)
     return _parse_cio_output(output)
 

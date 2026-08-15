@@ -23,7 +23,10 @@ def _fake_fmp_equity(rows: list[dict] | None, *, fail: bool = False):
                 raise RuntimeError("boom")
             return FakeProfileResult(rows or [])
 
-    return SimpleNamespace(obb=SimpleNamespace(equity=FakeEquity()))
+    credentials = SimpleNamespace(fmp_api_key=None, tiingo_token=None, alpha_vantage_api_key=None)
+    return SimpleNamespace(
+        obb=SimpleNamespace(equity=FakeEquity(), user=SimpleNamespace(credentials=credentials))
+    )
 
 
 @pytest.fixture
@@ -47,6 +50,7 @@ def test_fetch_fmp_profile_maps_fields(monkeypatch):
         "cik": "320193",
         "exchange": "NASDAQ",
         "sic": "3571",
+        "sector": "",
     }
 
 
@@ -100,14 +104,26 @@ def test_cascade_falls_back_to_sec(monkeypatch):
         svc, "_fetch_sec_tickers_map", lambda: {"AAPL": {"name": "SEC Apple", "cik": "320193"}}
     )
     profile = svc.fetch_company_profile("AAPL")
-    assert profile == {"name": "SEC Apple", "cik": "320193", "exchange": "", "sic": ""}
+    assert profile == {
+        "name": "SEC Apple",
+        "cik": "320193",
+        "exchange": "",
+        "sic": "",
+        "sector": "",
+    }
 
 
 @pytest.mark.django_db
 def test_cascade_total_failure_returns_empty(monkeypatch):
     monkeypatch.setattr(svc, "_fetch_fmp_profile", lambda symbol: None)
     monkeypatch.setattr(svc, "_fetch_sec_tickers_map", dict)
-    assert svc.fetch_company_profile("AAPL") == {"name": "", "cik": "", "exchange": "", "sic": ""}
+    assert svc.fetch_company_profile("AAPL") == {
+        "name": "",
+        "cik": "",
+        "exchange": "",
+        "sic": "",
+        "sector": "",
+    }
 
 
 @pytest.mark.django_db

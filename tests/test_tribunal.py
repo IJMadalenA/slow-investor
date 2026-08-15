@@ -426,3 +426,45 @@ def test_run_tribunal_preserves_reports_mentioning_minor_errors(db, company, mon
     assert result.supply == long_report
     assert result.geopolitical == long_report
     assert result.devil == long_report
+
+
+class TestSectorProfilesInTribunal:
+    def test_quant_data_injects_sector_profile_for_tech(self, db, monkeypatch) -> None:
+        Company.objects.create(ticker="AAPL", sic="3571", sector="Technology")
+        monkeypatch.setattr("apps.fundamentals.services.scoring.scoring_snapshot", lambda c: None)
+        monkeypatch.setattr("apps.market.services.valuation.valuation_snapshot", lambda c: None)
+        text = tvl._quant_data("aapl")
+        assert "PERFIL SECTORIAL: TECNOLOGÍA/SOFTWARE (Technology)" in text
+        assert "CAGR" in text
+
+    def test_quant_data_sector_profile_falls_back_to_general(self, db, monkeypatch) -> None:
+        Company.objects.create(ticker="AAPL", sic="3571", sector="")
+        monkeypatch.setattr("apps.fundamentals.services.scoring.scoring_snapshot", lambda c: None)
+        monkeypatch.setattr("apps.market.services.valuation.valuation_snapshot", lambda c: None)
+        text = tvl._quant_data("aapl")
+        assert "PERFIL SECTORIAL: GENERAL" in text
+
+    def test_run_cio_appends_sector_restriction(self, db, monkeypatch) -> None:
+        Company.objects.create(ticker="KO", sic="2080", sector="Consumer Defensive")
+        captured: dict[str, str] = {}
+
+        def fake_complete(system: str, user: str, *, model: str | None) -> dict:
+            captured["user"] = user
+            return {"output": "VERDICT: WEAK_SELL\nRATIONALE: trampa de valor"}
+
+        monkeypatch.setattr(tvl, "complete_json", fake_complete)
+        tvl.run_cio("KO", "q", "s", "g", "d")
+        assert "RESTRICCIÓN SECTORIAL DEL CIO" in captured["user"]
+        assert "DOGMATIC RULE 1" in captured["user"]
+
+    def test_run_cio_no_restriction_for_general(self, db, monkeypatch) -> None:
+        Company.objects.create(ticker="ZZZ", sic="9999", sector="Widgets")
+        captured: dict[str, str] = {}
+
+        def fake_complete(system: str, user: str, *, model: str | None) -> dict:
+            captured["user"] = user
+            return {"output": "VERDICT: HOLD\nRATIONALE: nada nuevo"}
+
+        monkeypatch.setattr(tvl, "complete_json", fake_complete)
+        tvl.run_cio("ZZZ", "q", "s", "g", "d")
+        assert "RESTRICCIÓN SECTORIAL DEL CIO" not in captured["user"]
