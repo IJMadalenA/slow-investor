@@ -14,7 +14,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const payload = $json || {};\nconst raw = payload.ticker;\nconst ticker = String(raw || '').trim().toUpperCase();\nif (!/^[A-Z0-9.\\-]{1,16}$/.test(ticker)) {\n  throw new Error('Payload inválido: campo 'ticker' obligatorio (formato A-Za-z0-9.-, 1-16 chars). Payload recibido: ' + JSON.stringify(payload));\n}\nreturn [{ json: { ticker } }];"
+        "jsCode": "const payload = $json || {};\nconst raw = payload.ticker;\nconst ticker = String(raw || '').trim().toUpperCase();\nif (!/^[A-Z0-9.\\-]{1,16}$/.test(ticker)) {\n  throw new Error(\"Payload inválido: campo 'ticker' obligatorio (formato A-Za-z0-9.-, 1-16 chars). Payload recibido: \" + JSON.stringify(payload));\n}\nreturn [{ json: { ticker } }];\n"
       },
       "id": "a1b2c3d4-0001-4000-8000-000000000002",
       "name": "Validate Ticker",
