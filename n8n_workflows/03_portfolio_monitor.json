@@ -163,17 +163,36 @@
       }
     },
     {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.telegram.org/bot{{ $env.TELEGRAM_BOT_TOKEN }}/sendMessage",
+        "sendBody": true,
+        "contentType": "form-urlencoded",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "chat_id",
+              "value": "={{ $env.TELEGRAM_CHAT_ID }}"
+            },
+            {
+              "name": "text",
+              "value": "SELL SIGNAL\nTicker: {{ $('Loop Positions').item.json.ticker }}\n{{ $('El Verdugo').item.json.output }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      },
       "id": "98e821c5-2bcb-4775-aac0-096b0453fe49",
-      "name": "Prepare Sell Order",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
+      "name": "Telegram Sell Alert",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
       "position": [
         1920,
         224
       ],
-      "parameters": {
-        "jsCode": "const position = $('Loop Positions').item.json;\nconst verdict = $json.output;\nreturn [{\n  json: {\n    order: 'SELL',\n    ticker: position.ticker,\n    shares: position.shares,\n    average_buy_price: position.average_buy_price,\n    verdict: verdict,\n  },\n}];"
-      }
+      "onError": "continueRegularOutput"
     },
     {
       "id": "3171a5a5-fc65-4339-a125-da441c2e5936",
@@ -271,22 +290,11 @@
       "main": [
         [
           {
-            "node": "Prepare Sell Order",
+            "node": "Telegram Sell Alert",
             "type": "main",
             "index": 0
           }
         ],
-        [
-          {
-            "node": "Loop Positions",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Prepare Sell Order": {
-      "main": [
         [
           {
             "node": "Loop Positions",
@@ -302,6 +310,17 @@
         [
           {
             "node": "Get Valuation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram Sell Alert": {
+      "main": [
+        [
+          {
+            "node": "Loop Positions",
             "type": "main",
             "index": 0
           }

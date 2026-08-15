@@ -150,3 +150,17 @@ class TestToolRouting:
         result = mcp_server.get_ratios("aapl")
         assert result.period_end == date(2025, 9, 27)
         assert result.ratios["net_margin"] == pytest.approx(100_000_000 / 390_000_000)
+
+    def test_search_company_news_prefers_company_name(self, company, monkeypatch) -> None:
+        company.name = "Apple Inc."
+        company.save(update_fields=["name"])
+        captured: dict[str, str | None] = {}
+
+        def fake_news(symbol: str, company_name: str | None) -> list[dict[str, str]]:
+            captured["symbol"] = symbol
+            captured["name"] = company_name
+            return []
+
+        monkeypatch.setattr(mcp_server, "get_company_news", fake_news)
+        mcp_server.search_company_news("aapl")
+        assert captured == {"symbol": "AAPL", "name": "Apple Inc."}

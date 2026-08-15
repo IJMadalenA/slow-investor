@@ -108,7 +108,7 @@ services:
       [
         "/bin/sh",
         "-c",
-        "TOKEN_JS=$$(find /usr/local/lib/node_modules/n8n/node_modules/.pnpm -path \"*@modelcontextprotocol+sdk*/dist/esm/server/auth/handlers/token.js\" | head -1); sed -i 's/max: 50/max: 5000/' \"$$TOKEN_JS\"; exec node -e \"process.argv=['node','/usr/local/lib/node_modules/n8n/bin/n8n']; process.setgid(1000); process.setuid(1000); require('/usr/local/lib/node_modules/n8n/bin/n8n')\"",
+        "TOKEN_JS=$$(find /usr/local/lib/node_modules/n8n/node_modules/.pnpm -path \"*@modelcontextprotocol+sdk*/dist/esm/server/auth/handlers/token.js\" | head -1); sed -i 's/max: [0-9]*,/max: 5000,/' \"$$TOKEN_JS\"; exec node -e \"process.argv=['node','/usr/local/lib/node_modules/n8n/bin/n8n']; process.setgid(1000); process.setuid(1000); require('/usr/local/lib/node_modules/n8n/bin/n8n')\"",
       ]
     environment:
       # HOME debe apuntar al volumen n8n_data (el proceso dropea a uid 1000 tras el parche)
@@ -124,6 +124,9 @@ services:
       N8N_OAUTH_SERVER_REGISTER_RATE_LIMIT: 10000
       N8N_OAUTH_SERVER_AUTHORIZE_RATE_LIMIT: 10000
       N8N_OAUTH_SERVER_TOKEN_RATE_LIMIT: 10000
+      # Telegram (workflow 03 El Verdugo — alertas SELL). Vacío = nodo falla con onError continueRegularOutput
+      TELEGRAM_BOT_TOKEN: "${TELEGRAM_BOT_TOKEN:-}"
+      TELEGRAM_CHAT_ID: "${TELEGRAM_CHAT_ID:-}"
     ports:
       - "5681:5678"
     volumes:

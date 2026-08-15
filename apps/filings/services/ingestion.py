@@ -83,6 +83,9 @@ def upsert_filing(company: Company, fields: FilingFields) -> str:
 def ingest_company(ticker: str, *, fetcher: Any = None) -> IngestResult:
     symbol = ticker.upper().strip()
     company, _ = Company.objects.get_or_create(ticker=symbol)
+    from apps.filings.services.profile import enrich_company
+
+    enrich_company(company)
     items = get_company_filings(symbol, fetcher=fetcher)
     stats = IngestStats(fetched=len(items))
     for item in items:

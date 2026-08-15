@@ -1,0 +1,142 @@
+"""Tests del enriquecimiento de metadatos (cascada FMP -> SEC)."""
+
+import sys
+from types import SimpleNamespace
+
+import pytest
+
+from apps.filings.models import Company
+from apps.filings.services import profile as svc
+from apps.filings.services.ingestion import ingest_company
+
+
+class FakeProfileResult:
+    def __init__(self, results: list[dict]):
+        self.results = results
+
+
+def _fake_fmp_equity(rows: list[dict] | None, *, fail: bool = False):
+    class FakeEquity:
+        def profile(self, symbol, provider):
+            if fail:
+                raise RuntimeError("boom")
+            return FakeProfileResult(rows or [])
+
+    return SimpleNamespace(obb=SimpleNamespace(equity=FakeEquity()))
+
+
+@pytest.fixture
+def aapl(db) -> Company:
+    return Company.objects.create(ticker="AAPL")
+
+
+@pytest.mark.django_db
+def test_fetch_fmp_profile_maps_fields(monkeypatch):
+    monkeypatch.setitem(
+        sys.modules,
+        "openbb",
+        _fake_fmp_equity(
+            [{"name": "Apple Inc.", "cik": "320193", "stock_exchange": "NASDAQ", "sic": "3571"}]
+        ),
+    )
+    result = svc._fetch_fmp_profile("AAPL")
+    assert result == {
+        "name": "Apple Inc.",
+        "cik": "320193",
+        "exchange": "NASDAQ",
+        "sic": "3571",
+    }
+
+
+@pytest.mark.django_db
+def test_fetch_fmp_profile_none_on_error(monkeypatch):
+    monkeypatch.setitem(sys.modules, "openbb", _fake_fmp_equity(None, fail=True))
+    assert svc._fetch_fmp_profile("AAPL") is None
+
+
+@pytest.mark.django_db
+def test_fetch_fmp_profile_none_on_empty(monkeypatch):
+    monkeypatch.setitem(sys.modules, "openbb", _fake_fmp_equity([]))
+    assert svc._fetch_fmp_profile("AAPL") is None
+
+
+@pytest.mark.django_db
+def test_cascade_prefers_fmp(monkeypatch):
+    monkeypatch.setattr(
+        svc,
+        "_fetch_fmp_profile",
+        lambda symbol: {"name": "Apple Inc.", "cik": "320193", "exchange": "NASDAQ", "sic": "3571"},
+    )
+    monkeypatch.setattr(
+        svc,
+        "_fetch_sec_tickers_map",
+        lambda: {"AAPL": {"name": "SEC Apple", "cik": "320193"}},
+    )
+    profile = svc.fetch_company_profile("AAPL")
+    assert profile["name"] == "Apple Inc."
+    assert profile["exchange"] == "NASDAQ"
+
+
+@pytest.mark.django_db
+def test_cascade_falls_back_to_sec(monkeypatch):
+    monkeypatch.setattr(svc, "_fetch_fmp_profile", lambda symbol: None)
+    monkeypatch.setattr(
+        svc, "_fetch_sec_tickers_map", lambda: {"AAPL": {"name": "SEC Apple", "cik": "320193"}}
+    )
+    profile = svc.fetch_company_profile("AAPL")
+    assert profile == {"name": "SEC Apple", "cik": "320193", "exchange": "", "sic": ""}
+
+
+@pytest.mark.django_db
+def test_cascade_total_failure_returns_empty(monkeypatch):
+    monkeypatch.setattr(svc, "_fetch_fmp_profile", lambda symbol: None)
+    monkeypatch.setattr(svc, "_fetch_sec_tickers_map", dict)
+    assert svc.fetch_company_profile("AAPL") == {"name": "", "cik": "", "exchange": "", "sic": ""}
+
+
+@pytest.mark.django_db
+def test_enrich_only_fills_empty_fields(monkeypatch, aapl):
+    aapl.name = "Ya Nombre"
+    aapl.save(update_fields=["name"])
+    monkeypatch.setattr(
+        svc,
+        "fetch_company_profile",
+        lambda ticker: {
+            "name": "Otro Nombre",
+            "cik": "320193",
+            "exchange": "NASDAQ",
+            "sic": "3571",
+        },
+    )
+    assert svc.enrich_company(aapl) is True
+    aapl.refresh_from_db()
+    assert aapl.name == "Ya Nombre"  # NO sobrescribe
+    assert aapl.cik == "320193"
+    assert aapl.exchange == "NASDAQ"
+
+
+@pytest.mark.django_db
+def test_enrich_no_crash_on_failure(monkeypatch, aapl):
+    def boom(ticker):
+        raise RuntimeError("red caída")
+
+    monkeypatch.setattr(svc, "fetch_company_profile", boom)
+    assert svc.enrich_company(aapl) is False
+
+
+@pytest.mark.django_db
+def test_ingest_company_enriches(monkeypatch, aapl):
+    called: dict[str, str] = {}
+
+    def fake_enrich(company):
+        company.name = "Enriquecido"
+        company.save(update_fields=["name"])
+        called["ticker"] = company.ticker
+
+    monkeypatch.setattr(svc, "enrich_company", fake_enrich)
+    monkeypatch.setattr(
+        "apps.filings.services.ingestion.get_company_filings", lambda symbol, fetcher=None: []
+    )
+    result = ingest_company("AAPL")
+    assert called == {"ticker": "AAPL"}
+    assert result.company.name == "Enriquecido"
