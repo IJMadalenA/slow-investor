@@ -265,10 +265,20 @@ def _sanitize_report(report: str | None, *, role: str) -> str:
     válidos pueden mencionar fallos menores sin ser borrados.
     """
     if report and len(report.strip()) >= 30:
-        return report
+        return _mark_truncated(report)
     if role == "geopolitical":
         return GEO_STABLE_REPORT
     return NEUTRAL_REPORT
+
+
+def _mark_truncated(report: str) -> str:
+    """Marca informes generados con contexto truncado para el CIO."""
+    if "[...TRUNCADO...]" in report:
+        return (
+            report + "\n[ADVERTENCIA: informe generado con contexto truncado; "
+            "el CIO debe tratarlo con cautela]"
+        )
+    return report
 
 
 # ---------------------------------------------------------------- datos

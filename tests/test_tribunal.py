@@ -468,3 +468,61 @@ class TestSectorProfilesInTribunal:
         monkeypatch.setattr(tvl, "complete_json", fake_complete)
         tvl.run_cio("ZZZ", "q", "s", "g", "d")
         assert "RESTRICCIÓN SECTORIAL DEL CIO" not in captured["user"]
+
+
+class TestTruncatedReportShield:
+    """F25.4: blindaje universal de informes truncados."""
+
+    def test_sanitize_report_marks_truncated(self) -> None:
+        long_truncated = (
+            "Informe de cadena de suministro con contexto\n[...TRUNCADO...]\nfin del contexto"
+        )
+        result = tvl._sanitize_report(long_truncated, role="supply")
+        assert "[ADVERTENCIA: informe generado con contexto truncado" in result
+        assert long_truncated in result
+
+    def test_sanitize_report_keeps_full_reports_unmarked(self) -> None:
+        full = "Informe completo de cadena de suministro sin truncados, con análisis extenso"
+        result = tvl._sanitize_report(full, role="supply")
+        assert result == full
+        assert "ADVERTENCIA" not in result
+
+    def test_run_tribunal_marks_truncated_supply_report(self, db, monkeypatch) -> None:
+        from apps.filings.models import Company, Filing
+
+        company = Company.objects.create(ticker="AAPL", sic="3571")
+        Filing.objects.create(
+            company=company,
+            accession_number="acc-1",
+            form_type="10-K",
+            filing_date="2025-10-31",
+        )
+        monkeypatch.setattr("apps.fundamentals.services.scoring.scoring_snapshot", lambda c: None)
+        monkeypatch.setattr("apps.market.services.valuation.valuation_snapshot", lambda c: None)
+        truncated = "Informe supply con contexto\n[...TRUNCADO...]\ntail conservado para el auditor"
+        reports = {"quant": "informe cuantitativo suficiente", "supply": truncated}
+
+        from apps.filings.services import document
+
+        monkeypatch.setattr(
+            document,
+            "get_latest_annual_context",
+            lambda ticker: FilingContext(
+                "AAPL",
+                "acc-1",
+                "10-K",
+                date(2025, 10, 31),
+                "aapl.htm",
+                {"business": "b", "risk_factors": "r"},
+                {"business": 1, "risk_factors": 1},
+            ),
+        )
+
+        def fake_complete(system: str, user: str, *, model: str | None) -> dict:
+            key = "supply" if "auditor paranoico" in system else "quant"
+            return {"output": reports[key]}
+
+        monkeypatch.setattr(tvl, "complete_json", fake_complete)
+        monkeypatch.setattr(tvl, "run_cio", lambda *a, **k: ("HOLD", "nada nuevo"))
+        result = tvl.run_tribunal("AAPL")
+        assert "ADVERTENCIA: informe generado con contexto truncado" in result.supply
