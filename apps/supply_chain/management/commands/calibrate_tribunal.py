@@ -61,6 +61,11 @@ class Command(BaseCommand):
         parser.add_argument("--batch", action="store_true", help="ejecuta el golden set completo")
         parser.add_argument("--ticker", type=str, default=None, help="ejecuta un solo ticker")
         parser.add_argument("--model", type=str, default=None, help="override del modelo LLM")
+        parser.add_argument(
+            "--verbose",
+            action="store_true",
+            help="imprime el RATIONALE completo del CIO y, en ALERT/TOXIC, el informe del Quant",
+        )
 
     def handle(self, *args, **options):
         tickers = load_golden_set(GOLDEN_SET_PATH)
@@ -105,6 +110,10 @@ class Command(BaseCommand):
                 f"{symbol:8} | {','.join(entry['expected']):28} | {result.verdict:16} | "
                 f"{'PASS' if cmp['pass'] else 'FAIL'}"
             )
+            if options["verbose"]:
+                self.stdout.write(f"  --- RATIONALE ({symbol}) ---\n{result.rationale}")
+                if result.verdict.upper() in ("ALERT", "TOXIC"):
+                    self.stdout.write(f"  --- INFORME QUANT ({symbol}) ---\n{result.quant}")
 
         self.stdout.write("")
         self.stdout.write("=" * 72)
