@@ -116,7 +116,9 @@ def compute_valuation(
 
 def _latest_statement_data(company_id: Any, statement_type: str) -> dict | None:
     statement = (
-        Statement.objects.filter(company_id=company_id, statement_type=statement_type)
+        Statement.objects.filter(
+            company_id=company_id, statement_type=statement_type, fiscal_period="FY"
+        )
         .order_by("-period_end")
         .first()
     )

@@ -220,7 +220,7 @@ def _tier_for(company) -> tuple[str, str]:
     try:
         price_row = DailyPrice.objects.filter(company=company).order_by("-trade_date").first()
         income = (
-            Statement.objects.filter(company=company, statement_type="income")
+            Statement.objects.filter(company=company, statement_type="income", fiscal_period="FY")
             .order_by("-period_end")
             .first()
         )
@@ -244,17 +244,17 @@ def _fundamentals_context(company) -> str:
     """Contexto XBRL compacto (métricas duras) para la llamada verdict."""
     price_row = DailyPrice.objects.filter(company=company).order_by("-trade_date").first()
     income = (
-        Statement.objects.filter(company=company, statement_type="income")
+        Statement.objects.filter(company=company, statement_type="income", fiscal_period="FY")
         .order_by("-period_end")
         .first()
     )
     balance = (
-        Statement.objects.filter(company=company, statement_type="balance")
+        Statement.objects.filter(company=company, statement_type="balance", fiscal_period="FY")
         .order_by("-period_end")
         .first()
     )
     cash_flow = (
-        Statement.objects.filter(company=company, statement_type="cash")
+        Statement.objects.filter(company=company, statement_type="cash", fiscal_period="FY")
         .order_by("-period_end")
         .first()
     )

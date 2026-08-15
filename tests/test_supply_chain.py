@@ -375,6 +375,7 @@ def test_tier_for(company: Company, close: float, shares: float, expected_tier: 
         company=company,
         statement_type="income",
         period_end=date(2025, 9, 27),
+        fiscal_period="FY",
         data={"weighted_ave_diluted_shares_os": shares},
     )
     tier, mission = svc._tier_for(company)
@@ -400,6 +401,7 @@ def test_fundamentals_context_with_data(company: Company) -> None:
         company=company,
         statement_type="income",
         period_end=date(2025, 9, 27),
+        fiscal_period="FY",
         data={
             "weighted_ave_diluted_shares_os": 1e9,
             "total_revenue": 1e11,

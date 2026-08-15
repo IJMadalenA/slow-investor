@@ -208,13 +208,25 @@ def test_api_ingest_prices(client, monkeypatch: pytest.MonkeyPatch) -> None:
 def test_api_valuation_full(client, company: Company) -> None:
     DailyPrice.objects.create(company=company, trade_date=date(2025, 6, 2), close=200.0)
     Statement.objects.create(
-        company=company, statement_type="income", period_end=date(2025, 3, 31), data=_income()
+        company=company,
+        statement_type="income",
+        period_end=date(2025, 3, 31),
+        fiscal_period="FY",
+        data=_income(),
     )
     Statement.objects.create(
-        company=company, statement_type="balance", period_end=date(2025, 3, 31), data=_balance()
+        company=company,
+        statement_type="balance",
+        period_end=date(2025, 3, 31),
+        fiscal_period="FY",
+        data=_balance(),
     )
     Statement.objects.create(
-        company=company, statement_type="cash", period_end=date(2025, 3, 31), data=_cash_flow()
+        company=company,
+        statement_type="cash",
+        period_end=date(2025, 3, 31),
+        fiscal_period="FY",
+        data=_cash_flow(),
     )
     resp = client.get("/api/v1/companies/aapl/valuation")
     assert resp.status_code == 200
@@ -280,3 +292,40 @@ def test_obb_fetch_falls_back_to_cboe_on_unauthorized(
         result = prices_svc._obb_fetch("FN", "2025-01-01", "2025-06-01")
     assert [c["provider"] for c in calls] == ["fmp", "cboe"]
     assert result[0]["close"] == 200.0
+
+
+def test_api_valuation_ignores_quarterly_when_fy_exists(client, company: Company) -> None:
+    DailyPrice.objects.create(company=company, trade_date=date(2025, 6, 2), close=200.0)
+    Statement.objects.create(
+        company=company,
+        statement_type="income",
+        period_end=date(2025, 3, 31),
+        fiscal_period="FY",
+        data=_income(),
+    )
+    Statement.objects.create(
+        company=company,
+        statement_type="balance",
+        period_end=date(2025, 3, 31),
+        fiscal_period="FY",
+        data=_balance(),
+    )
+    Statement.objects.create(
+        company=company,
+        statement_type="cash",
+        period_end=date(2025, 3, 31),
+        fiscal_period="FY",
+        data=_cash_flow(),
+    )
+    Statement.objects.create(
+        company=company,
+        statement_type="income",
+        period_end=date(2025, 6, 30),
+        fiscal_period="Q2",
+        data=_income(total_revenue=50.0, net_income=5.0),
+    )
+    resp = client.get("/api/v1/companies/aapl/valuation")
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["total_revenue"] == 10000.0
+    assert data["pe_ratio"] == 20.0

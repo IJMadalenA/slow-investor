@@ -14,6 +14,7 @@ def _make_statement(company: Company, stype: str, period_end: date, data: dict) 
         company=company,
         statement_type=stype,
         period_end=period_end,
+        fiscal_period="FY",
         data=data,
     )
 

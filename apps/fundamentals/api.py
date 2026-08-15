@@ -116,7 +116,7 @@ def _common_periods(statements: Any) -> list[Any]:
 @router.get("/companies/{ticker}/ratios", response=RatiosOut)
 def ratios(request: HttpRequest, ticker: str = TickerPath) -> RatiosOut:
     company = get_object_or_404(Company, ticker=ticker.upper())
-    statements = Statement.objects.filter(company=company)
+    statements = Statement.objects.filter(company=company, fiscal_period="FY")
     common = _common_periods(statements)
     if not common:
         raise HttpError(404, "faltan statements: ejecuta POST /financials/ingest antes")
