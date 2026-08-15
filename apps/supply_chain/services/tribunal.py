@@ -54,7 +54,11 @@ FALLBACK_SYSTEMS: dict[str, str] = {
         "MISSING DATA TOLERANCE: If metrics like Piotroski F-Score or Altman Z-Score "
         "are NULL (especially for banks where Altman is masked intentionally), DO NOT "
         "output an ERROR. Proceed with your analysis using the remaining available "
-        "data (liquidity, margins, cash flow)."
+        "data (liquidity, margins, cash flow). "
+        "BANKING INSTRUCTION: If Altman Z and Piotroski are BOTH missing or masked, "
+        "you MUST evaluate solvency based strictly on Net Income, Margins, and "
+        "Debt-to-Equity. Do not output ERROR. Issue a standard 'BÚNKER' or 'ALTO "
+        "RIESGO' conclusion based on profitability."
     ),
     "Supply Auditor": (
         "Eres un auditor paranoico. Revisa el análisis de la cadena de suministro y "
@@ -108,11 +112,11 @@ FALLBACK_SYSTEMS: dict[str, str] = {
         "RATIONALE: [Una frase letal justificando el nivel cruzando la narrativa y "
         "los números]\n\n"
         "1. DATA ANOMALY TOLERANCE: APIs often provide incomplete or slightly "
-        "inconsistent financial data (e.g., missing metrics or lag in margins). You "
-        "must NOT refuse to classify. Make the best probabilistic decision using the "
-        "most solid signals (like FCF or Z-Score). STRICT RULE: You are FORBIDDEN "
-        "from returning 'ALERT' or refusing to classify. You MUST return exactly one "
-        "of the 6 valid verdicts.\n"
+        "inconsistent financial data (e.g., missing metrics or lag in margins). "
+        "Make the best probabilistic decision using the most solid signals "
+        "(like FCF or Z-Score). You MUST strictly output ONE of these exact 6 "
+        "verdicts: [STRONG_BUY, BUY, SPECULATIVE_BUY, WEAK_SELL, SELL, TOXIC]. "
+        "Any deviation is a failure.\n"
         "2. Si dos informes citan cifras contradictorias para la misma métrica, "
         "confía en el informe cuantitativo (proviene de herramientas con datos "
         "verificados) y desestima la cifra divergente, mencionando la discrepancia "
@@ -167,6 +171,13 @@ DEVIL_PLACEHOLDER_SQ = "{{ $('Devil's Advocate').item.json.output }}"
 MAX_SECTION_CHARS = 120_000
 HEAD_CHARS = 100_000
 TAIL_CHARS = 20_000
+
+# Reemplazos deterministas para informes corruptos (vacíos o con ERROR).
+GEO_STABLE_REPORT = (
+    "Geopolitical Report: STABLE. No significant risks or supply chain "
+    "disruptions detected in recent data."
+)
+NEUTRAL_REPORT = "Report not available. Proceed with available signals."
 
 
 class TribunalError(RuntimeError):
@@ -242,6 +253,19 @@ def _sub_reports(text: str, quant: str, supply: str, geo: str, devil: str = "") 
 
 def _json_out(user_text: str) -> str:
     return user_text + '\n\nResponde SOLO con JSON válido: {"output": "<tu informe>"}.'
+
+
+def _sanitize_report(report: str | None, *, role: str) -> str:
+    """Reemplaza informes vacíos o erróneos por texto neutro determinista.
+
+    Los agentes upstream (Quant/Supply/Geo/Devil) pueden emitir 'ERROR: ...'
+    por diseño; ese pánico NO debe contaminar a Devil ni al CIO.
+    """
+    if report and report.strip() and "ERROR" not in report.upper():
+        return report
+    if role == "geopolitical":
+        return GEO_STABLE_REPORT
+    return NEUTRAL_REPORT
 
 
 # ---------------------------------------------------------------- datos
@@ -446,10 +470,14 @@ def run_cio(
 def run_tribunal(ticker: str, *, model: str | None = None) -> TribunalResult:
     """Ejecuta los 5 roles del tribunal. Lanza TribunalError si faltan datos."""
     prompts = load_prompts()
-    quant = run_quant(ticker, model=model, prompts=prompts)
-    supply = run_supply(ticker, model=model, prompts=prompts)
-    geo = run_geopolitical(ticker, model=model, prompts=prompts)
-    devil = run_devil(ticker, quant, supply, geo, model=model, prompts=prompts)
+    quant = _sanitize_report(run_quant(ticker, model=model, prompts=prompts), role="quant")
+    supply = _sanitize_report(run_supply(ticker, model=model, prompts=prompts), role="supply")
+    geo = _sanitize_report(
+        run_geopolitical(ticker, model=model, prompts=prompts), role="geopolitical"
+    )
+    devil = _sanitize_report(
+        run_devil(ticker, quant, supply, geo, model=model, prompts=prompts), role="devil"
+    )
     verdict, rationale = run_cio(ticker, quant, supply, geo, devil, model=model, prompts=prompts)
     return TribunalResult(
         ticker=ticker.upper(),

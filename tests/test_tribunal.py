@@ -278,7 +278,77 @@ def test_prompts_contain_calibration_rules() -> None:
     assert "VALUE TRAP AWARENESS" not in prompts["CIO Verdict"]["system"]
     assert "EXCEPCIÓN BANCARIA" in prompts["Quant Analyst"]["system"]
     assert "MISSING DATA TOLERANCE" in prompts["Quant Analyst"]["system"]
+    assert "BANKING INSTRUCTION" in prompts["Quant Analyst"]["system"]
     assert "NO NEWS IS GOOD NEWS" in prompts["Geopolitical Analyst"]["system"]
     assert "DATA ANOMALY TOLERANCE" in prompts["CIO Verdict"]["system"]
-    assert "FORBIDDEN from returning 'ALERT'" in prompts["CIO Verdict"]["system"]
+    assert "exact 6 verdicts" in prompts["CIO Verdict"]["system"]
     assert "ÚNICA excepción" not in prompts["CIO Verdict"]["system"]
+    assert "ALERT" not in prompts["CIO Verdict"]["system"]
+    assert "ERROR" not in prompts["CIO Verdict"]["system"]
+    assert "ALERT" not in prompts["CIO Verdict"]["text"]
+    assert "ERROR" not in prompts["CIO Verdict"]["text"]
+
+
+@pytest.mark.parametrize(
+    ("report", "role", "expected"),
+    [
+        (None, "geopolitical", tvl.GEO_STABLE_REPORT),
+        ("", "geopolitical", tvl.GEO_STABLE_REPORT),
+        ("ERROR: búsqueda falló", "geopolitical", tvl.GEO_STABLE_REPORT),
+        ("ERROR: datos insuficientes", "quant", tvl.NEUTRAL_REPORT),
+        ("ERROR: no hay 10-K", "supply", tvl.NEUTRAL_REPORT),
+        ("ERROR: informes vacíos", "devil", tvl.NEUTRAL_REPORT),
+        ("Informe válido con análisis", "geopolitical", "Informe válido con análisis"),
+        ("Búnker: Altman 3.4", "quant", "Búnker: Altman 3.4"),
+    ],
+)
+def test_sanitize_report(report: str | None, role: str, expected: str) -> None:
+    assert tvl._sanitize_report(report, role=role) == expected
+
+
+def test_run_tribunal_sanitizes_error_reports(db, company, monkeypatch) -> None:
+    from apps.filings.models import Filing
+    from apps.filings.services import document as doc_svc
+    from apps.market.services import news as news_svc
+
+    filing = Filing.objects.create(
+        company=company,
+        accession_number="0000320193-25-000079",
+        form_type="10-K",
+        filing_date=date(2025, 10, 31),
+        primary_document="aapl-20250927.htm",
+    )
+    fake_context = doc_svc.FilingContext(
+        ticker="MSFT",
+        accession_number=filing.accession_number,
+        form_type="10-K",
+        filing_date=date(2025, 10, 31),
+        primary_document="aapl-20250927.htm",
+        sections={"business": "text business", "risk_factors": "text risk"},
+        char_counts={"business": 13, "risk_factors": 9},
+    )
+    monkeypatch.setattr(doc_svc, "get_latest_annual_context", lambda t: fake_context)
+    monkeypatch.setattr(news_svc, "get_company_news", lambda t, n: [])
+    monkeypatch.setattr("apps.fundamentals.services.scoring.scoring_snapshot", lambda c: None)
+    monkeypatch.setattr("apps.market.services.valuation.valuation_snapshot", lambda c: None)
+    calls: list[str] = []
+
+    def fake_role(system: str, user: str, *, model: str | None) -> dict:
+        calls.append(user)
+        role_out = "ERROR: datos insuficientes"
+        if "NOTICIAS (herramienta search_company_news)" in user:
+            role_out = "ERROR: búsqueda falló"
+        elif "Emite el veredicto final" in user:
+            role_out = "VERDICT: TOXIC\nRATIONALE: pánico"
+        return {"output": role_out}
+
+    monkeypatch.setattr(tvl, "complete_json", fake_role)
+    result = tvl.run_tribunal("MSFT")
+    assert result.verdict == "TOXIC"
+    assert result.quant == tvl.NEUTRAL_REPORT
+    assert result.supply == tvl.NEUTRAL_REPORT
+    assert result.geopolitical == tvl.GEO_STABLE_REPORT
+    assert result.devil == tvl.NEUTRAL_REPORT
+    cio_user = calls[-1]
+    assert tvl.GEO_STABLE_REPORT in cio_user
+    assert "ERROR" not in cio_user
