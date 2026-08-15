@@ -31,7 +31,8 @@
         "sendBody": false,
         "options": {
           "timeout": 120000
-        }
+        },
+        "method": "POST"
       },
       "id": "a1b2c3d4-0001-4000-8000-000000000003",
       "name": "Register Ticker",
@@ -49,7 +50,8 @@
         "sendBody": false,
         "options": {
           "timeout": 120000
-        }
+        },
+        "method": "POST"
       },
       "id": "a1b2c3d4-0001-4000-8000-000000000004",
       "name": "Ingest Prices",
@@ -67,7 +69,8 @@
         "sendBody": false,
         "options": {
           "timeout": 120000
-        }
+        },
+        "method": "POST"
       },
       "id": "a1b2c3d4-0001-4000-8000-000000000005",
       "name": "Ingest Financials Annual",
@@ -85,7 +88,8 @@
         "sendBody": false,
         "options": {
           "timeout": 120000
-        }
+        },
+        "method": "POST"
       },
       "id": "a1b2c3d4-0001-4000-8000-000000000006",
       "name": "Ingest Financials Quarterly",
@@ -102,7 +106,8 @@
         "url": "=http://web:8000/api/v1/companies/{{ $('Validate Ticker').item.json.ticker }}/filings/latest-10k/context",
         "options": {
           "timeout": 120000
-        }
+        },
+        "method": "GET"
       },
       "id": "a1b2c3d4-0001-4000-8000-000000000007",
       "name": "Fetch 10-K Context",
