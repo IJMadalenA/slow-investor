@@ -282,6 +282,14 @@ def test_prompts_contain_calibration_rules() -> None:
     assert "evaluate bank solvency exclusively" in prompts["Quant Analyst"]["system"]
     assert "If Net Income is positive, explicitly conclude" in prompts["Quant Analyst"]["system"]
     assert "Debt-to-Equity. Do not output ERROR" not in prompts["Quant Analyst"]["system"]
+    assert "responde EXACTAMENTE" not in prompts["Quant Analyst"]["system"]
+    assert (
+        "Proceed with your analysis using the remaining available"
+        in prompts["Quant Analyst"]["system"]
+    )
+    assert (
+        "STRICTLY FORBIDDEN from outputting the word 'ERROR'" in prompts["Quant Analyst"]["system"]
+    )
     assert "NO NEWS IS GOOD NEWS" in prompts["Geopolitical Analyst"]["system"]
     assert "DATA ANOMALY TOLERANCE" in prompts["CIO Verdict"]["system"]
     assert "exact 6 verdicts" in prompts["CIO Verdict"]["system"]
