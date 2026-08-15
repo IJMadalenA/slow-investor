@@ -204,3 +204,41 @@ class TestApiIngestPeriod:
     def test_ingest_invalid_period_422(self, client) -> None:
         resp = client.post("/api/v1/companies/aapl/financials/ingest?period=bogus")
         assert resp.status_code == 422
+
+
+class TestProviderPeriodMapping:
+    def test_quarter_maps_to_quarterly_for_sec(self, monkeypatch) -> None:
+        captured: dict[str, str] = {}
+
+        class FakeFundamental:
+            @staticmethod
+            def income(**kwargs):
+                captured.update(kwargs)
+                return None
+
+            balance = income
+            cash = income
+
+        from openbb import obb
+
+        monkeypatch.setattr(type(obb.equity), "fundamental", FakeFundamental)  # ty: ignore[unresolved-attribute]
+        svc._fetch_from_provider("ORCL", "income", "sec", period="quarter")
+        assert captured["period"] == "quarterly"
+
+    def test_annual_omits_period_kwarg(self, monkeypatch) -> None:
+        captured: dict[str, str] = {}
+
+        class FakeFundamental:
+            @staticmethod
+            def income(**kwargs):
+                captured.update(kwargs)
+                return None
+
+            balance = income
+            cash = income
+
+        from openbb import obb
+
+        monkeypatch.setattr(type(obb.equity), "fundamental", FakeFundamental)  # ty: ignore[unresolved-attribute]
+        svc._fetch_from_provider("ORCL", "income", "sec", period="annual")
+        assert "period" not in captured

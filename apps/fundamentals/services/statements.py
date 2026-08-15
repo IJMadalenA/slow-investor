@@ -54,7 +54,7 @@ def _fetch_from_provider(
     }
     kwargs: dict[str, Any] = {"symbol": symbol, "provider": provider}
     if period == "quarter":
-        kwargs["period"] = "quarter"
+        kwargs["period"] = "quarterly"
     result = funcs[statement_type](**kwargs)
     if result is None:
         return []
