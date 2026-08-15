@@ -156,3 +156,18 @@ def test_ingest_company_enriches(monkeypatch, aapl):
     result = ingest_company("AAPL")
     assert called == {"ticker": "AAPL"}
     assert result.company.name == "Enriquecido"
+
+
+@pytest.mark.django_db
+@override_settings(FMP_API_KEY="test-fmp-key")
+def test_fetch_fmp_profile_sleeps_before_request(monkeypatch):
+    sleeps: list[float] = []
+    monkeypatch.setitem(
+        sys.modules,
+        "openbb",
+        _fake_fmp_equity([{"name": "Apple Inc.", "cik": "320193", "stock_exchange": "NASDAQ"}]),
+    )
+    monkeypatch.setattr(svc.time, "sleep", lambda s: sleeps.append(s))
+    result = svc._fetch_fmp_profile("AAPL")
+    assert result is not None
+    assert sleeps == [svc.FMP_REQUEST_DELAY]

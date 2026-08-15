@@ -14,6 +14,7 @@ from apps.fundamentals.services.scoring import (
     altman_zone,
     calculate_altman_z_score,
     calculate_piotroski_f_score,
+    is_financial_sic,
 )
 from apps.market.models import DailyPrice
 
@@ -280,3 +281,26 @@ class TestScoringApi:
         body = resp.json()
         assert body["previous_period_end"] is None
         assert body["piotroski_score"] is None
+
+
+class TestFinancialSIC:
+    @pytest.mark.parametrize(
+        ("sic", "expected"),
+        [
+            ("6021", True),
+            ("6311", True),
+            ("6719", True),
+            ("6000", True),
+            ("6499", True),
+            ("6799", True),
+            ("7372", False),
+            ("3571", False),
+            ("5999", False),
+            ("6800", False),
+            ("", False),
+            ("abc", False),
+            (None, False),
+        ],
+    )
+    def test_is_financial_sic(self, sic, expected) -> None:
+        assert is_financial_sic(sic) is expected

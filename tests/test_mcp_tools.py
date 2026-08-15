@@ -164,3 +164,20 @@ class TestToolRouting:
         monkeypatch.setattr(mcp_server, "get_company_news", fake_news)
         mcp_server.search_company_news("aapl")
         assert captured == {"symbol": "AAPL", "name": "Apple Inc."}
+
+
+class TestAltmanFinancialWarning:
+    def test_altman_warns_for_financial_sic(self, company, annual_statements) -> None:
+        company.sic = "6021"
+        company.save(update_fields=["sic"])
+        DailyPrice.objects.create(company=company, trade_date=date(2025, 9, 27), close=200.0)
+        result = mcp_server.get_altman_z_score("aapl")
+        assert result.warning is not None
+        assert "Altman Z no aplica" in result.warning
+
+    def test_altman_no_warning_for_non_financial(self, company, annual_statements) -> None:
+        company.sic = "3571"
+        company.save(update_fields=["sic"])
+        DailyPrice.objects.create(company=company, trade_date=date(2025, 9, 27), close=200.0)
+        result = mcp_server.get_altman_z_score("aapl")
+        assert result.warning is None

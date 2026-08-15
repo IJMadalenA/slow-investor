@@ -30,6 +30,7 @@ from apps.fundamentals.services.scoring import (
     altman_zone,
     calculate_altman_z_score,
     calculate_piotroski_f_score,
+    is_financial_sic,
     scoring_snapshot,
 )
 from apps.fundamentals.services.statements import common_periods
@@ -68,6 +69,7 @@ class AltmanOut(BaseModel):
     z_score: float | None
     zone: str | None
     market_cap: float | None
+    warning: str | None = None
 
 
 def _company(ticker: str) -> Company:
@@ -123,12 +125,19 @@ def get_altman_z_score(ticker: str) -> AltmanOut:
     if snapshot is None:
         raise ValueError("faltan statements: ejecuta POST /financials/ingest antes")
     z_score = calculate_altman_z_score(snapshot.current, snapshot.market_cap)
+    warning: str | None = None
+    if is_financial_sic(company.sic):
+        warning = (
+            f"Sector financiero/seguros (SIC {company.sic}): Altman Z no aplica. "
+            "Ignorar z_score y zone."
+        )
     return AltmanOut(
         ticker=company.ticker,
         period_end=snapshot.period_end,
         z_score=z_score,
         zone=altman_zone(z_score),
         market_cap=snapshot.market_cap,
+        warning=warning,
     )
 
 

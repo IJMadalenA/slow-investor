@@ -242,3 +242,41 @@ class TestProviderPeriodMapping:
         monkeypatch.setattr(type(obb.equity), "fundamental", FakeFundamental)  # ty: ignore[unresolved-attribute]
         svc._fetch_from_provider("ORCL", "income", "sec", period="annual")
         assert "period" not in captured
+
+
+class TestFMPRequestDelay:
+    def test_fmp_provider_sleeps_before_request(self, monkeypatch) -> None:
+        sleeps: list[float] = []
+
+        class FakeFundamental:
+            @staticmethod
+            def income(**kwargs):
+                return None
+
+            balance = income
+            cash = income
+
+        from openbb import obb
+
+        monkeypatch.setattr(type(obb.equity), "fundamental", FakeFundamental)  # ty: ignore[unresolved-attribute]
+        monkeypatch.setattr(svc.time, "sleep", lambda s: sleeps.append(s))
+        svc._fetch_from_provider("ORCL", "income", "fmp", period="annual")
+        assert sleeps == [svc.FMP_REQUEST_DELAY]
+
+    def test_sec_provider_does_not_sleep(self, monkeypatch) -> None:
+        sleeps: list[float] = []
+
+        class FakeFundamental:
+            @staticmethod
+            def income(**kwargs):
+                return None
+
+            balance = income
+            cash = income
+
+        from openbb import obb
+
+        monkeypatch.setattr(type(obb.equity), "fundamental", FakeFundamental)  # ty: ignore[unresolved-attribute]
+        monkeypatch.setattr(svc.time, "sleep", lambda s: sleeps.append(s))
+        svc._fetch_from_provider("ORCL", "income", "sec", period="annual")
+        assert sleeps == []

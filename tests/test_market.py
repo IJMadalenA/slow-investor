@@ -343,3 +343,19 @@ def test_api_ingest_prices_upstream_error_502(client, monkeypatch: pytest.Monkey
     resp = client.post("/api/v1/companies/aapl/prices/ingest")
     assert resp.status_code == 502
     assert "upstream de precios" in resp.json()["detail"]
+
+
+def test_obb_fetch_sleeps_before_fmp_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    from openbb import obb
+
+    sleeps: list[float] = []
+
+    def fake_historical(symbol: str, start_date: object, end_date: object, provider: str) -> object:
+        return type("R", (), {"results": [_item()]})()
+
+    fake_router = type("R", (), {"historical": staticmethod(fake_historical)})()
+    monkeypatch.setattr(type(obb.equity), "price", fake_router)  # ty: ignore[unresolved-attribute]
+    monkeypatch.setattr(prices_svc, "_ensure_fmp_credentials", lambda: True)
+    monkeypatch.setattr(prices_svc.time, "sleep", lambda s: sleeps.append(s))
+    prices_svc._obb_fetch("AAPL", "2025-01-01", "2025-06-01")
+    assert sleeps == [prices_svc.FMP_REQUEST_DELAY]

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import math
+import time
 from collections.abc import Callable
 from datetime import date
 from typing import Any
@@ -23,6 +24,10 @@ from apps.fundamentals.models import Statement
 logger = logging.getLogger(__name__)
 
 STATEMENT_TYPES = ("income", "balance", "cash")
+
+# ponytail: sleep mitiga el rate-limit POR MINUTO de FMP; el cap diario lo
+# absorbe la cascada (SEC se mantiene si FMP también falla).
+FMP_REQUEST_DELAY = 1.5
 
 _CRITICAL_FIELDS: dict[str, tuple[str, ...]] = {
     "income": ("total_revenue", "net_income"),
@@ -52,6 +57,8 @@ def _fetch_from_provider(
         "balance": obb.equity.fundamental.balance,  # ty: ignore
         "cash": obb.equity.fundamental.cash,  # ty: ignore
     }
+    if provider == "fmp":
+        time.sleep(FMP_REQUEST_DELAY)
     kwargs: dict[str, Any] = {"symbol": symbol, "provider": provider}
     if period == "quarter":
         kwargs["period"] = "quarterly"

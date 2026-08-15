@@ -230,3 +230,27 @@ def test_truncate_section() -> None:
     out = tvl._truncate(big)
     assert len(out) < len(big)
     assert "[...TRUNCADO...]" in out
+
+
+class TestQuantDataBankingException:
+    def test_quant_data_injects_banking_exception_for_financial_sic(self, db, monkeypatch) -> None:
+        Company.objects.create(ticker="JPM", sic="6021")
+        monkeypatch.setattr("apps.fundamentals.services.scoring.scoring_snapshot", lambda c: None)
+        monkeypatch.setattr("apps.market.services.valuation.valuation_snapshot", lambda c: None)
+        text = tvl._quant_data("jpm")
+        assert "EXCEPCIÓN BANCARIA" in text
+        assert "6021" in text
+        assert "JPM" in text
+
+    def test_quant_data_omits_exception_for_non_financial(self, db, monkeypatch) -> None:
+        Company.objects.create(ticker="AAPL", sic="3571")
+        monkeypatch.setattr("apps.fundamentals.services.scoring.scoring_snapshot", lambda c: None)
+        monkeypatch.setattr("apps.market.services.valuation.valuation_snapshot", lambda c: None)
+        text = tvl._quant_data("aapl")
+        assert "EXCEPCIÓN BANCARIA" not in text
+
+
+def test_prompts_contain_calibration_rules() -> None:
+    prompts = tvl.load_prompts()
+    assert "VALUE TRAP AWARENESS" in prompts["CIO Verdict"]["system"]
+    assert "EXCEPCIÓN BANCARIA" in prompts["Quant Analyst"]["system"]

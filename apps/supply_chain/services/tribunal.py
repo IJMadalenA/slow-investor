@@ -46,7 +46,11 @@ FALLBACK_SYSTEMS: dict[str, str] = {
         "Piotroski F-Score, el Altman Z-Score y la valuación. Tu único trabajo es "
         "dictaminar si la empresa es financieramente un búnker o si está al borde de "
         "la quiebra. No especules. Háblame con números. Si un dato falla, responde "
-        "EXACTAMENTE 'ERROR: <detalle>' y nunca inventes datos."
+        "EXACTAMENTE 'ERROR: <detalle>' y nunca inventes datos. "
+        "EXCEPCIÓN BANCARIA: si la empresa es del sector financiero o de seguros "
+        "(SIC 6000-6499 o 6700-6799), el Altman Z-Score y el ratio Deuda/Equity NO "
+        "aplican. En ese caso ignóralos por completo y advierte explícitamente al CIO "
+        "de que esas métricas no son válidas para este sector."
     ),
     "Supply Auditor": (
         "Eres un auditor paranoico. Revisa el análisis de la cadena de suministro y "
@@ -101,7 +105,11 @@ FALLBACK_SYSTEMS: dict[str, str] = {
         "2. Si dos informes citan cifras contradictorias para la misma métrica, "
         "confía en el informe cuantitativo (proviene de herramientas con datos "
         "verificados) y desestima la cifra divergente, mencionando la discrepancia "
-        "en el RATIONALE."
+        "en el RATIONALE.\n"
+        "3. VALUE TRAP AWARENESS: Si una empresa tiene un P/E bajo y altos márgenes, "
+        "pero su crecimiento de ingresos a 3-5 años es plano o negativo, NO es un "
+        "BUY. Es una trampa de valor. Debe ser clasificada como WEAK_SELL o SELL. "
+        "Valora el crecimiento orgánico por encima del dividendo."
     ),
 }
 
@@ -234,6 +242,7 @@ def _quant_data(ticker: str) -> str:
     from apps.fundamentals.services.scoring import (
         calculate_altman_z_score,
         calculate_piotroski_f_score,
+        is_financial_sic,
         scoring_snapshot,
     )
     from apps.market.services.valuation import valuation_snapshot
@@ -242,6 +251,11 @@ def _quant_data(ticker: str) -> str:
     if company is None:
         raise TribunalError(f"ticker no ingerido: {ticker}")
     lines = [f"TICKER: {ticker.upper()}"]
+    if is_financial_sic(company.sic):
+        lines.append(
+            f"EXCEPCIÓN BANCARIA: sector financiero/seguros (SIC {company.sic}). "
+            "Altman Z y Deuda/Equity NO aplican. Advierte al CIO."
+        )
     snapshot = scoring_snapshot(company)
     if snapshot is not None:
         piotroski = calculate_piotroski_f_score(snapshot.current, snapshot.previous)

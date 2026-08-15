@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 from collections.abc import Callable
 from datetime import date, timedelta
 from typing import Any
@@ -18,6 +19,10 @@ from apps.market.models import DailyPrice
 
 logger = logging.getLogger(__name__)
 
+# ponytail: sleep mitiga el rate-limit POR MINUTO de FMP; el cap diario
+# (250 llamadas free tier) lo absorbe el fallback cboe ya existente.
+FMP_REQUEST_DELAY = 1.5
+
 
 def _ensure_fmp_credentials() -> bool:
     from django.conf import settings
@@ -32,6 +37,7 @@ def _ensure_fmp_credentials() -> bool:
 
 def _obb_fetch(symbol: str, start_date: str, end_date: str) -> Any:
     _ensure_fmp_credentials()
+    time.sleep(FMP_REQUEST_DELAY)
     try:
         result = obb.equity.price.historical(  # ty: ignore
             symbol=symbol, start_date=start_date, end_date=end_date, provider="fmp"

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from typing import Any
 
 import httpx
@@ -20,6 +21,10 @@ logger = logging.getLogger(__name__)
 SEC_TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 PROFILE_TTL = 60 * 60 * 24 * 7  # 7 días
 
+# ponytail: mitiga el rate-limit por minuto de FMP; el cap diario lo absorbe
+# el fallback SEC (gratis) de la cascada.
+FMP_REQUEST_DELAY = 1.5
+
 
 def _fetch_fmp_profile(symbol: str) -> dict[str, str] | None:
     """Profile vía openbb FMP. None si el provider falla o no hay resultados."""
@@ -31,6 +36,7 @@ def _fetch_fmp_profile(symbol: str) -> dict[str, str] | None:
         if not _ensure_fmp_credentials():
             logger.warning("FMP profile omitido para %s: FMP_API_KEY sin configurar", symbol)
             return None
+        time.sleep(FMP_REQUEST_DELAY)
         result = obb.equity.profile(symbol=symbol, provider="fmp")  # ty: ignore
     except Exception:  # pragma: no cover - openbb excepciones variadas
         logger.warning("FMP profile falló para %s", symbol, exc_info=True)

@@ -44,6 +44,18 @@ _ALTMAN_CRITICAL_FIELDS: tuple[str, ...] = (
 )
 
 
+def is_financial_sic(sic: str) -> bool:
+    """Sector financiero/seguros por SIC: 6000-6499 (banca/ahorro/crédito,
+    brokers, seguros) y 6700-6799 (holdings y oficinas de inversión).
+    Altman Z y Deuda/Equity no aplican a estos sectores.
+    """
+    value = str(sic or "").strip()
+    if not value.isdigit():
+        return False
+    code = int(value)
+    return 6000 <= code <= 6499 or 6700 <= code <= 6799
+
+
 def _finite(value: Any) -> float | None:
     """Sanea un valor XBRL a float finito o None."""
     if value is None:
