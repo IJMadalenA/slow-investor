@@ -14,9 +14,8 @@ from datetime import date
 from typing import Any
 
 from openbb import obb
-from openbb_core.provider.utils.errors import UnauthorizedError
 
-from apps.core.services.client import fetch_cached
+from apps.core.services.client import UpstreamError, cascade, fetch_cached
 from apps.core.services.json import to_json_safe
 from apps.filings.models import Company
 from apps.fundamentals.models import Statement
@@ -96,20 +95,34 @@ def _obb_fetch(symbol: str, statement_type: str, *, period: str = "annual") -> l
     items = _fetch_from_provider(symbol, statement_type, "sec", period=period)
     if period == "annual" and _is_incomplete(items, statement_type):
         logger.warning(
-            "SEC data incomplete for %s (%s), falling back to FMP", symbol, statement_type
+            "SEC data incomplete for %s (%s), trying FMP then Tiingo", symbol, statement_type
         )
-        try:
-            fmp_items = [_map_fmp(i) for i in _fetch_from_provider(symbol, statement_type, "fmp")]
-        except UnauthorizedError:
-            logger.error(
-                "FMP key not configured for %s (%s), keeping SEC data", symbol, statement_type
+        from django.conf import settings
+
+        providers: list[tuple[str, Callable[[], list[dict[str, Any]]]]] = [
+            (
+                "fmp",
+                lambda: [_map_fmp(i) for i in _fetch_from_provider(symbol, statement_type, "fmp")],
             )
-            fmp_items = []
-        if not _is_incomplete(fmp_items, statement_type):
-            return fmp_items
-        if fmp_items:
+        ]
+        if settings.TIINGO_TOKEN:
+            providers.append(
+                ("tiingo", lambda: _fetch_from_provider(symbol, statement_type, "tiingo"))
+            )
+        try:
+            alt_items = cascade(providers, log_label=f"statements {symbol} {statement_type}")
+        except UpstreamError:
             logger.error(
-                "FMP data also incomplete for %s (%s), keeping SEC data", symbol, statement_type
+                "FMP/Tiingo unavailable for %s (%s), keeping SEC data", symbol, statement_type
+            )
+            alt_items = []
+        if not _is_incomplete(alt_items, statement_type):
+            return alt_items
+        if alt_items:
+            logger.error(
+                "FMP/Tiingo data also incomplete for %s (%s), keeping SEC data",
+                symbol,
+                statement_type,
             )
     return items
 

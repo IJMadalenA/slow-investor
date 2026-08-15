@@ -66,7 +66,7 @@ class TestCascade:
         assert calls == [("AAPL", "income", "sec"), ("AAPL", "income", "fmp")]
         assert items[0]["total_revenue"] == 100
         assert items[0]["net_income"] == 10
-        assert "falling back to FMP" in caplog.text
+        assert "trying FMP then Tiingo" in caplog.text
 
     def test_obb_fetch_keeps_sec_when_fmp_also_incomplete(self, monkeypatch, caplog) -> None:
         def fake_fetch(symbol: str, statement_type: str, provider: str, *, period: str = "annual"):
@@ -76,7 +76,7 @@ class TestCascade:
         with caplog.at_level("ERROR"):
             items = svc._obb_fetch("AAPL", "income")
         assert items == SEC_BAD
-        assert "FMP data also incomplete" in caplog.text
+        assert "FMP/Tiingo data also incomplete" in caplog.text
 
     def test_obb_fetch_no_cascade_on_quarter(self, monkeypatch, caplog) -> None:
         def fake_fetch(symbol: str, statement_type: str, provider: str, *, period: str = "annual"):

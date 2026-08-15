@@ -49,3 +49,29 @@ def fetch_cached[T](
         cache.set(cache_key, payload, ttl)
         return payload
     raise UpstreamError(f"fetch failed after {retries} attempts for {cache_key}") from last_exc
+
+
+def cascade[T](
+    providers: list[tuple[str, Callable[[], T]]],
+    *,
+    log_label: str,
+) -> T:
+    """Ejecuta fetchers en cascada hasta que uno devuelva payload válido.
+
+    Cada eslabón es una tupla (nombre, fetcher). El fetcher devuelve None
+    (o lanza) para pasar al siguiente eslabón. Si todos fallan, lanza
+    UpstreamError con el detalle de cada eslabón.
+    """
+    failures: list[str] = []
+    for name, fetcher in providers:
+        try:
+            payload = fetcher()
+        except Exception as exc:
+            logger.warning("%s: provider %s falló: %s", log_label, name, exc)
+            failures.append(f"{name}: {exc}")
+            continue
+        if payload is not None:
+            return payload
+        logger.warning("%s: provider %s devolvió None", log_label, name)
+        failures.append(f"{name}: None")
+    raise UpstreamError(f"{log_label}: cascade agotada ({'; '.join(failures)})")

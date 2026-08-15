@@ -239,9 +239,11 @@ class TestQuantDataBankingException:
         monkeypatch.setattr("apps.fundamentals.services.scoring.scoring_snapshot", lambda c: None)
         monkeypatch.setattr("apps.market.services.valuation.valuation_snapshot", lambda c: None)
         text = tvl._quant_data("jpm")
-        assert "EXCEPCIÓN BANCARIA" in text
+        assert "DOMINIO BANCARIO" in text
         assert "6021" in text
         assert "JPM" in text
+        assert "PIOTROSKI" not in text
+        assert "ALTMAN" not in text
 
     def test_quant_data_masks_altman_for_financial_sic(self, db, monkeypatch) -> None:
         Company.objects.create(ticker="JPM", sic="6021")
@@ -251,9 +253,13 @@ class TestQuantDataBankingException:
         )
         monkeypatch.setattr("apps.market.services.valuation.valuation_snapshot", lambda c: None)
         text = tvl._quant_data("jpm")
-        assert "ALTMAN Z-SCORE: 3.0" in text
-        assert "ZONA ALTMAN: SAFE (BANKING EXEMPTION)" in text
-        assert "structural placeholder" in text
+        assert "ALTMAN" not in text
+        assert "PIOTROSKI" not in text
+        assert "DOMINIO BANCARIO" in text
+        assert "ROE" in text
+        assert "NET_INTEREST_MARGIN" in text
+        assert "LOAN_TO_DEPOSIT_RATIO" in text
+        assert "PROVISION_RATIO" in text
 
     def test_quant_data_keeps_altman_for_non_financial(self, db, monkeypatch) -> None:
         Company.objects.create(ticker="AAPL", sic="3571")

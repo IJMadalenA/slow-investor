@@ -9,10 +9,9 @@ from datetime import date, timedelta
 from typing import Any
 
 from openbb import obb
-from openbb_core.provider.utils.errors import UnauthorizedError
 from pydantic import SecretStr
 
-from apps.core.services.client import fetch_cached
+from apps.core.services.client import cascade, fetch_cached
 from apps.core.services.json import to_json_safe
 from apps.filings.models import Company
 from apps.market.models import DailyPrice
@@ -20,7 +19,7 @@ from apps.market.models import DailyPrice
 logger = logging.getLogger(__name__)
 
 # ponytail: sleep mitiga el rate-limit POR MINUTO de FMP; el cap diario
-# (250 llamadas free tier) lo absorbe el fallback cboe ya existente.
+# (250 llamadas free tier) lo absorben los eslabones tiingo/cboe.
 FMP_REQUEST_DELAY = 1.5
 
 
@@ -35,20 +34,47 @@ def _ensure_fmp_credentials() -> bool:
     return True
 
 
-def _obb_fetch(symbol: str, start_date: str, end_date: str) -> Any:
-    _ensure_fmp_credentials()
-    time.sleep(FMP_REQUEST_DELAY)
-    try:
-        result = obb.equity.price.historical(  # ty: ignore
-            symbol=symbol, start_date=start_date, end_date=end_date, provider="fmp"
-        )
-    except UnauthorizedError:
-        # ponytail: fallback cboe (gratis, sin key) para símbolos fuera del free tier de FMP.
-        logger.warning("FMP 402 for %s, falling back to cboe (delayed data)", symbol)
-        result = obb.equity.price.historical(  # ty: ignore
-            symbol=symbol, start_date=start_date, end_date=end_date, provider="cboe"
-        )
+def _ensure_tiingo_credentials() -> bool:
+    from django.conf import settings
+
+    token = settings.TIINGO_TOKEN
+    if not token:
+        return False
+    if obb.user.credentials.tiingo_token is None:  # ty: ignore[unresolved-attribute]
+        obb.user.credentials.tiingo_token = SecretStr(token)  # ty: ignore[unresolved-attribute]  # type: ignore[assignment]
+    return True
+
+
+def _fetch_price_provider(symbol: str, start_date: str, end_date: str, provider: str) -> Any:
+    result = obb.equity.price.historical(  # ty: ignore
+        symbol=symbol, start_date=start_date, end_date=end_date, provider=provider
+    )
     return result.results if result is not None else None
+
+
+def _obb_fetch(symbol: str, start_date: str, end_date: str) -> Any:
+    """Cascada institucional fmp -> tiingo -> cboe (3 eslabones)."""
+    providers: list[tuple[str, Callable[[], Any]]] = []
+    if _ensure_fmp_credentials():
+        providers.append(
+            (
+                "fmp",
+                lambda: _with_delay(
+                    lambda: _fetch_price_provider(symbol, start_date, end_date, "fmp")
+                ),
+            )
+        )
+    if _ensure_tiingo_credentials():
+        providers.append(
+            ("tiingo", lambda: _fetch_price_provider(symbol, start_date, end_date, "tiingo"))
+        )
+    providers.append(("cboe", lambda: _fetch_price_provider(symbol, start_date, end_date, "cboe")))
+    return cascade(providers, log_label=f"precios {symbol}")
+
+
+def _with_delay(fetcher: Callable[[], Any]) -> Any:
+    time.sleep(FMP_REQUEST_DELAY)
+    return fetcher()
 
 
 def fetch_historical(

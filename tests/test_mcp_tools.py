@@ -172,10 +172,10 @@ class TestAltmanFinancialWarning:
         company.save(update_fields=["sic"])
         DailyPrice.objects.create(company=company, trade_date=date(2025, 9, 27), close=200.0)
         result = mcp_server.get_altman_z_score("aapl")
-        assert result.z_score == 3.0
-        assert result.zone == "SAFE (BANKING EXEMPTION)"
+        assert result.z_score is None
+        assert result.zone is None
         assert result.warning is not None
-        assert "structural placeholder" in result.warning
+        assert "Altman Z no aplica" in result.warning
 
     def test_altman_no_warning_for_non_financial(self, company, annual_statements) -> None:
         company.sic = "3571"

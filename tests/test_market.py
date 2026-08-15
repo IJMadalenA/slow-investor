@@ -286,8 +286,12 @@ def test_obb_fetch_falls_back_to_cboe_on_unauthorized(
 
     fake_router = type("R", (), {"historical": staticmethod(fake_historical)})()
     monkeypatch.setattr(type(obb.equity), "price", fake_router)  # ty: ignore[unresolved-attribute]
-    with override_settings(CACHES=LOCMEM, FMP_API_KEY=""):
-        monkeypatch.setattr(prices_svc, "_ensure_fmp_credentials", lambda: None)
+    monkeypatch.setattr(
+        prices_svc, "time", type("T", (), {"sleep": staticmethod(lambda s: None)})()
+    )
+    with override_settings(CACHES=LOCMEM, FMP_API_KEY="test-fmp-key", TIINGO_TOKEN=""):
+        monkeypatch.setattr(prices_svc, "_ensure_fmp_credentials", lambda: True)
+        monkeypatch.setattr(prices_svc, "_ensure_tiingo_credentials", lambda: False)
         cache.clear()
         result = prices_svc._obb_fetch("FN", "2025-01-01", "2025-06-01")
     assert [c["provider"] for c in calls] == ["fmp", "cboe"]

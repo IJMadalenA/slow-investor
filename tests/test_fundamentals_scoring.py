@@ -316,13 +316,10 @@ class TestFinancialSIC:
             "net_margin": 0.2,
         }
         masked = mask_bank_fields(data, "6021")
-        assert masked["altman_z_score"] == 3.0
-        assert masked["z_score"] == 3.0
-        assert masked["zone"] == "SAFE (BANKING EXEMPTION)"
-        assert masked["warning"] == (
-            "Bank detected. 3.0 is a structural placeholder to bypass missing data. "
-            "Evaluate strictly using Net Income."
-        )
+        assert masked["altman_z_score"] is None
+        assert masked["z_score"] is None
+        assert "zone" not in masked
+        assert "warning" not in masked
         assert masked["debt_to_equity"] == "N/A - Banking Sector Exception"
         assert masked["current_ratio"] == "N/A - Banking Sector Exception"
         assert masked["total_debt"] == "N/A - Banking Sector Exception"

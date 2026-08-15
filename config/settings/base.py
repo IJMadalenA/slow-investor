@@ -21,6 +21,7 @@ class Env(BaseSettings):
     openrouter_model: str = "deepseek/deepseek-v4-flash"
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
     openbb_fmp_api_key: str = ""
+    openbb_tiingo_token: str = ""
 
 
 env = Env()
@@ -47,6 +48,7 @@ OPENROUTER_API_KEY = env.openrouter_api_key
 OPENROUTER_MODEL = env.openrouter_model
 OPENROUTER_BASE_URL = env.openrouter_base_url
 FMP_API_KEY = env.openbb_fmp_api_key
+TIINGO_TOKEN = env.openbb_tiingo_token
 
 INSTALLED_APPS = [
     "unfold",

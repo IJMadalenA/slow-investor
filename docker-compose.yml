@@ -26,6 +26,7 @@ services:
       DJANGO_SETTINGS_MODULE: config.settings.development
       API_KEY: ""
       OPENBB_FMP_API_KEY: "${OPENBB_FMP_API_KEY:-}"
+      OPENBB_TIINGO_TOKEN: "${OPENBB_TIINGO_TOKEN:-}"
     ports:
       - "8000:8000"
     volumes:
@@ -59,6 +60,7 @@ services:
       DATABASE_URL: postgres://slow_investor:slow_investor@db:5432/slow_investor
       DJANGO_SETTINGS_MODULE: config.settings.development
       OPENBB_FMP_API_KEY: "${OPENBB_FMP_API_KEY:-}"
+      OPENBB_TIINGO_TOKEN: "${OPENBB_TIINGO_TOKEN:-}"
     ports:
       - "8002:8002"
     volumes:

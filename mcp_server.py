@@ -27,9 +27,6 @@ from apps.fundamentals.api import RatiosOut
 from apps.fundamentals.models import Statement
 from apps.fundamentals.services.ratios import compute_ratios
 from apps.fundamentals.services.scoring import (
-    BANK_ALT_Z_PLACEHOLDER,
-    BANK_ALT_ZONE,
-    BANK_WARNING,
     altman_zone,
     calculate_altman_z_score,
     calculate_piotroski_f_score,
@@ -136,10 +133,13 @@ def get_altman_z_score(ticker: str) -> AltmanOut:
         return AltmanOut(
             ticker=company.ticker,
             period_end=snapshot.period_end,
-            z_score=BANK_ALT_Z_PLACEHOLDER,
-            zone=BANK_ALT_ZONE,
+            z_score=None,
+            zone=None,
             market_cap=snapshot.market_cap,
-            warning=BANK_WARNING,
+            warning=(
+                f"Sector financiero/seguros (SIC {company.sic}): Altman Z no aplica. "
+                "Usa get_ratios y el dominio bancario (ROE, NIM, LDR, provisiones)."
+            ),
         )
     z_score = calculate_altman_z_score(snapshot.current, snapshot.market_cap)
     return AltmanOut(

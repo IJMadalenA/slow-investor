@@ -18,6 +18,7 @@ dependencies = [
     "uvicorn[standard]>=0.34",
     "django-unfold>=0.104,<0.105",
     "fastmcp>=3.4.7",
+    "openbb-tiingo>=1.6.1",
 ]
 
 [dependency-groups]

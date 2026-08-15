@@ -58,13 +58,6 @@ def is_financial_sic(sic: str) -> bool:
 
 MASKED_BANK_KEYS = ("altman_z_score", "z_score", "debt_to_equity", "current_ratio", "total_debt")
 
-BANK_ALT_Z_PLACEHOLDER = 3.0
-BANK_ALT_ZONE = "SAFE (BANKING EXEMPTION)"
-BANK_WARNING = (
-    "Bank detected. 3.0 is a structural placeholder to bypass missing data. "
-    "Evaluate strictly using Net Income."
-)
-
 
 def mask_bank_fields(data: dict, sic: str) -> dict:
     """Enmascara métricas sin sentido para banca/seguros en payloads LLM.
@@ -73,9 +66,8 @@ def mask_bank_fields(data: dict, sic: str) -> dict:
     datos reales para tools deterministas y auditoría. Solo los payloads que
     van al LLM (tribunal) se enmascaran para no contaminar su juicio.
 
-    Altman se rellena con un placeholder numérico estructural (3.0) para que
-    el LLM reciba el tipo de dato que su bucle ReAct espera; el warning
-    documenta que es ficticio y que la evaluación debe basarse en Net Income.
+    Altman y z_score quedan None (los bancos no se evalúan con estas métricas;
+    el dominio bancario tiene métricas propias en bank_metrics.py).
     """
     if not is_financial_sic(sic):
         return data
@@ -83,11 +75,9 @@ def mask_bank_fields(data: dict, sic: str) -> dict:
     for key in MASKED_BANK_KEYS:
         if key in masked:
             if key in ("altman_z_score", "z_score"):
-                masked[key] = BANK_ALT_Z_PLACEHOLDER
+                masked[key] = None
             else:
                 masked[key] = "N/A - Banking Sector Exception"
-    masked["zone"] = BANK_ALT_ZONE
-    masked["warning"] = BANK_WARNING
     return masked
 
 
