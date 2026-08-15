@@ -27,6 +27,7 @@ services:
       API_KEY: ""
       OPENBB_FMP_API_KEY: "${OPENBB_FMP_API_KEY:-}"
       OPENBB_TIINGO_TOKEN: "${OPENBB_TIINGO_TOKEN:-}"
+      OPENBB_ALPHA_VANTAGE_API_KEY: "${OPENBB_ALPHA_VANTAGE_API_KEY:-}"
     ports:
       - "8000:8000"
     volumes:
@@ -61,6 +62,7 @@ services:
       DJANGO_SETTINGS_MODULE: config.settings.development
       OPENBB_FMP_API_KEY: "${OPENBB_FMP_API_KEY:-}"
       OPENBB_TIINGO_TOKEN: "${OPENBB_TIINGO_TOKEN:-}"
+      OPENBB_ALPHA_VANTAGE_API_KEY: "${OPENBB_ALPHA_VANTAGE_API_KEY:-}"
     ports:
       - "8002:8002"
     volumes:

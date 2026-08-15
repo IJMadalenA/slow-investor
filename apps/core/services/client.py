@@ -24,6 +24,24 @@ class PayloadInvalidError(Exception):
     """El fetcher devolvió None."""
 
 
+# ponytail: delays por minuto/plan del proveedor. El cap diario lo absorbe la cascada.
+RATE_LIMIT_DELAYS: dict[str, float] = {
+    "fmp": 1.5,
+    "tiingo": 1.2,
+    "alpha_vantage": 12.0,
+}
+
+
+def with_delay[T](seconds: float, fetcher: Callable[[], T]) -> Callable[[], T]:
+    """Envuelve un fetcher con sleep previo (rate limit del proveedor)."""
+
+    def delayed() -> T:
+        time.sleep(seconds)
+        return fetcher()
+
+    return delayed
+
+
 def fetch_cached[T](
     cache_key: str,
     fetcher: Callable[[], T],

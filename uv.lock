@@ -1387,6 +1387,18 @@ wheels = [
 ]
 
 [[package]]
+name = "openbb-alpha-vantage"
+version = "1.6.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "openbb-core" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/25/82/3bc8d2b689010d32a06651500b4b8fb4e632e2cfe9c30008ad32af4120c8/openbb_alpha_vantage-1.6.1.tar.gz", hash = "sha256:429ce237693ea71ee70c09b3de0230060e8d69d78f45a89e5dda19260bc1fc44", size = 6903, upload-time = "2026-05-26T17:01:30.559Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/21/d5/1fe6f29cd1e2731614665ece4dd762eec1963bead4215aa0ac9f0443803d/openbb_alpha_vantage-1.6.1-py3-none-any.whl", hash = "sha256:77a5c6409efb9ddba1de8ecd976b3d054c4d73ba7e30aed85b7c6884ff2f40eb", size = 9929, upload-time = "2026-05-26T17:01:31.527Z" },
+]
+
+[[package]]
 name = "openbb-benzinga"
 version = "1.6.1"
 source = { registry = "https://pypi.org/simple" }
@@ -2578,6 +2590,7 @@ dependencies = [
     { name = "gunicorn" },
     { name = "httpx" },
     { name = "openbb" },
+    { name = "openbb-alpha-vantage" },
     { name = "openbb-cboe" },
     { name = "openbb-fmp" },
     { name = "openbb-sec" },
@@ -2609,6 +2622,7 @@ requires-dist = [
     { name = "gunicorn", specifier = ">=23,<24" },
     { name = "httpx", specifier = ">=0.27,<1" },
     { name = "openbb", specifier = ">=4.7,<5" },
+    { name = "openbb-alpha-vantage", specifier = ">=1.6,<2" },
     { name = "openbb-cboe", specifier = ">=1.6,<2" },
     { name = "openbb-fmp", specifier = ">=1.6,<2" },
     { name = "openbb-sec", specifier = ">=1.6,<2" },

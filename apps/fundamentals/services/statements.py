@@ -94,33 +94,26 @@ def _map_fmp(item: dict[str, Any]) -> dict[str, Any]:
 def _obb_fetch(symbol: str, statement_type: str, *, period: str = "annual") -> list[dict[str, Any]]:
     items = _fetch_from_provider(symbol, statement_type, "sec", period=period)
     if period == "annual" and _is_incomplete(items, statement_type):
-        logger.warning(
-            "SEC data incomplete for %s (%s), trying FMP then Tiingo", symbol, statement_type
-        )
-        from django.conf import settings
-
+        logger.warning("SEC data incomplete for %s (%s), trying FMP", symbol, statement_type)
+        # ponytail: solo SEC y FMP exponen income/balance/cash en openbb 4.7
+        # (tiingo/alpha_vantage tienen únicamente precios). Si se necesita un
+        # tercer eslabón de fundamentals, intrinio es el único proveedor real.
         providers: list[tuple[str, Callable[[], list[dict[str, Any]]]]] = [
             (
                 "fmp",
                 lambda: [_map_fmp(i) for i in _fetch_from_provider(symbol, statement_type, "fmp")],
             )
         ]
-        if settings.TIINGO_TOKEN:
-            providers.append(
-                ("tiingo", lambda: _fetch_from_provider(symbol, statement_type, "tiingo"))
-            )
         try:
             alt_items = cascade(providers, log_label=f"statements {symbol} {statement_type}")
         except UpstreamError:
-            logger.error(
-                "FMP/Tiingo unavailable for %s (%s), keeping SEC data", symbol, statement_type
-            )
+            logger.error("FMP unavailable for %s (%s), keeping SEC data", symbol, statement_type)
             alt_items = []
         if not _is_incomplete(alt_items, statement_type):
             return alt_items
         if alt_items:
             logger.error(
-                "FMP/Tiingo data also incomplete for %s (%s), keeping SEC data",
+                "FMP data also incomplete for %s (%s), keeping SEC data",
                 symbol,
                 statement_type,
             )

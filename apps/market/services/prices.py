@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-import time
 from collections.abc import Callable
 from datetime import date, timedelta
 from typing import Any
@@ -11,16 +10,12 @@ from typing import Any
 from openbb import obb
 from pydantic import SecretStr
 
-from apps.core.services.client import cascade, fetch_cached
+from apps.core.services.client import RATE_LIMIT_DELAYS, cascade, fetch_cached, with_delay
 from apps.core.services.json import to_json_safe
 from apps.filings.models import Company
 from apps.market.models import DailyPrice
 
 logger = logging.getLogger(__name__)
-
-# ponytail: sleep mitiga el rate-limit POR MINUTO de FMP; el cap diario
-# (250 llamadas free tier) lo absorben los eslabones tiingo/cboe.
-FMP_REQUEST_DELAY = 1.5
 
 
 def _ensure_fmp_credentials() -> bool:
@@ -45,6 +40,17 @@ def _ensure_tiingo_credentials() -> bool:
     return True
 
 
+def _ensure_av_credentials() -> bool:
+    from django.conf import settings
+
+    key = settings.ALPHA_VANTAGE_API_KEY
+    if not key:
+        return False
+    if obb.user.credentials.alpha_vantage_api_key is None:  # ty: ignore[unresolved-attribute]
+        obb.user.credentials.alpha_vantage_api_key = SecretStr(key)  # ty: ignore[unresolved-attribute]  # type: ignore[assignment]
+    return True
+
+
 def _fetch_price_provider(symbol: str, start_date: str, end_date: str, provider: str) -> Any:
     result = obb.equity.price.historical(  # ty: ignore
         symbol=symbol, start_date=start_date, end_date=end_date, provider=provider
@@ -53,28 +59,40 @@ def _fetch_price_provider(symbol: str, start_date: str, end_date: str, provider:
 
 
 def _obb_fetch(symbol: str, start_date: str, end_date: str) -> Any:
-    """Cascada institucional fmp -> tiingo -> cboe (3 eslabones)."""
+    """Cascada institucional fmp -> tiingo -> alpha_vantage -> cboe (4 eslabones)."""
     providers: list[tuple[str, Callable[[], Any]]] = []
     if _ensure_fmp_credentials():
         providers.append(
             (
                 "fmp",
-                lambda: _with_delay(
-                    lambda: _fetch_price_provider(symbol, start_date, end_date, "fmp")
+                with_delay(
+                    RATE_LIMIT_DELAYS["fmp"],
+                    lambda: _fetch_price_provider(symbol, start_date, end_date, "fmp"),
                 ),
             )
         )
     if _ensure_tiingo_credentials():
         providers.append(
-            ("tiingo", lambda: _fetch_price_provider(symbol, start_date, end_date, "tiingo"))
+            (
+                "tiingo",
+                with_delay(
+                    RATE_LIMIT_DELAYS["tiingo"],
+                    lambda: _fetch_price_provider(symbol, start_date, end_date, "tiingo"),
+                ),
+            )
+        )
+    if _ensure_av_credentials():
+        providers.append(
+            (
+                "alpha_vantage",
+                with_delay(
+                    RATE_LIMIT_DELAYS["alpha_vantage"],
+                    lambda: _fetch_price_provider(symbol, start_date, end_date, "alpha_vantage"),
+                ),
+            )
         )
     providers.append(("cboe", lambda: _fetch_price_provider(symbol, start_date, end_date, "cboe")))
     return cascade(providers, log_label=f"precios {symbol}")
-
-
-def _with_delay(fetcher: Callable[[], Any]) -> Any:
-    time.sleep(FMP_REQUEST_DELAY)
-    return fetcher()
 
 
 def fetch_historical(

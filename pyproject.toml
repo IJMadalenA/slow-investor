@@ -19,6 +19,7 @@ dependencies = [
     "django-unfold>=0.104,<0.105",
     "fastmcp>=3.4.7",
     "openbb-tiingo>=1.6.1",
+    "openbb-alpha-vantage>=1.6,<2",
 ]
 
 [dependency-groups]
