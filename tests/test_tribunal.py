@@ -251,8 +251,9 @@ class TestQuantDataBankingException:
         )
         monkeypatch.setattr("apps.market.services.valuation.valuation_snapshot", lambda c: None)
         text = tvl._quant_data("jpm")
-        assert "ALTMAN Z-SCORE: N/A - Banking Sector Exception" in text
-        assert "ZONA ALTMAN" not in text
+        assert "ALTMAN Z-SCORE: 3.0" in text
+        assert "ZONA ALTMAN: SAFE (BANKING EXEMPTION)" in text
+        assert "structural placeholder" in text
 
     def test_quant_data_keeps_altman_for_non_financial(self, db, monkeypatch) -> None:
         Company.objects.create(ticker="AAPL", sic="3571")

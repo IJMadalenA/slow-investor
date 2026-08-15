@@ -303,7 +303,12 @@ def _quant_data(ticker: str) -> str:
         piotroski = calculate_piotroski_f_score(snapshot.current, snapshot.previous)
         lines.append(f"PIOTROSKI F-SCORE: {piotroski if piotroski is not None else 'NULL'}")
         if is_bank:
-            lines.append("ALTMAN Z-SCORE: N/A - Banking Sector Exception")
+            lines.append("ALTMAN Z-SCORE: 3.0")
+            lines.append("ZONA ALTMAN: SAFE (BANKING EXEMPTION)")
+            lines.append(
+                "AVISO: Bank detected. 3.0 is a structural placeholder to bypass missing "
+                "data. Evaluate strictly using Net Income."
+            )
         else:
             z_score = calculate_altman_z_score(snapshot.current, snapshot.market_cap)
             lines.append(f"ALTMAN Z-SCORE: {z_score if z_score is not None else 'NULL'}")
