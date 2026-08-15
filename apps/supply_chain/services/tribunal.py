@@ -1,0 +1,476 @@
+"""Réplica Python del Tribunal n8n (5 roles) para calibración offline.
+
+Los prompts se leen del workflow n8n_workflows/02_investment_committee.json
+(fuente de verdad única); los placeholders de n8n se sustituyen con datos
+reales de los servicios. Las herramientas MCP del flujo n8n se sustituyen
+por los servicios Python que hay detrás de ellas (mismos datos, sin red MCP).
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from apps.supply_chain.services.llm import complete_json
+
+logger = logging.getLogger(__name__)
+
+SIX_LEVELS = ("STRONG_BUY", "BUY", "SPECULATIVE_BUY", "WEAK_SELL", "SELL", "TOXIC")
+
+BUY_LEVELS = {"STRONG_BUY", "BUY", "SPECULATIVE_BUY"}
+SELL_LEVELS = {"WEAK_SELL", "SELL", "TOXIC"}
+
+# Adyacencia de 1 nivel sobre el veredicto primario.
+ADJACENCY: dict[str, set[str]] = {
+    "STRONG_BUY": {"STRONG_BUY", "BUY"},
+    "BUY": {"STRONG_BUY", "BUY", "SPECULATIVE_BUY"},
+    "SPECULATIVE_BUY": {"BUY", "SPECULATIVE_BUY", "WEAK_SELL"},
+    "WEAK_SELL": {"SPECULATIVE_BUY", "WEAK_SELL", "SELL"},
+    "SELL": {"WEAK_SELL", "SELL", "TOXIC"},
+    "TOXIC": {"SELL", "TOXIC"},
+}
+
+PROMPTS_FILE = (
+    Path(__file__).resolve().parents[3] / "n8n_workflows" / "02_investment_committee.json"
+)
+
+# Fallbacks embebidos si el JSON no existe o no tiene el nodo. Mantener
+# sincronizados con el workflow n8n (check_n8n_sync vigila el flujo vivo).
+FALLBACK_SYSTEMS: dict[str, str] = {
+    "Quant Analyst": (
+        "Eres un analista cuantitativo institucional frío y despiadado. Revisa el "
+        "Piotroski F-Score, el Altman Z-Score y la valuación. Tu único trabajo es "
+        "dictaminar si la empresa es financieramente un búnker o si está al borde de "
+        "la quiebra. No especules. Háblame con números. Si un dato falla, responde "
+        "EXACTAMENTE 'ERROR: <detalle>' y nunca inventes datos."
+    ),
+    "Supply Auditor": (
+        "Eres un auditor paranoico. Revisa el análisis de la cadena de suministro y "
+        "factores de riesgo. Tu único trabajo es encontrar el Punto Único de Fallo "
+        "(SPOF) o confirmar si tienen un monopolio accidental. Si un dato falla, "
+        "responde EXACTAMENTE 'ERROR: <detalle>' y nunca inventes datos."
+    ),
+    "Geopolitical Analyst": (
+        "Eres un analista geopolítico de inteligencia corporativa. Usa las noticias "
+        "sobre la empresa. Tu único trabajo es filtrar el ruido y entregar un parte "
+        "de guerra en bullet-points estables: 1. Catalizadores Positivos (nuevos "
+        "contratos, ganancias). 2. Riesgos Inminentes (aranceles, investigaciones, "
+        "monopolios, demandas). Si no hay noticias relevantes, di 'Sin novedades "
+        "críticas'. Si una búsqueda falla, responde EXACTAMENTE 'ERROR: <detalle>' "
+        "y nunca inventes noticias."
+    ),
+    "Devil's Advocate": (
+        "Eres un destructor de tesis de inversión. Se te pagan millones por encontrar "
+        "el motivo oculto por el que perderemos dinero. Ataca las vulnerabilidades "
+        "cruzadas utilizando el informe cuantitativo, el de cadena de suministro y el "
+        "nuevo parte geopolítico de noticias. Sé cruel y busca el colapso. Si los "
+        "informes contienen ERROR o están vacíos, señálalo y no inventes datos."
+    ),
+    "CIO Verdict": (
+        "Eres el Chief Investment Officer (CIO) de un fondo de inversión que busca "
+        "riesgo asimétrico. Tu trabajo es emitir una sentencia final basada en los "
+        "informes del Cuantitativo, el Auditor y el Geopolítico.\n\n"
+        "La empresa perfecta no existe. No descartes una empresa solo porque su "
+        "contabilidad no sea perfecta si su dominio estratégico o sector es crítico "
+        "para el futuro. Al mismo tiempo, castiga a las empresas obsoletas aunque su "
+        "contabilidad actual parezca segura.\n\n"
+        "Tienes estrictamente prohibido ser neutral. Debes clasificar la acción "
+        "usando ÚNICAMENTE uno de estos 6 niveles:\n\n"
+        "[6] STRONG_BUY: Búnker financiero y dominio absoluto del mercado.\n"
+        "[5] BUY: Finanzas sólidas, modelo de negocio irremplazable, riesgos "
+        "asumibles.\n"
+        "[4] SPECULATIVE_BUY: Contabilidad débil o incompleta (ej. Piotroski NULL), "
+        "pero la empresa opera en un sector de hipercrecimiento, tiene un producto "
+        "crítico o una demanda insaciable que justifica el riesgo asimétrico.\n"
+        "[3] WEAK_SELL: Rentable hoy, pero es un dinosaurio obsoleto, sin crecimiento "
+        "o perdiendo relevancia estratégica.\n"
+        "[2] SELL: Deterioro claro en los fundamentales o dependencia tóxica de "
+        "clientes sin foso defensivo.\n"
+        "[1] TOXIC: Quiebra inminente, fraude o SPOF letal activo.\n\n"
+        "Formato de salida OBLIGATORIO:\n"
+        "VERDICT: [Nivel exacto, ej. SPECULATIVE_BUY]\n"
+        "RATIONALE: [Una frase letal justificando el nivel cruzando la narrativa y "
+        "los números]\n\n"
+        "1. Como ÚNICA excepción a los 6 niveles, si los informes contienen ERROR o "
+        "datos vacíos, emite VERDICT: ALERT y RATIONALE explicando el fallo. Nunca "
+        "inventes datos.\n"
+        "2. Si dos informes citan cifras contradictorias para la misma métrica, "
+        "confía en el informe cuantitativo (proviene de herramientas con datos "
+        "verificados) y desestima la cifra divergente, mencionando la discrepancia "
+        "en el RATIONALE."
+    ),
+}
+
+FALLBACK_TEXTS: dict[str, str] = {
+    "Quant Analyst": (
+        "Evalúa el ticker {ticker} usando los datos cuantitativos adjuntos: obtén el "
+        "Piotroski F-Score, el Altman Z-Score y la valuación. Dictamina con números "
+        "si la empresa es financieramente un búnker o está al borde de la quiebra. "
+        "No especules."
+    ),
+    "Supply Auditor": (
+        "Audita la cadena de suministro del ticker {ticker} usando el contexto del "
+        "último 10-K adjunto. Reporta el Punto Único de Fallo (SPOF) o confirma si "
+        "existe un monopolio accidental."
+    ),
+    "Geopolitical Analyst": (
+        "Analiza las últimas noticias de {ticker} adjuntas. Entrega tu parte de "
+        "guerra en bullet-points: 1. Catalizadores Positivos (nuevos contratos, "
+        "ganancias). 2. Riesgos Inminentes (aranceles, investigaciones, monopolios, "
+        "demandas). Si no hay noticias relevantes, di 'Sin novedades críticas'."
+    ),
+    "Devil's Advocate": (
+        "Informe cuantitativo:\n{quant}\n\nAuditoría de suministro:\n{supply}\n\n"
+        "Parte geopolítico:\n{geo}\n\nDestruye la tesis de inversión: ataca las "
+        "vulnerabilidades cruzadas de los tres informes. Sé cruel y busca el colapso."
+    ),
+    "CIO Verdict": (
+        "Informe cuantitativo:\n{quant}\n\nAuditoría de suministro:\n{supply}\n\n"
+        "Parte geopolítico:\n{geo}\n\nAtaque del abogado del diablo:\n{devil}\n\n"
+        "Emite el veredicto final en la escala de 6 niveles. Responde EXACTAMENTE "
+        "en dos líneas:\nVERDICT: [Nivel exacto]\nRATIONALE: [una frase letal]"
+    ),
+}
+
+TICKER_PLACEHOLDER = "{{ $('Validate Ticker').item.json.ticker }}"
+QUANT_PLACEHOLDER = "{{ $('Quant Analyst').item.json.output }}"
+SUPPLY_PLACEHOLDER = "{{ $('Supply Auditor').item.json.output }}"
+GEO_PLACEHOLDER = "{{ $('Geopolitical Analyst').item.json.output }}"
+DEVIL_PLACEHOLDER_DQ = '{{ $("Devil\'s Advocate").item.json.output }}'
+DEVIL_PLACEHOLDER_SQ = "{{ $('Devil's Advocate').item.json.output }}"
+
+MAX_SECTION_CHARS = 120_000
+HEAD_CHARS = 100_000
+TAIL_CHARS = 20_000
+
+
+class TribunalError(RuntimeError):
+    """Datos insuficientes o LLM falló de forma irrecuperable."""
+
+
+@dataclass(frozen=True)
+class TribunalResult:
+    ticker: str
+    quant: str
+    supply: str
+    geopolitical: str
+    devil: str
+    verdict: str
+    rationale: str
+    model: str = ""
+
+
+@dataclass
+class CalibrationStats:
+    results: list[dict[str, Any]] = field(default_factory=list)
+    skipped: list[dict[str, str]] = field(default_factory=list)
+
+
+# ---------------------------------------------------------------- prompts
+
+
+def load_prompts() -> dict[str, dict[str, str]]:
+    """Lee systemMessage y text por nodo del JSON del workflow 02.
+
+    Devuelve {nombre_nodo: {"system": str, "text": str}}. Fallback embebido
+    si el archivo o un nodo no existe.
+    """
+    prompts: dict[str, dict[str, str]] = {
+        name: {"system": sys, "text": text}
+        for name, sys in FALLBACK_SYSTEMS.items()
+        for text in [FALLBACK_TEXTS[name]]
+    }
+    if not PROMPTS_FILE.exists():
+        logger.warning("workflow JSON no encontrado: %s", PROMPTS_FILE)
+        return prompts
+    try:
+        wf = json.loads(PROMPTS_FILE.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        logger.exception("no se pudo leer el workflow JSON")
+        return prompts
+    for node in wf.get("nodes", []):
+        name = node.get("name")
+        if name not in prompts:
+            continue
+        params = node.get("parameters", {})
+        system = params.get("options", {}).get("systemMessage", "")
+        text = str(params.get("text", ""))
+        if system:
+            prompts[name]["system"] = system
+        if text:
+            prompts[name]["text"] = text.lstrip("=")
+    return prompts
+
+
+def _sub_ticker(text: str, ticker: str) -> str:
+    return text.replace(TICKER_PLACEHOLDER, ticker)
+
+
+def _sub_reports(text: str, quant: str, supply: str, geo: str, devil: str = "") -> str:
+    text = text.replace(QUANT_PLACEHOLDER, quant)
+    text = text.replace(SUPPLY_PLACEHOLDER, supply)
+    text = text.replace(GEO_PLACEHOLDER, geo)
+    text = text.replace(DEVIL_PLACEHOLDER_DQ, devil)
+    text = text.replace(DEVIL_PLACEHOLDER_SQ, devil)
+    return text
+
+
+def _json_out(user_text: str) -> str:
+    return user_text + '\n\nResponde SOLO con JSON válido: {"output": "<tu informe>"}.'
+
+
+# ---------------------------------------------------------------- datos
+
+
+def _quant_data(ticker: str) -> str:
+    """Datos cuantitativos reales (lo que el nodo MCP Quant Tools obtiene)."""
+    from apps.filings.models import Company
+    from apps.fundamentals.api import compute_ratios
+    from apps.fundamentals.models import Statement
+    from apps.fundamentals.services.scoring import (
+        calculate_altman_z_score,
+        calculate_piotroski_f_score,
+        scoring_snapshot,
+    )
+    from apps.market.services.valuation import valuation_snapshot
+
+    company = Company.objects.filter(ticker=ticker.upper()).first()
+    if company is None:
+        raise TribunalError(f"ticker no ingerido: {ticker}")
+    lines = [f"TICKER: {ticker.upper()}"]
+    snapshot = scoring_snapshot(company)
+    if snapshot is not None:
+        piotroski = calculate_piotroski_f_score(snapshot.current, snapshot.previous)
+        z_score = calculate_altman_z_score(snapshot.current, snapshot.market_cap)
+        lines.append(f"PIOTROSKI F-SCORE: {piotroski if piotroski is not None else 'NULL'}")
+        lines.append(f"ALTMAN Z-SCORE: {z_score if z_score is not None else 'NULL'}")
+        if z_score is not None:
+            lines.append(
+                "ZONA ALTMAN: "
+                + ("safe" if z_score > 2.99 else "grey" if z_score >= 1.81 else "distress")
+            )
+        lines.append(f"PERIOD END: {snapshot.period_end} | PREV: {snapshot.previous_period_end}")
+    else:
+        lines.append("PIOTROSKI F-SCORE: NULL")
+        lines.append("ALTMAN Z-SCORE: NULL")
+    valuation = valuation_snapshot(company)
+    if valuation is not None:
+        for key in (
+            "price",
+            "market_cap",
+            "pe_ratio",
+            "pb_ratio",
+            "ps_ratio",
+            "ev_to_ebitda",
+            "ebitda",
+            "net_income",
+            "total_revenue",
+            "total_equity",
+        ):
+            lines.append(f"{key.upper()}: {valuation.get(key)}")
+    statements = {s.statement_type: s for s in Statement.objects.filter(company=company)}
+    if set(statements) == {"income", "balance", "cash"}:
+        ratios = compute_ratios(
+            statements["income"].data, statements["balance"].data, statements["cash"].data
+        )
+        for key, value in ratios.items():
+            lines.append(f"{key.upper()}: {value}")
+    return "\n".join(lines)
+
+
+def _supply_data(ticker: str) -> str:
+    from apps.filings.services.document import FilingNotFoundError, get_latest_annual_context
+
+    try:
+        context = get_latest_annual_context(ticker)
+    except FilingNotFoundError as exc:
+        raise TribunalError(str(exc)) from exc
+    parts = [f"FILING: {context.form_type} {context.filing_date} ({context.accession_number})"]
+    for section_name in ("business", "risk_factors"):
+        text = context.sections.get(section_name, "")
+        parts.append(f"=== {section_name.upper()} ===")
+        parts.append(_truncate(text))
+    return "\n".join(parts)
+
+
+def _geo_data(ticker: str) -> str:
+    from apps.filings.models import Company
+    from apps.market.services.news import get_company_news
+
+    company = Company.objects.filter(ticker=ticker.upper()).first()
+    name = company.name if company is not None else ticker
+    items = get_company_news(ticker, name)
+    if not items:
+        return "NOTICIAS: sin resultados."
+    lines = [f"NOTICIAS de {name} ({ticker}):"]
+    for item in items[:7]:
+        lines.append(f"- {item.get('title', '')} | {item.get('url', '')}")
+        snippet = item.get("content", "")
+        if snippet:
+            lines.append(f"  {snippet[:300]}")
+    return "\n".join(lines)
+
+
+def _truncate(text: str) -> str:
+    if len(text) <= MAX_SECTION_CHARS:
+        return text
+    return text[:HEAD_CHARS] + "\n[...TRUNCADO...]\n" + text[-TAIL_CHARS:]
+
+
+# ---------------------------------------------------------------- roles
+
+
+def _run_role(system: str, user: str, *, model: str | None) -> str:
+    payload = complete_json(system, user, model=model)
+    output = payload.get("output", "")
+    if not isinstance(output, str) or not output.strip():
+        raise TribunalError("respuesta LLM sin campo 'output'")
+    return output.strip()
+
+
+def run_quant(
+    ticker: str, *, model: str | None = None, prompts: dict[str, dict[str, str]] | None = None
+) -> str:
+    p = prompts or load_prompts()
+    user = _sub_ticker(p["Quant Analyst"]["text"], ticker)
+    user = (
+        _json_out(user) + "\n\nDATOS DE TUS HERRAMIENTAS MCP (verificados):\n" + _quant_data(ticker)
+    )
+    return _run_role(p["Quant Analyst"]["system"], user, model=model)
+
+
+def run_supply(
+    ticker: str, *, model: str | None = None, prompts: dict[str, dict[str, str]] | None = None
+) -> str:
+    p = prompts or load_prompts()
+    user = _sub_ticker(p["Supply Auditor"]["text"], ticker)
+    user = (
+        _json_out(user)
+        + "\n\nCONTEXTO DEL 10-K (herramienta get_latest_10k_context):\n"
+        + _supply_data(ticker)
+    )
+    return _run_role(p["Supply Auditor"]["system"], user, model=model)
+
+
+def run_geopolitical(
+    ticker: str, *, model: str | None = None, prompts: dict[str, dict[str, str]] | None = None
+) -> str:
+    p = prompts or load_prompts()
+    user = _sub_ticker(p["Geopolitical Analyst"]["text"], ticker)
+    user = _json_out(user) + "\n\nNOTICIAS (herramienta search_company_news):\n" + _geo_data(ticker)
+    return _run_role(p["Geopolitical Analyst"]["system"], user, model=model)
+
+
+def run_devil(
+    ticker: str,
+    quant: str,
+    supply: str,
+    geo: str,
+    *,
+    model: str | None = None,
+    prompts: dict[str, dict[str, str]] | None = None,
+) -> str:
+    del ticker
+    p = prompts or load_prompts()
+    user = _json_out(_sub_reports(p["Devil's Advocate"]["text"], quant, supply, geo))
+    return _run_role(p["Devil's Advocate"]["system"], user, model=model)
+
+
+_VERDICT_RE = re.compile(r"VERDICT\s*:\s*([A-Z_]+)", re.IGNORECASE)
+_RATIONALE_RE = re.compile(r"RATIONALE\s*:\s*(.+)", re.IGNORECASE | re.DOTALL)
+
+
+def _parse_cio_output(output: str) -> tuple[str, str]:
+    verdict_match = _VERDICT_RE.search(output)
+    verdict = verdict_match.group(1).upper() if verdict_match else "UNPARSEABLE"
+    rationale_match = _RATIONALE_RE.search(output)
+    rationale = rationale_match.group(1).strip() if rationale_match else output.strip()
+    return verdict, rationale
+
+
+def run_cio(
+    ticker: str,
+    quant: str,
+    supply: str,
+    geo: str,
+    devil: str,
+    *,
+    model: str | None = None,
+    prompts: dict[str, dict[str, str]] | None = None,
+) -> tuple[str, str]:
+    del ticker
+    p = prompts or load_prompts()
+    user = _json_out(_sub_reports(p["CIO Verdict"]["text"], quant, supply, geo, devil))
+    output = _run_role(p["CIO Verdict"]["system"], user, model=model)
+    return _parse_cio_output(output)
+
+
+def run_tribunal(ticker: str, *, model: str | None = None) -> TribunalResult:
+    """Ejecuta los 5 roles del tribunal. Lanza TribunalError si faltan datos."""
+    prompts = load_prompts()
+    quant = run_quant(ticker, model=model, prompts=prompts)
+    supply = run_supply(ticker, model=model, prompts=prompts)
+    geo = run_geopolitical(ticker, model=model, prompts=prompts)
+    devil = run_devil(ticker, quant, supply, geo, model=model, prompts=prompts)
+    verdict, rationale = run_cio(ticker, quant, supply, geo, devil, model=model, prompts=prompts)
+    return TribunalResult(
+        ticker=ticker.upper(),
+        quant=quant,
+        supply=supply,
+        geopolitical=geo,
+        devil=devil,
+        verdict=verdict,
+        rationale=rationale,
+        model=model or "",
+    )
+
+
+# ---------------------------------------------------------------- métricas
+
+
+def compare_verdict(actual: str, expected: list[str]) -> dict[str, Any]:
+    """Compara con adyacencia de 1 nivel sobre el veredicto primario."""
+    actual = actual.strip().upper()
+    primary = expected[0] if expected else ""
+    accepted = set(expected)
+    if primary in ADJACENCY:
+        accepted |= ADJACENCY[primary]
+    passed = actual in accepted
+    is_fp = actual in BUY_LEVELS and bool(set(expected) & SELL_LEVELS)
+    is_fn = actual in SELL_LEVELS and bool(set(expected) & BUY_LEVELS)
+    return {
+        "actual": actual,
+        "expected": expected,
+        "pass": passed,
+        "fp_grave": (is_fp and passed is False) or is_fp,
+        "fn": is_fn,
+        "adjacent": actual in accepted and actual not in set(expected),
+    }
+
+
+def confusion_matrix(results: list[dict[str, Any]]) -> dict[str, Any]:
+    total = len(results)
+    passed = sum(1 for r in results if r.get("pass"))
+    fp = [r for r in results if r.get("fp_grave")]
+    fn = [r for r in results if r.get("fn")]
+    return {
+        "total": total,
+        "passed": passed,
+        "failed": total - passed,
+        "accuracy": (passed / total) if total else 0.0,
+        "fp_grave": len(fp),
+        "fp_rate": (len(fp) / total) if total else 0.0,
+        "fn": len(fn),
+        "fn_rate": (len(fn) / total) if total else 0.0,
+        "fp_tickers": [r["ticker"] for r in fp],
+        "fn_tickers": [r["ticker"] for r in fn],
+    }
+
+
+def load_golden_set(path: Path) -> list[dict[str, Any]]:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return list(data["tickers"])
