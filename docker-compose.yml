@@ -118,6 +118,8 @@ services:
       # Sin esto n8n deriva su URL pública de N8N_PORT (5678) = puerto interno; OAuth/MCP fallarían
       N8N_EDITOR_BASE_URL: "http://localhost:5681"
       N8N_AUTH_BRUTE_FORCE_PROTECTION_ENABLED: "false"
+      # JWT_SECRET fijo: los tokens OAuth MCP sobreviven recreos del container
+      JWT_SECRET: "580c0a522b3ce674452d04c286da8396ff2c39599bffa11e3f659082999cb8a1"
       N8N_MCP_SERVER_RATE_LIMIT: 10000
       N8N_OAUTH_SERVER_REGISTER_RATE_LIMIT: 10000
       N8N_OAUTH_SERVER_AUTHORIZE_RATE_LIMIT: 10000
