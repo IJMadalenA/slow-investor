@@ -25,6 +25,7 @@ services:
       DATABASE_URL: postgres://slow_investor:slow_investor@db:5432/slow_investor
       DJANGO_SETTINGS_MODULE: config.settings.development
       API_KEY: ""
+      OPENBB_FMP_API_KEY: "${OPENBB_FMP_API_KEY:-}"
     ports:
       - "8000:8000"
     volumes:
@@ -57,6 +58,7 @@ services:
     environment:
       DATABASE_URL: postgres://slow_investor:slow_investor@db:5432/slow_investor
       DJANGO_SETTINGS_MODULE: config.settings.development
+      OPENBB_FMP_API_KEY: "${OPENBB_FMP_API_KEY:-}"
     ports:
       - "8002:8002"
     volumes:

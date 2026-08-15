@@ -266,7 +266,7 @@ def test_ensure_fmp_credentials_without_key_is_noop() -> None:
 
     with override_settings(FMP_API_KEY=""):
         obb.user.credentials.fmp_api_key = None  # ty: ignore[unresolved-attribute]
-        assert _ensure_fmp_credentials() is None
+        assert _ensure_fmp_credentials() is False
         assert obb.user.credentials.fmp_api_key is None  # ty: ignore[unresolved-attribute]
 
 

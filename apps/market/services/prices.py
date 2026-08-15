@@ -19,12 +19,15 @@ from apps.market.models import DailyPrice
 logger = logging.getLogger(__name__)
 
 
-def _ensure_fmp_credentials() -> None:
+def _ensure_fmp_credentials() -> bool:
     from django.conf import settings
 
     key = settings.FMP_API_KEY
-    if key and obb.user.credentials.fmp_api_key is None:  # ty: ignore[unresolved-attribute]
+    if not key:
+        return False
+    if obb.user.credentials.fmp_api_key is None:  # ty: ignore[unresolved-attribute]
         obb.user.credentials.fmp_api_key = SecretStr(key)  # ty: ignore[unresolved-attribute]  # type: ignore[assignment]
+    return True
 
 
 def _obb_fetch(symbol: str, start_date: str, end_date: str) -> Any:

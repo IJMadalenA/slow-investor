@@ -4,6 +4,7 @@ import sys
 from types import SimpleNamespace
 
 import pytest
+from django.test import override_settings
 
 from apps.filings.models import Company
 from apps.filings.services import profile as svc
@@ -31,6 +32,7 @@ def aapl(db) -> Company:
 
 
 @pytest.mark.django_db
+@override_settings(FMP_API_KEY="test-fmp-key")
 def test_fetch_fmp_profile_maps_fields(monkeypatch):
     monkeypatch.setitem(
         sys.modules,
@@ -58,6 +60,20 @@ def test_fetch_fmp_profile_none_on_error(monkeypatch):
 def test_fetch_fmp_profile_none_on_empty(monkeypatch):
     monkeypatch.setitem(sys.modules, "openbb", _fake_fmp_equity([]))
     assert svc._fetch_fmp_profile("AAPL") is None
+
+
+@pytest.mark.django_db
+@override_settings(FMP_API_KEY="")
+def test_fetch_fmp_profile_skips_without_key(monkeypatch, caplog):
+    monkeypatch.setitem(
+        sys.modules,
+        "openbb",
+        _fake_fmp_equity([{"name": "Apple Inc.", "cik": "320193"}]),
+    )
+    with caplog.at_level("WARNING"):
+        result = svc._fetch_fmp_profile("AAPL")
+    assert result is None
+    assert "FMP_API_KEY sin configurar" in caplog.text
 
 
 @pytest.mark.django_db

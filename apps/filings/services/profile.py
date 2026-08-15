@@ -26,6 +26,11 @@ def _fetch_fmp_profile(symbol: str) -> dict[str, str] | None:
     from openbb import obb
 
     try:
+        from apps.market.services.prices import _ensure_fmp_credentials
+
+        if not _ensure_fmp_credentials():
+            logger.warning("FMP profile omitido para %s: FMP_API_KEY sin configurar", symbol)
+            return None
         result = obb.equity.profile(symbol=symbol, provider="fmp")  # ty: ignore
     except Exception:  # pragma: no cover - openbb excepciones variadas
         logger.warning("FMP profile falló para %s", symbol, exc_info=True)
