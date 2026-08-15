@@ -279,6 +279,7 @@ def _quant_data(ticker: str) -> str:
     from apps.filings.models import Company
     from apps.fundamentals.api import compute_ratios
     from apps.fundamentals.models import Statement
+    from apps.fundamentals.services.derivatives import derivatives_snapshot
     from apps.fundamentals.services.scoring import (
         calculate_altman_z_score,
         calculate_piotroski_f_score,
@@ -330,6 +331,13 @@ def _quant_data(ticker: str) -> str:
         )
         for key, value in ratios.items():
             lines.append(f"{key.upper()}: {value}")
+    derived = derivatives_snapshot(company)
+    cagr_3y = derived["revenue_cagr_3y"]
+    lines.append(f"REVENUE CAGR (3Y): {cagr_3y if cagr_3y is not None else 'NULL'}")
+    cagr_5y = derived["revenue_cagr_5y"]
+    lines.append(f"REVENUE CAGR (5Y): {cagr_5y if cagr_5y is not None else 'NULL'}")
+    fcf_ni = derived["fcf_to_net_income"]
+    lines.append(f"FCF/NET INCOME: {fcf_ni if fcf_ni is not None else 'NULL'}")
     return "\n".join(lines)
 
 
