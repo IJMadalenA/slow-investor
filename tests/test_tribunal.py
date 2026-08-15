@@ -206,17 +206,17 @@ def test_run_tribunal_happy(db, company, monkeypatch) -> None:
     with respx.mock(base_url="http://llm.test") as router:
         route = router.post("/chat/completions").mock(
             side_effect=[
-                _ok({"output": "informe cuantitativo"}),
-                _ok({"output": "auditoría de suministro"}),
-                _ok({"output": "sin novedades críticas"}),
-                _ok({"output": "ataque del diablo"}),
+                _ok({"output": "informe cuantitativo completo y detallado"}),
+                _ok({"output": "auditoría de suministro completa con hallazgos"}),
+                _ok({"output": "sin novedades críticas en el panorama geopolítico"}),
+                _ok({"output": "ataque del diablo contra la tesis de inversión"}),
                 _ok({"output": "VERDICT: HOLD\nRATIONALE: nada nuevo"}),
             ]
         )
         result = tvl.run_tribunal("msft")
 
     assert route.call_count == 5
-    assert result.quant == "informe cuantitativo"
+    assert result.quant == "informe cuantitativo completo y detallado"
     assert result.verdict == "HOLD"
     assert result.rationale == "nada nuevo"
 
@@ -294,19 +294,33 @@ def test_prompts_contain_calibration_rules() -> None:
     [
         (None, "geopolitical", tvl.GEO_STABLE_REPORT),
         ("", "geopolitical", tvl.GEO_STABLE_REPORT),
+        ("Informe muy corto", "quant", tvl.NEUTRAL_REPORT),
         ("ERROR: búsqueda falló", "geopolitical", tvl.GEO_STABLE_REPORT),
-        ("ERROR: datos insuficientes", "quant", tvl.NEUTRAL_REPORT),
-        ("ERROR: no hay 10-K", "supply", tvl.NEUTRAL_REPORT),
-        ("ERROR: informes vacíos", "devil", tvl.NEUTRAL_REPORT),
-        ("Informe válido con análisis", "geopolitical", "Informe válido con análisis"),
-        ("Búnker: Altman 3.4", "quant", "Búnker: Altman 3.4"),
+        (
+            "Informe cuantitativo completo con margen de error del 5% en métricas secundarias",
+            "quant",
+            "Informe cuantitativo completo con margen de error del 5% en métricas secundarias",
+        ),
+        (
+            "ERROR puntual en una herramienta MCP; el resto del análisis de liquidez es válido",
+            "supply",
+            "ERROR puntual en una herramienta MCP; el resto del análisis de liquidez es válido",
+        ),
+        ("x" * 29, "quant", tvl.NEUTRAL_REPORT),
+        ("x" * 30, "quant", "x" * 30),
+        (
+            "Informe válido con análisis detallado de riesgos",
+            "geopolitical",
+            "Informe válido con análisis detallado de riesgos",
+        ),
+        ("Búnker: Altman 3.4, márgenes sólidos", "quant", "Búnker: Altman 3.4, márgenes sólidos"),
     ],
 )
 def test_sanitize_report(report: str | None, role: str, expected: str) -> None:
     assert tvl._sanitize_report(report, role=role) == expected
 
 
-def test_run_tribunal_sanitizes_error_reports(db, company, monkeypatch) -> None:
+def test_run_tribunal_sanitizes_missing_reports(db, company, monkeypatch) -> None:
     from apps.filings.models import Filing
     from apps.filings.services import document as doc_svc
     from apps.market.services import news as news_svc
@@ -335,10 +349,8 @@ def test_run_tribunal_sanitizes_error_reports(db, company, monkeypatch) -> None:
 
     def fake_role(system: str, user: str, *, model: str | None) -> dict:
         calls.append(user)
-        role_out = "ERROR: datos insuficientes"
-        if "NOTICIAS (herramienta search_company_news)" in user:
-            role_out = "ERROR: búsqueda falló"
-        elif "Emite el veredicto final" in user:
+        role_out = "sin datos"
+        if "Emite el veredicto final" in user:
             role_out = "VERDICT: TOXIC\nRATIONALE: pánico"
         return {"output": role_out}
 
@@ -352,3 +364,47 @@ def test_run_tribunal_sanitizes_error_reports(db, company, monkeypatch) -> None:
     cio_user = calls[-1]
     assert tvl.GEO_STABLE_REPORT in cio_user
     assert "ERROR" not in cio_user
+
+
+def test_run_tribunal_preserves_reports_mentioning_minor_errors(db, company, monkeypatch) -> None:
+    from apps.filings.models import Filing
+    from apps.filings.services import document as doc_svc
+    from apps.market.services import news as news_svc
+
+    filing = Filing.objects.create(
+        company=company,
+        accession_number="0000320193-25-000079",
+        form_type="10-K",
+        filing_date=date(2025, 10, 31),
+        primary_document="aapl-20250927.htm",
+    )
+    fake_context = doc_svc.FilingContext(
+        ticker="MSFT",
+        accession_number=filing.accession_number,
+        form_type="10-K",
+        filing_date=date(2025, 10, 31),
+        primary_document="aapl-20250927.htm",
+        sections={"business": "text business", "risk_factors": "text risk"},
+        char_counts={"business": 13, "risk_factors": 9},
+    )
+    monkeypatch.setattr(doc_svc, "get_latest_annual_context", lambda t: fake_context)
+    monkeypatch.setattr(news_svc, "get_company_news", lambda t, n: [])
+    monkeypatch.setattr("apps.fundamentals.services.scoring.scoring_snapshot", lambda c: None)
+    monkeypatch.setattr("apps.market.services.valuation.valuation_snapshot", lambda c: None)
+    long_report = (
+        "Informe cuantitativo válido: Altman 3.4, márgenes sólidos, "
+        "margen de error del 5% en estimaciones secundarias."
+    )
+
+    def fake_role(system: str, user: str, *, model: str | None) -> dict:
+        if "Emite el veredicto final" in user:
+            return {"output": "VERDICT: BUY\nRATIONALE: búnker real"}
+        return {"output": long_report}
+
+    monkeypatch.setattr(tvl, "complete_json", fake_role)
+    result = tvl.run_tribunal("MSFT")
+    assert result.verdict == "BUY"
+    assert result.quant == long_report
+    assert result.supply == long_report
+    assert result.geopolitical == long_report
+    assert result.devil == long_report

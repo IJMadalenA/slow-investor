@@ -256,12 +256,13 @@ def _json_out(user_text: str) -> str:
 
 
 def _sanitize_report(report: str | None, *, role: str) -> str:
-    """Reemplaza informes vacíos o erróneos por texto neutro determinista.
+    """Reemplaza informes genuinamente ausentes por texto neutro determinista.
 
-    Los agentes upstream (Quant/Supply/Geo/Devil) pueden emitir 'ERROR: ...'
-    por diseño; ese pánico NO debe contaminar a Devil ni al CIO.
+    Solo se sobrescribe cuando el informe no existe o es ridículamente corto
+    (umbral 30 chars). El contenido largo se respeta íntegro: los informes
+    válidos pueden mencionar fallos menores sin ser borrados.
     """
-    if report and report.strip() and "ERROR" not in report.upper():
+    if report and len(report.strip()) >= 30:
         return report
     if role == "geopolitical":
         return GEO_STABLE_REPORT
