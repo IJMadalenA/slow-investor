@@ -121,7 +121,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const ticker = $('Validate Ticker').item.json.ticker;\nconst steps = ['Register Ticker', 'Ingest Prices', 'Ingest Financials Annual', 'Ingest Financials Quarterly', 'Fetch 10-K Context'];\nconst results = {};\nlet failures = 0;\nfor (const step of steps) {\n  const node = $(step);\n  if (node.first() && node.first().json.error !== undefined) {\n    results[step] = 'FAILED: ' + node.first().json.error;\n    failures += 1;\n  } else {\n    results[step] = 'OK';\n  }\n}\nreturn [{ json: { ticker, status: failures === 0 ? 'INGESTION_COMPLETE' : 'INGESTION_PARTIAL', failures, results } }];"
+        "jsCode": "const steps = ['Register Ticker', 'Ingest Prices', 'Ingest Financials Annual', 'Ingest Financials Quarterly', 'Fetch 10-K Context'];\nconst results = {};\nlet failures = 0;\nfor (const step of steps) {\n  const node = $node[step];\n  const item = node && node.first() ? node.first().json : null;\n  if (item && item.error !== undefined) {\n    failures += 1;\n    results[step] = 'FAILED: ' + JSON.stringify(item.error);\n  } else {\n    results[step] = 'OK';\n  }\n}\nconst ticker = $('Validate Ticker').item.json.ticker;\nconst summary = {\n  ticker: ticker,\n  status: failures === 0 ? 'INGESTION_COMPLETE' : 'INGESTION_PARTIAL',\n  failures: failures,\n  results: results,\n};\nif (failures > 0) {\n  throw new Error(\"Ingestión incompleta: \" + failures + \" paso(s) fallaron. Detalle: \" + JSON.stringify(results));\n}\nreturn [{ json: summary }];"
       },
       "id": "a1b2c3d4-0001-4000-8000-000000000008",
       "name": "Ingestion Summary",
