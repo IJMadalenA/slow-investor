@@ -112,3 +112,17 @@ def test_invalid_ticker_returns_422_not_500(client) -> None:
     ticker = "TOO-LONG-TICKER-XXX"
     assert client.get(f"/api/v1/companies/{ticker}/filings").status_code == 422
     assert client.post(f"/api/v1/companies/{ticker}/ingest").status_code == 422
+
+
+@pytest.mark.django_db
+def test_ingest_endpoint_upstream_error_502(monkeypatch: pytest.MonkeyPatch, client) -> None:
+    from apps.core.services.client import UpstreamError
+    from apps.filings import api as filings_api
+
+    def boom(ticker: str) -> None:
+        raise UpstreamError("SEC timeout")
+
+    monkeypatch.setattr(filings_api, "ingest_company", boom)
+    resp = client.post("/api/v1/companies/aapl/ingest")
+    assert resp.status_code == 502
+    assert "SEC upstream" in resp.json()["detail"]

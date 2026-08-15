@@ -1,0 +1,131 @@
+"""Validación estructural de los workflows n8n commiteados en n8n_workflows/.
+
+Ataca los 4 bugs históricos que rompieron ejecuciones reales:
+- URLs de expresión sin prefijo `=` (literal en vez de interpolación)
+- nodos httpRequest sin `method` explícito (GET default → 405 en POST-only)
+- jsCode con comillas anidadas (SyntaxError en runtime)
+- connections rotas (referencias a nodos inexistentes o índices inválidos)
+"""
+
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+
+WORKFLOWS_DIR = Path(__file__).resolve().parent.parent / "n8n_workflows"
+WORKFLOW_FILES = sorted(WORKFLOWS_DIR.glob("*.json"))
+
+
+def _load_workflows() -> list[tuple[str, dict]]:
+    return [(p.name, json.loads(p.read_text())) for p in WORKFLOW_FILES]
+
+
+@pytest.fixture(scope="module")
+def workflows() -> list[tuple[str, dict]]:
+    return _load_workflows()
+
+
+def test_four_workflows_committed(workflows) -> None:
+    names = {name for name, _ in workflows}
+    assert names == {
+        "01_daily_ingestion.json",
+        "02_investment_committee.json",
+        "03_portfolio_monitor.json",
+        "04_ticker_ingestion.json",
+    }
+
+
+def test_nodes_have_unique_names_and_ids(workflows) -> None:
+    for name, wf in workflows:
+        node_names = [n["name"] for n in wf["nodes"]]
+        node_ids = [n["id"] for n in wf["nodes"]]
+        assert len(node_names) == len(set(node_names)), f"{name}: nombres de nodo duplicados"
+        assert len(node_ids) == len(set(node_ids)), f"{name}: ids de nodo duplicados"
+
+
+def test_connections_reference_existing_nodes(workflows) -> None:
+    for name, wf in workflows:
+        node_names = {n["name"] for n in wf["nodes"]}
+        for source, targets in wf.get("connections", {}).items():
+            assert source in node_names, f"{name}: conexión desde nodo inexistente {source}"
+            for _conn_type, bundles in targets.items():
+                for bundle in bundles:
+                    for entry in bundle:
+                        target = entry["node"]
+                        assert target in node_names, (
+                            f"{name}: conexión a nodo inexistente {target} (desde {source})"
+                        )
+                        assert isinstance(entry.get("index", 0), int), (
+                            f"{name}: índice de conexión inválido {source}→{target}"
+                        )
+
+
+def test_http_request_nodes_have_explicit_method(workflows) -> None:
+    """Bug 3d2c79a: sin method, n8n usa GET default → 405 en endpoints POST-only."""
+    for name, wf in workflows:
+        for node in wf["nodes"]:
+            if node["type"] == "n8n-nodes-base.httpRequest":
+                assert node["parameters"].get("method"), (
+                    f"{name}: nodo {node['name']} sin method explícito"
+                )
+
+
+def test_expression_urls_have_equals_prefix(workflows) -> None:
+    """Bug 316f437: URL con {{ }} sin `=` se envía literal (modo fixed)."""
+    for name, wf in workflows:
+        for node in wf["nodes"]:
+            if node["type"] != "n8n-nodes-base.httpRequest":
+                continue
+            url = node["parameters"].get("url", "")
+            if isinstance(url, str) and "{{" in url:
+                assert url.startswith("="), (
+                    f"{name}: nodo {node['name']} usa {{}} sin prefijo `=` (URL literal)"
+                )
+
+
+def test_code_nodes_js_compiles(workflows) -> None:
+    """Bug e941b77: jsCode con comillas anidadas → SyntaxError en runtime.
+
+    n8n ejecuta el jsCode como cuerpo de función; aquí se compila envuelto en
+    una función dummy con node --check (node está disponible en la máquina).
+    """
+    for name, wf in workflows:
+        for node in wf["nodes"]:
+            if node["type"] != "n8n-nodes-base.code":
+                continue
+            js = node["parameters"].get("jsCode", "")
+            wrapped = f"function run($json, $node, $) {{\n{js}\n}}\n"
+            result = subprocess.run(
+                ["node", "--check", "-"],
+                input=wrapped,
+                capture_output=True,
+                text=True,
+            )
+            assert result.returncode == 0, (
+                f"{name}: jsCode de {node['name']} no compila: {result.stderr.strip()[:300]}"
+            )
+
+
+def test_ticker_ingestion_http_nodes_have_on_error(workflows) -> None:
+    """El workflow 04 debe continuar ante fallos de un paso y reportarlos en Summary."""
+    wf = dict(workflows).get("04_ticker_ingestion.json")
+    assert wf is not None, "falta 04_ticker_ingestion.json"
+    for node in wf["nodes"]:
+        if node["type"] == "n8n-nodes-base.httpRequest":
+            assert node.get("onError") == "continueRegularOutput", (
+                f"04: nodo {node['name']} sin onError continueRegularOutput"
+            )
+
+
+def test_supply_chain_urls_point_internal(workflows) -> None:
+    """Los workflows deben apuntar a la red interna compose (web:8000 / mcp:8002)."""
+    for name, wf in workflows:
+        for node in wf["nodes"]:
+            if node["type"] != "n8n-nodes-base.httpRequest":
+                continue
+            url = node["parameters"].get("url", "")
+            if isinstance(url, str) and "http" in url:
+                assert "localhost" not in url, (
+                    f"{name}: nodo {node['name']} apunta a localhost (debe usar web:/mcp:)"
+                )

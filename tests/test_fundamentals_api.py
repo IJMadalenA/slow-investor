@@ -74,3 +74,17 @@ def test_financials_ingest_invalid_type(client) -> None:
     Company.objects.create(ticker="AAPL")
     resp = client.post("/api/v1/companies/AAPL/financials/ingest?statement=bogus")
     assert resp.status_code == 422
+
+
+@pytest.mark.django_db
+def test_financials_ingest_upstream_error_502(client, monkeypatch: pytest.MonkeyPatch) -> None:
+    from apps.core.services.client import UpstreamError
+    from apps.fundamentals import api as fundamentals_api
+
+    def boom(ticker: str, statement_type: str, *, period: str = "annual") -> None:
+        raise UpstreamError("SEC 429")
+
+    monkeypatch.setattr(fundamentals_api, "ingest_statements", boom)
+    resp = client.post("/api/v1/companies/aapl/financials/ingest")
+    assert resp.status_code == 502
+    assert "SEC upstream" in resp.json()["detail"]

@@ -11,6 +11,7 @@ from ninja import Path, Query, Router
 from ninja.errors import HttpError
 from pydantic import BaseModel, ConfigDict
 
+from apps.core.services.client import PayloadInvalidError, UpstreamError
 from apps.filings.models import Company, Filing
 from apps.filings.services import document as document_svc
 from apps.filings.services.ingestion import ingest_company
@@ -89,7 +90,10 @@ def company_filings(
 
 @router.post("/companies/{ticker}/ingest", response=IngestOut)
 def company_ingest(request: HttpRequest, ticker: str = TickerPath) -> IngestOut:
-    result = ingest_company(ticker)
+    try:
+        result = ingest_company(ticker)
+    except (UpstreamError, PayloadInvalidError) as exc:
+        raise HttpError(502, f"SEC upstream falló para {ticker.upper()}: {exc}") from None
     return IngestOut(
         ticker=result.company.ticker,
         fetched=result.stats.fetched,

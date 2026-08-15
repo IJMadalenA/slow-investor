@@ -12,6 +12,7 @@ from ninja import Path, Query, Router
 from ninja.errors import HttpError
 from pydantic import BaseModel, ConfigDict
 
+from apps.core.services.client import PayloadInvalidError, UpstreamError
 from apps.filings.models import Company
 from apps.fundamentals.models import Statement
 from apps.fundamentals.services.ratios import compute_ratios
@@ -97,10 +98,13 @@ def financials_ingest(
     types = ("income", "balance", "cash") if statement == "all" else (statement,)
     created = 0
     existing = 0
-    for statement_type in types:
-        c, e = ingest_statements(symbol, statement_type, period=period)
-        created += c
-        existing += e
+    try:
+        for statement_type in types:
+            c, e = ingest_statements(symbol, statement_type, period=period)
+            created += c
+            existing += e
+    except (UpstreamError, PayloadInvalidError) as exc:
+        raise HttpError(502, f"SEC upstream falló para {symbol}: {exc}") from None
     return IngestFinancialsOut(
         ticker=symbol,
         statement_type=statement,

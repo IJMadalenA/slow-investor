@@ -5,6 +5,7 @@ from ninja import Path, Query, Router
 from ninja.errors import HttpError
 from pydantic import BaseModel, ConfigDict
 
+from apps.core.services.client import PayloadInvalidError, UpstreamError
 from apps.filings.models import Company
 from apps.market.models import DailyPrice
 from apps.market.services import prices as prices_svc
@@ -75,7 +76,10 @@ def ingest_prices(
     start: date | None = Query(None),  # ty: ignore[call-non-callable]
     end: date | None = Query(None),  # ty: ignore[call-non-callable]
 ):
-    created, updated = prices_svc.ingest_prices(ticker, start_date=start, end_date=end)
+    try:
+        created, updated = prices_svc.ingest_prices(ticker, start_date=start, end_date=end)
+    except (UpstreamError, PayloadInvalidError) as exc:
+        raise HttpError(502, f"upstream de precios falló para {ticker.upper()}: {exc}") from None
     return {
         "ticker": ticker.upper(),
         "fetched": created + updated,

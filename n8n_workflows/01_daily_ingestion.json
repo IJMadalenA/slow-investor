@@ -23,7 +23,10 @@
       "name": "Daily Cron 02:00",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
-      "position": [0, 0]
+      "position": [
+        0,
+        0
+      ]
     },
     {
       "parameters": {
@@ -33,7 +36,10 @@
       "name": "Build tickers",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [220, 0]
+      "position": [
+        220,
+        0
+      ]
     },
     {
       "parameters": {
@@ -47,7 +53,10 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "onError": "continueRegularOutput",
-      "position": [440, 0]
+      "position": [
+        440,
+        0
+      ]
     },
     {
       "parameters": {
@@ -63,19 +72,26 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "onError": "continueRegularOutput",
-      "position": [656, 0]
+      "position": [
+        656,
+        0
+      ]
     },
     {
       "parameters": {
         "url": "=http://web:8000/api/v1/companies/{{ $('Build tickers').item.json.ticker }}/ratios",
-        "options": {}
+        "options": {},
+        "method": "GET"
       },
       "id": "a1b2c3d4-0001-4000-8000-000000000004",
       "name": "Fetch ratios",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "onError": "continueRegularOutput",
-      "position": [880, 0]
+      "position": [
+        880,
+        0
+      ]
     },
     {
       "parameters": {
@@ -91,7 +107,10 @@
       "name": "Analyze supply chain",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [1100, 0]
+      "position": [
+        1100,
+        0
+      ]
     }
   ],
   "connections": {

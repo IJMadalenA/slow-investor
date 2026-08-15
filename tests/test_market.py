@@ -329,3 +329,17 @@ def test_api_valuation_ignores_quarterly_when_fy_exists(client, company: Company
     data = resp.json()
     assert data["total_revenue"] == 10000.0
     assert data["pe_ratio"] == 20.0
+
+
+@pytest.mark.django_db
+def test_api_ingest_prices_upstream_error_502(client, monkeypatch: pytest.MonkeyPatch) -> None:
+    from apps.core.services.client import UpstreamError
+    from apps.market import api as market_api
+
+    def boom(ticker: str, start_date=None, end_date=None) -> None:
+        raise UpstreamError("FMP timeout")
+
+    monkeypatch.setattr(market_api.prices_svc, "ingest_prices", boom)
+    resp = client.post("/api/v1/companies/aapl/prices/ingest")
+    assert resp.status_code == 502
+    assert "upstream de precios" in resp.json()["detail"]

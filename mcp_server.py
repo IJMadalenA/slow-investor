@@ -84,7 +84,7 @@ def _company(ticker: str) -> Company:
 def get_ratios(ticker: str) -> RatiosOut:
     """Ratios financieros del último anual (10-K): liquidez, márgenes, ROE/ROA, FCF."""
     company = _company(ticker)
-    statements = Statement.objects.filter(company=company)
+    statements = Statement.objects.filter(company=company, fiscal_period="FY")
     common = common_periods(statements)
     if not common:
         raise ValueError("faltan statements: ejecuta POST /financials/ingest antes")

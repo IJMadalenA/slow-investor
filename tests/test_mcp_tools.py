@@ -137,3 +137,16 @@ class TestToolRouting:
             "get_portfolio_positions",
             "search_company_news",
         } <= tool_names
+
+    def test_get_ratios_ignores_quarterly(self, company, annual_statements) -> None:
+        """Bug c55d104 en MCP: quarters más recientes no deben contaminar ratios anuales."""
+        mcp_server.Statement.objects.create(
+            company=company,
+            statement_type="income",
+            period_end=date(2026, 3, 31),
+            fiscal_period="Q2",
+            data={"net_income": 5.0, "total_revenue": 7.0},
+        )
+        result = mcp_server.get_ratios("aapl")
+        assert result.period_end == date(2025, 9, 27)
+        assert result.ratios["net_margin"] == pytest.approx(100_000_000 / 390_000_000)
