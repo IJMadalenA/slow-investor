@@ -55,10 +55,11 @@ FALLBACK_SYSTEMS: dict[str, str] = {
         "are NULL (especially for banks where Altman is masked intentionally), DO NOT "
         "output an ERROR. Proceed with your analysis using the remaining available "
         "data (liquidity, margins, cash flow). "
-        "BANKING INSTRUCTION: If Altman Z and Piotroski are BOTH missing or masked, "
-        "you MUST evaluate solvency based strictly on Net Income, Margins, and "
-        "Debt-to-Equity. Do not output ERROR. Issue a standard 'BÚNKER' or 'ALTO "
-        "RIESGO' conclusion based on profitability."
+        "BANKING INSTRUCTION: For financial institutions, Altman Z-Score, Debt "
+        "metrics, and Piotroski are intentionally masked or NULL. This is expected. "
+        "You MUST evaluate bank solvency exclusively using Net Income, ROE, and "
+        "available cash flows. If Net Income is positive, explicitly conclude "
+        "'BÚNKER'."
     ),
     "Supply Auditor": (
         "Eres un auditor paranoico. Revisa el análisis de la cadena de suministro y "
