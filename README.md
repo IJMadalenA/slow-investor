@@ -129,6 +129,12 @@ anuales/trimestrales + contexto 10-K).
 
 Para añadir una empresa nueva: ejecuta el workflow "Ticker Ingestion" en n8n
 con payload `{"ticker": "ORCL"}`.
+
+Notas n8n: imagen pineada `n8nio/n8n:2.34.6`; el entrypoint del servicio aplica
+un parche al rate limit OAuth del SDK MCP (hardcoded 50/15min en
+`@modelcontextprotocol/sdk` → 5000) para evitar el bloqueo de `opencode mcp auth`
+cuando varios procesos refrescan tokens. Regla: mantener UNA sola sesión opencode
+conectada al MCP de n8n a la vez.
 ```
 
 Ver `TODOS.md` para el roadmap diferido.

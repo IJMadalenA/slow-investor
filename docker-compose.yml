@@ -98,12 +98,30 @@ services:
         condition: service_healthy
 
   n8n:
-    image: n8nio/n8n:latest
+    # Pin: el parche del SDK MCP depende del layout pnpm interno de la imagen
+    image: n8nio/n8n:2.34.6
+    # user root + entrypoint: parchea el rate limit hardcoded del SDK MCP
+    # (50 req/15min en /mcp-oauth/token, inapelable por env) y dropea a node.
+    # setpriv/su/su-exec de busybox no sirven aquí (sin suid/reuid) → wrapper node.
+    user: root
+    entrypoint:
+      [
+        "/bin/sh",
+        "-c",
+        "TOKEN_JS=$$(find /usr/local/lib/node_modules/n8n/node_modules/.pnpm -path \"*@modelcontextprotocol+sdk*/dist/esm/server/auth/handlers/token.js\" | head -1); sed -i 's/max: 50/max: 5000/' \"$$TOKEN_JS\"; exec node -e \"process.argv=['node','/usr/local/lib/node_modules/n8n/bin/n8n']; process.setgid(1000); process.setuid(1000); require('/usr/local/lib/node_modules/n8n/bin/n8n')\"",
+      ]
     environment:
+      # HOME debe apuntar al volumen n8n_data (el proceso dropea a uid 1000 tras el parche)
+      HOME: /home/node
       # SQLite interno por defecto; solo desactivamos cookies seguras para HTTP local
       N8N_SECURE_COOKIE: "false"
       # Sin esto n8n deriva su URL pública de N8N_PORT (5678) = puerto interno; OAuth/MCP fallarían
       N8N_EDITOR_BASE_URL: "http://localhost:5681"
+      N8N_AUTH_BRUTE_FORCE_PROTECTION_ENABLED: "false"
+      N8N_MCP_SERVER_RATE_LIMIT: 10000
+      N8N_OAUTH_SERVER_REGISTER_RATE_LIMIT: 10000
+      N8N_OAUTH_SERVER_AUTHORIZE_RATE_LIMIT: 10000
+      N8N_OAUTH_SERVER_TOKEN_RATE_LIMIT: 10000
     ports:
       - "5681:5678"
     volumes:
