@@ -60,7 +60,9 @@ def revenue_cagr(company: Any, years: int) -> float | None:
     span_days = (revenues[0][0] - revenues[-1][0]).days
     if abs(span_days - years * 365) > 30:
         return None
-    return cagr(revenues[-1][1], revenues[0][1], years)
+    start_value = revenues[-1][1]  # FY base histórico (más antiguo)
+    end_value = revenues[0][1]  # FY actual (más reciente)
+    return cagr(start_value, end_value, years)
 
 
 def derivatives_snapshot(company: Any) -> dict[str, float | None]:

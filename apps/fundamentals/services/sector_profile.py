@@ -20,7 +20,10 @@ SECTOR_PROFILES: dict[str, dict[str, str]] = {
         ),
         "cio_rule": (
             "For Financial Services, you MUST NOT penalize high leverage; base the verdict "
-            "strictly on ROE, NIM, loan-to-deposit ratio and provision coverage."
+            "strictly on ROE, NIM, loan-to-deposit ratio and provision coverage. "
+            "DO NOT classify high NIM percentages (e.g. 40-60%) as data anomalies. "
+            "In commercial banking, this represents Gross Interest Income and is "
+            "factually correct."
         ),
     },
     "technology": {

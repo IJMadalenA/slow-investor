@@ -55,6 +55,28 @@ def test_revenue_cagr_3y_from_fy_history() -> None:
 
 
 @pytest.mark.django_db
+def test_revenue_cagr_positive_growth_pltr_style() -> None:
+    # Regresión F25.6: crecimiento real (PLTR 2019-2024) jamás debe dar negativo.
+    from apps.filings.models import Company
+    from apps.fundamentals.models import Statement
+
+    company = Company.objects.create(ticker="PLTR")
+    revenues = [0.74, 1.09, 1.54, 1.91, 2.23, 2.87]
+    for i, revenue in enumerate(revenues):
+        Statement.objects.create(
+            company=company,
+            statement_type="income",
+            period_end=f"{2019 + i}-12-31",
+            fiscal_period="FY",
+            data={"total_revenue": revenue},
+        )
+    assert revenue_cagr(company, 5) == pytest.approx(0.3115, rel=0.01)
+    cagr_3y = revenue_cagr(company, 3)
+    assert cagr_3y is not None
+    assert cagr_3y > 0
+
+
+@pytest.mark.django_db
 def test_revenue_cagr_rejects_gap_in_history() -> None:
     # F25.5: 4 filas FY pero con un hueco (2023 falta) -> span real 5 años, NO 3.
     from apps.filings.models import Company

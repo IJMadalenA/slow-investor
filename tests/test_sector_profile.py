@@ -107,6 +107,17 @@ def test_cio_rule_for_consumer_mentions_value_trap() -> None:
     assert "DOGMATIC RULE 1" in rule
 
 
+def test_financial_cio_rule_mentions_nim_not_anomaly() -> None:
+    # Regresión F25.6: NIM bruto alto (40-60%) no es data anomaly para el CIO.
+    class Fake:
+        sector = "Financial Services"
+        sic = "6021"
+
+    rule = svc.cio_rule_for(Fake())  # type: ignore[arg-type]
+    assert "DO NOT classify high NIM percentages (e.g. 40-60%) as data anomalies" in rule
+    assert "Gross Interest Income" in rule
+
+
 @pytest.mark.parametrize(
     ("gics", "expected_key"),
     [
