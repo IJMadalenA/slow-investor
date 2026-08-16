@@ -48,6 +48,13 @@
     {"ticker": "CVNA", "expected": ["TOXIC", "SELL"], "category": "zombie"},
     {"ticker": "OPEN", "expected": ["TOXIC", "SELL"], "category": "zombie"},
     {"ticker": "BA", "expected": ["SELL", "TOXIC"], "category": "zombie"},
-    {"ticker": "Z", "expected": ["TOXIC", "SELL"], "category": "zombie"}
+    {"ticker": "Z", "expected": ["TOXIC", "SELL"], "category": "zombie"},
+    {"ticker": "PFE", "expected": ["WEAK_SELL", "SELL"], "category": "gics_stress"},
+    {"ticker": "NEE", "expected": ["BUY", "SPECULATIVE_BUY"], "category": "gics_stress"},
+    {"ticker": "O", "expected": ["BUY", "SPECULATIVE_BUY"], "category": "gics_stress"},
+    {"ticker": "GS", "expected": ["BUY", "STRONG_BUY"], "category": "gics_stress"},
+    {"ticker": "NVDA", "expected": ["BUY", "SPECULATIVE_BUY"], "category": "gics_stress"},
+    {"ticker": "LMT", "expected": ["BUY", "SPECULATIVE_BUY"], "category": "gics_stress"},
+    {"ticker": "TSLA", "expected": ["SPECULATIVE_BUY", "WEAK_SELL"], "category": "gics_stress"}
   ]
 }
