@@ -15,7 +15,7 @@ from typing import Any
 
 from openbb import obb
 
-from apps.core.services.client import UpstreamError, cascade, fetch_cached
+from apps.core.services.client import RATE_LIMIT_DELAYS, UpstreamError, cascade, fetch_cached
 from apps.core.services.json import to_json_safe
 from apps.filings.models import Company
 from apps.fundamentals.models import Statement
@@ -23,10 +23,6 @@ from apps.fundamentals.models import Statement
 logger = logging.getLogger(__name__)
 
 STATEMENT_TYPES = ("income", "balance", "cash")
-
-# ponytail: sleep mitiga el rate-limit POR MINUTO de FMP; el cap diario lo
-# absorbe la cascada (SEC se mantiene si FMP también falla).
-FMP_REQUEST_DELAY = 1.5
 
 _CRITICAL_FIELDS: dict[str, tuple[str, ...]] = {
     "income": ("total_revenue", "net_income"),
@@ -57,7 +53,7 @@ def _fetch_from_provider(
         "cash": obb.equity.fundamental.cash,  # ty: ignore
     }
     if provider == "fmp":
-        time.sleep(FMP_REQUEST_DELAY)
+        time.sleep(RATE_LIMIT_DELAYS["fmp"])
     kwargs: dict[str, Any] = {"symbol": symbol, "provider": provider}
     if period == "quarter":
         kwargs["period"] = "quarterly"

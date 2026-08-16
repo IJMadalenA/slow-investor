@@ -78,6 +78,39 @@ SECTOR_PROFILES: dict[str, dict[str, str]] = {
             "leverage is moderate despite cyclicality."
         ),
     },
+    "communication_services": {
+        "label": "COMUNICACIONES/MEDIA",
+        "quant_note": (
+            "Sector comunicaciones/media: pondera crecimiento de usuarios, ARPU, margen "
+            "operativo y capex de infraestructura. Capex intensivo no es señal de quiebra."
+        ),
+        "cio_rule": (
+            "For Communication Services, do NOT classify as SELL or TOXIC solely on high "
+            "capex intensity; weigh platform economics and user growth first."
+        ),
+    },
+    "utilities": {
+        "label": "UTILITIES",
+        "quant_note": (
+            "Sector utilities: alta tolerancia a deuda estructural (regulated asset base). "
+            "Pondera ROE regulado, deuda/activos y estabilidad del dividendo."
+        ),
+        "cio_rule": (
+            "For Utilities, high leverage is structural (regulated asset base); do NOT "
+            "penalize leverage, weigh regulatory ROE and dividend stability."
+        ),
+    },
+    "real_estate": {
+        "label": "REAL ESTATE/REIT",
+        "quant_note": (
+            "Sector inmobiliario: evalúa por FFO (funds from operations), NO por net income "
+            "(la depreciación contable distorsiona). Pondera occupancy, NOI y deuda/activos."
+        ),
+        "cio_rule": (
+            "For Real Estate, evaluate by FFO and occupancy, NOT net income; do not "
+            "downgrade on accounting depreciation."
+        ),
+    },
     "general": {
         "label": "GENERAL",
         "quant_note": (
@@ -100,6 +133,9 @@ GICS_TO_PROFILE: dict[str, str] = {
     "consumer discretionary": "consumer",
     "energy": "energy",
     "basic materials": "energy",
+    "communication services": "communication_services",
+    "utilities": "utilities",
+    "real estate": "real_estate",
 }
 
 

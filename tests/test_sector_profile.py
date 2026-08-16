@@ -117,6 +117,9 @@ def test_cio_rule_for_consumer_mentions_value_trap() -> None:
         ("Consumer Cyclical", "consumer"),
         ("Energy", "energy"),
         ("Basic Materials", "energy"),
+        ("Communication Services", "communication_services"),
+        ("Utilities", "utilities"),
+        ("Real Estate", "real_estate"),
     ],
 )
 def test_gics_mapping_table(gics: str, expected_key: str) -> None:
@@ -125,3 +128,30 @@ def test_gics_mapping_table(gics: str, expected_key: str) -> None:
         sic = "0000"
 
     assert svc.profile_for(Fake()) == SECTOR_PROFILES[expected_key]  # type: ignore[arg-type]
+
+
+def test_utilities_cio_rule_tolerates_leverage() -> None:
+    class Fake:
+        sector = "Utilities"
+        sic = "4911"
+
+    rule = svc.cio_rule_for(Fake())  # type: ignore[arg-type]
+    assert "do NOT penalize leverage" in rule
+
+
+def test_real_estate_cio_rule_prefers_ffo() -> None:
+    class Fake:
+        sector = "Real Estate"
+        sic = "6798"
+
+    rule = svc.cio_rule_for(Fake())  # type: ignore[arg-type]
+    assert "NOT net income" in rule
+
+
+def test_communication_services_note_mentions_capex() -> None:
+    class Fake:
+        sector = "Communication Services"
+        sic = "4899"
+
+    note = svc.sector_note_for(Fake())  # type: ignore[arg-type]
+    assert "capex" in note

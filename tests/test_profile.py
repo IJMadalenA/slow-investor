@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import pytest
 from django.test import override_settings
 
+from apps.core.services.client import RATE_LIMIT_DELAYS
 from apps.filings.models import Company
 from apps.filings.services import profile as svc
 from apps.filings.services.ingestion import ingest_company
@@ -186,4 +187,4 @@ def test_fetch_fmp_profile_sleeps_before_request(monkeypatch):
     monkeypatch.setattr(svc.time, "sleep", lambda s: sleeps.append(s))
     result = svc._fetch_fmp_profile("AAPL")
     assert result is not None
-    assert sleeps == [svc.FMP_REQUEST_DELAY]
+    assert sleeps == [RATE_LIMIT_DELAYS["fmp"]]

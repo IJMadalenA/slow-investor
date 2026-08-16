@@ -4,6 +4,7 @@ from datetime import date
 
 import pytest
 
+from apps.core.services.client import RATE_LIMIT_DELAYS
 from apps.filings.models import Company
 from apps.fundamentals.models import Statement
 from apps.fundamentals.services import statements as svc
@@ -261,7 +262,7 @@ class TestFMPRequestDelay:
         monkeypatch.setattr(type(obb.equity), "fundamental", FakeFundamental)  # ty: ignore[unresolved-attribute]
         monkeypatch.setattr(svc.time, "sleep", lambda s: sleeps.append(s))
         svc._fetch_from_provider("ORCL", "income", "fmp", period="annual")
-        assert sleeps == [svc.FMP_REQUEST_DELAY]
+        assert sleeps == [RATE_LIMIT_DELAYS["fmp"]]
 
     def test_sec_provider_does_not_sleep(self, monkeypatch) -> None:
         sleeps: list[float] = []

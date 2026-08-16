@@ -239,7 +239,7 @@ class TestQuantDataBankingException:
         monkeypatch.setattr("apps.fundamentals.services.scoring.scoring_snapshot", lambda c: None)
         monkeypatch.setattr("apps.market.services.valuation.valuation_snapshot", lambda c: None)
         text = tvl._quant_data("jpm")
-        assert "DOMINIO BANCARIO" in text
+        assert "PERFIL SECTORIAL: FINANCIERO/SEGUROS" in text
         assert "6021" in text
         assert "JPM" in text
         assert "PIOTROSKI" not in text
@@ -255,7 +255,7 @@ class TestQuantDataBankingException:
         text = tvl._quant_data("jpm")
         assert "ALTMAN" not in text
         assert "PIOTROSKI" not in text
-        assert "DOMINIO BANCARIO" in text
+        assert "PERFIL SECTORIAL: FINANCIERO/SEGUROS" in text
         assert "ROE" in text
         assert "NET_INTEREST_MARGIN" in text
         assert "LOAN_TO_DEPOSIT_RATIO" in text
@@ -471,15 +471,20 @@ class TestSectorProfilesInTribunal:
 
 
 class TestTruncatedReportShield:
-    """F25.4: blindaje universal de informes truncados."""
+    """F25.5: nota de truncado determinista en el input, no heurística en el output."""
 
-    def test_sanitize_report_marks_truncated(self) -> None:
-        long_truncated = (
-            "Informe de cadena de suministro con contexto\n[...TRUNCADO...]\nfin del contexto"
-        )
-        result = tvl._sanitize_report(long_truncated, role="supply")
-        assert "[ADVERTENCIA: informe generado con contexto truncado" in result
-        assert long_truncated in result
+    def test_truncate_injects_deterministic_note(self) -> None:
+        big = "x" * (tvl.MAX_SECTION_CHARS + 100)
+        out = tvl._truncate(big)
+        assert "[...TRUNCADO...]" in out
+        assert "[NOTA: TRUNCADO POR LÍMITE DE TOKENS]" in out
+        assert len(out) < len(big)
+
+    def test_truncate_short_text_untouched(self) -> None:
+        short = "sección corta sin truncar"
+        out = tvl._truncate(short)
+        assert out == short
+        assert "NOTA: TRUNCADO" not in out
 
     def test_sanitize_report_keeps_full_reports_unmarked(self) -> None:
         full = "Informe completo de cadena de suministro sin truncados, con análisis extenso"
@@ -487,42 +492,19 @@ class TestTruncatedReportShield:
         assert result == full
         assert "ADVERTENCIA" not in result
 
-    def test_run_tribunal_marks_truncated_supply_report(self, db, monkeypatch) -> None:
-        from apps.filings.models import Company, Filing
-
-        company = Company.objects.create(ticker="AAPL", sic="3571")
-        Filing.objects.create(
-            company=company,
-            accession_number="acc-1",
-            form_type="10-K",
-            filing_date="2025-10-31",
-        )
-        monkeypatch.setattr("apps.fundamentals.services.scoring.scoring_snapshot", lambda c: None)
-        monkeypatch.setattr("apps.market.services.valuation.valuation_snapshot", lambda c: None)
-        truncated = "Informe supply con contexto\n[...TRUNCADO...]\ntail conservado para el auditor"
-        reports = {"quant": "informe cuantitativo suficiente", "supply": truncated}
-
-        from apps.filings.services import document
-
+    def test_supply_data_propagates_truncation_note(self, monkeypatch) -> None:
+        big = "x" * (tvl.MAX_SECTION_CHARS + 100)
         monkeypatch.setattr(
-            document,
-            "get_latest_annual_context",
+            "apps.filings.services.document.get_latest_annual_context",
             lambda ticker: FilingContext(
                 "AAPL",
                 "acc-1",
                 "10-K",
                 date(2025, 10, 31),
                 "aapl.htm",
-                {"business": "b", "risk_factors": "r"},
+                {"business": big, "risk_factors": "r"},
                 {"business": 1, "risk_factors": 1},
             ),
         )
-
-        def fake_complete(system: str, user: str, *, model: str | None) -> dict:
-            key = "supply" if "auditor paranoico" in system else "quant"
-            return {"output": reports[key]}
-
-        monkeypatch.setattr(tvl, "complete_json", fake_complete)
-        monkeypatch.setattr(tvl, "run_cio", lambda *a, **k: ("HOLD", "nada nuevo"))
-        result = tvl.run_tribunal("AAPL")
-        assert "ADVERTENCIA: informe generado con contexto truncado" in result.supply
+        text = tvl._supply_data("AAPL")
+        assert "[NOTA: TRUNCADO POR LÍMITE DE TOKENS]" in text

@@ -25,6 +25,12 @@ def test_cagr_none_safe() -> None:
     assert cagr(100.0, 121.0, 0) is None
 
 
+def test_cagr_negative_end_does_not_crash() -> None:
+    # Regresión F25.5: base negativa con exponente fraccionario -> complejo -> TypeError.
+    assert cagr(100.0, -50.0, 3) is None
+    assert cagr(121.0, 0.0, 5) is None
+
+
 def test_fcf_to_net_income_exact() -> None:
     assert fcf_to_net_income(80.0, 100.0) == pytest.approx(0.8)
     assert fcf_to_net_income(None, 100.0) is None
@@ -41,11 +47,57 @@ def test_revenue_cagr_3y_from_fy_history() -> None:
         Statement.objects.create(
             company=company,
             statement_type="income",
-            period_end=f"2022-09-{28 - i}",
+            period_end=f"{2022 + i}-09-28",
             fiscal_period="FY",
             data={"total_revenue": revenue},
         )
     assert revenue_cagr(company, 3) == pytest.approx(0.1)
+
+
+@pytest.mark.django_db
+def test_revenue_cagr_rejects_gap_in_history() -> None:
+    # F25.5: 4 filas FY pero con un hueco (2023 falta) -> span real 5 años, NO 3.
+    from apps.filings.models import Company
+    from apps.fundamentals.models import Statement
+
+    company = Company.objects.create(ticker="GAPY")
+    for period_end, revenue in [
+        ("2025-09-28", 133.1),
+        ("2024-09-28", 121.0),
+        ("2022-09-28", 110.0),
+        ("2020-09-28", 100.0),
+    ]:
+        Statement.objects.create(
+            company=company,
+            statement_type="income",
+            period_end=period_end,
+            fiscal_period="FY",
+            data={"total_revenue": revenue},
+        )
+    assert revenue_cagr(company, 3) is None
+
+
+@pytest.mark.django_db
+def test_revenue_cagr_rejects_short_span() -> None:
+    # F25.5: 4 filas FY en menos de 3 años -> no es un CAGR de 3 años.
+    from apps.filings.models import Company
+    from apps.fundamentals.models import Statement
+
+    company = Company.objects.create(ticker="SHORT")
+    for period_end, revenue in [
+        ("2025-09-28", 133.1),
+        ("2025-06-30", 121.0),
+        ("2025-03-31", 110.0),
+        ("2024-12-31", 100.0),
+    ]:
+        Statement.objects.create(
+            company=company,
+            statement_type="income",
+            period_end=period_end,
+            fiscal_period="FY",
+            data={"total_revenue": revenue},
+        )
+    assert revenue_cagr(company, 3) is None
 
 
 @pytest.mark.django_db
@@ -74,7 +126,7 @@ def test_derivatives_snapshot_full() -> None:
         Statement.objects.create(
             company=company,
             statement_type="income",
-            period_end=f"2022-06-{30 - i}",
+            period_end=f"{2022 + i}-06-30",
             fiscal_period="FY",
             data={"total_revenue": revenue, "net_income": 50.0},
         )
@@ -91,6 +143,35 @@ def test_derivatives_snapshot_full() -> None:
     snapshot = derivatives_snapshot(company)
     assert snapshot["revenue_cagr_3y"] == pytest.approx(0.1)
     assert snapshot["fcf_to_net_income"] == pytest.approx(80.0 / 50.0)
+
+
+@pytest.mark.django_db
+def test_derivatives_snapshot_rejects_misaligned_cash() -> None:
+    # F25.5: cash flow de otro FY -> fcf_to_net_income debe ser None.
+    from apps.filings.models import Company
+    from apps.fundamentals.models import Statement
+
+    company = Company.objects.create(ticker="MIS")
+    for i in range(4):
+        Statement.objects.create(
+            company=company,
+            statement_type="income",
+            period_end=f"{2022 + i}-06-30",
+            fiscal_period="FY",
+            data={"total_revenue": 100.0 + i, "net_income": 50.0},
+        )
+    Statement.objects.create(
+        company=company,
+        statement_type="cash",
+        period_end="2024-06-30",
+        fiscal_period="FY",
+        data={
+            "net_cash_from_operating_activities": 90.0,
+            "purchase_of_plant_property_and_equipment": 10.0,
+        },
+    )
+    snapshot = derivatives_snapshot(company)
+    assert snapshot["fcf_to_net_income"] is None
 
 
 @pytest.mark.django_db

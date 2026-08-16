@@ -265,20 +265,10 @@ def _sanitize_report(report: str | None, *, role: str) -> str:
     válidos pueden mencionar fallos menores sin ser borrados.
     """
     if report and len(report.strip()) >= 30:
-        return _mark_truncated(report)
+        return report
     if role == "geopolitical":
         return GEO_STABLE_REPORT
     return NEUTRAL_REPORT
-
-
-def _mark_truncated(report: str) -> str:
-    """Marca informes generados con contexto truncado para el CIO."""
-    if "[...TRUNCADO...]" in report:
-        return (
-            report + "\n[ADVERTENCIA: informe generado con contexto truncado; "
-            "el CIO debe tratarlo con cautela]"
-        )
-    return report
 
 
 # ---------------------------------------------------------------- datos
@@ -355,15 +345,10 @@ def _quant_data(ticker: str) -> str:
 
 
 def _bank_data_lines(company: Any, lines: list[str]) -> str:
-    """Dominio bancario: omitir bloque industrial e inyectar métricas propias."""
+    """Dominio bancario: métricas propias de solvencia, sin bloque industrial."""
     from apps.fundamentals.services.bank_metrics import bank_metrics_snapshot
     from apps.market.services.valuation import valuation_snapshot
 
-    lines.append(
-        f"DOMINIO BANCARIO: sector financiero/seguros (SIC {company.sic}). "
-        "Altman Z, Piotroski y Deuda/Equity NO aplican y NO se evalúan. "
-        "La solvencia se juzga estrictamente con ROE, NIM, LDR y provisiones."
-    )
     metrics = bank_metrics_snapshot(company)
     for key, value in metrics.items():
         lines.append(f"{key.upper()}: {value if value is not None else 'NULL'}")
@@ -408,9 +393,20 @@ def _geo_data(ticker: str) -> str:
 
 
 def _truncate(text: str) -> str:
+    """Recorta secciones gigantes y anota determinísticamente la limitación.
+
+    La nota se inyecta en el INPUT del LLM: el analista la lee como contexto
+    y puede propagarla al CIO, en lugar de adivinar por el output si el
+    truncado ocurrió.
+    """
     if len(text) <= MAX_SECTION_CHARS:
         return text
-    return text[:HEAD_CHARS] + "\n[...TRUNCADO...]\n" + text[-TAIL_CHARS:]
+    return (
+        text[:HEAD_CHARS]
+        + "\n[...TRUNCADO...]\n"
+        + text[-TAIL_CHARS:]
+        + "\n[NOTA: TRUNCADO POR LÍMITE DE TOKENS]"
+    )
 
 
 # ---------------------------------------------------------------- roles
