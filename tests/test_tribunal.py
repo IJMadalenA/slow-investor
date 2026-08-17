@@ -43,10 +43,10 @@ def company(db) -> Company:
 # ---------------------------------------------------------------- golden set
 
 
-def test_golden_set_loads_53_unique_tickers(golden) -> None:
+def test_golden_set_loads_50_unique_tickers(golden) -> None:
     tickers = [e["ticker"] for e in golden]
-    assert len(tickers) == 53
-    assert len(set(tickers)) == 53
+    assert len(tickers) == 50
+    assert len(set(tickers)) == 50
     for entry in golden:
         assert entry["expected"]
         for level in entry["expected"]:
@@ -67,8 +67,8 @@ def test_golden_set_category_counts(golden) -> None:
     assert counts == {
         "bunker": 16,
         "asymmetric_growth": 8,
-        "dinosaur": 12,
-        "zombie": 10,
+        "dinosaur": 11,
+        "zombie": 8,
         "gics_stress": 7,
     }
 

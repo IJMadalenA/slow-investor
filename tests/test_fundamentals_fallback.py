@@ -4,7 +4,6 @@ from datetime import date
 
 import pytest
 
-from apps.core.services import sec_mapper
 from apps.core.services.client import RATE_LIMIT_DELAYS
 from apps.filings.models import Company
 from apps.fundamentals.models import Statement
@@ -267,7 +266,6 @@ class TestFMPRequestDelay:
 
     def test_sec_provider_does_not_sleep(self, monkeypatch) -> None:
         sleeps: list[float] = []
-        monkeypatch.setattr(sec_mapper, "load_sec_tickers", dict)
 
         class FakeFundamental:
             @staticmethod
