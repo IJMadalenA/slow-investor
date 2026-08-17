@@ -17,11 +17,12 @@ from typing import Any
 from apps.fundamentals.services.ratios import _div, operating_margin
 
 # Umbrales de la capa heurística determinista (F26.2). Un solo bloque tunable.
-FLAT_CAGR_MAX = 0.02  # CAGR 3Y o 5Y <= 2% = negocio plano
-BUNKER_FCF_MIN = 20_000_000_000.0  # FCF absoluto masivo
+FLAT_CAGR_MAX = 0.04  # CAGR 3Y o 5Y <= 4% = negocio plano (LMT ~2%, CSCO ~3%)
+BUNKER_FCF_MIN = 20_000_000_000.0  # FCF absoluto masivo (T ~17B queda fuera)
 BUNKER_MARGIN_MIN = 0.10  # margen operativo alto (BRK conglomerado ~13%)
 HYPER_5Y_MIN = 0.20  # CAGR 5Y extraordinario
 RECENT_CAGR_MAX = 0.02  # CAGR 1Y reciente plano
+PROTECTED_FLAT_SECTORS = {"industrials"}  # sector defensa: plano tolerable si balance sólido
 
 
 def cagr(start: float | None, end: float | None, years: int) -> float | None:
@@ -118,9 +119,11 @@ def system_flags(company: Any) -> str:
 
     Reglas matemáticas puras sobre datos DB (sin LLM):
     1. Hipercrecimiento volátil: 1Y plano pero 5Y > 20% -> SPECULATIVE_BUY permitido.
-    2. Negocio plano (3Y o 5Y <= 2%):
+    2. Negocio plano (3Y o 5Y <= 4%):
        - Búnker dominante maduro: FCF > $20B y margen operativo > 10% -> exento.
-       - Si no: value trap en declive -> máximo WEAK_SELL.
+       - Declive (CAGR negativo) -> value trap, máximo WEAK_SELL, SIEMPRE.
+       - Plano en sector protegido (Industrials/Defensa) -> sin cap.
+       - Si no: value trap, máximo WEAK_SELL.
     """
     cagr_1y = revenue_cagr(company, 1)
     cagr_5y = revenue_cagr(company, 5)
@@ -147,4 +150,8 @@ def system_flags(company: Any) -> str:
         and margin > BUNKER_MARGIN_MIN
     ):
         return "\n[SYSTEM FLAG: DOMINANT MATURE BUNKER. EXEMPT FROM FLAT-GROWTH PENALTY.]"
+    declining = (cagr_3y is not None and cagr_3y <= 0) or (cagr_5y is not None and cagr_5y <= 0)
+    sector_key = (company.sector or "").strip().lower()
+    if not declining and any(key in sector_key for key in PROTECTED_FLAT_SECTORS):
+        return ""
     return "\n[SYSTEM FLAG: DECLINING VALUE TRAP. ABSOLUTE MAXIMUM RATING ALLOWED: WEAK_SELL.]"

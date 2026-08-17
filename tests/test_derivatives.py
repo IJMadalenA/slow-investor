@@ -298,6 +298,27 @@ def test_system_flags_empty_when_growing() -> None:
 
 
 @pytest.mark.django_db
+def test_system_flags_protects_flat_industrials() -> None:
+    from apps.filings.models import Company
+
+    company = Company.objects.create(ticker="DEFENSE", sector="Industrials")
+    _create_fy_history(company, [100.0, 102.0, 104.0, 106.0, 108.0, 110.0])
+    _create_cash(company, "2024-12-31", ocf=6e9, capex=1e9)
+    assert system_flags(company) == ""
+
+
+@pytest.mark.django_db
+def test_system_flags_declining_industrials_still_trap() -> None:
+    from apps.filings.models import Company
+
+    company = Company.objects.create(ticker="DINOD", sector="Industrials")
+    _create_fy_history(company, [110.0, 106.0, 102.0, 98.0, 94.0, 90.0])
+    _create_cash(company, "2024-12-31", ocf=3e9, capex=1e9)
+    flags = system_flags(company)
+    assert "DECLINING VALUE TRAP" in flags
+
+
+@pytest.mark.django_db
 def test_system_flags_empty_without_data() -> None:
     from apps.filings.models import Company
 
