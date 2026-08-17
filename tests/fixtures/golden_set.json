@@ -55,6 +55,6 @@
     {"ticker": "GS", "expected": ["BUY", "STRONG_BUY"], "category": "gics_stress"},
     {"ticker": "NVDA", "expected": ["BUY", "SPECULATIVE_BUY"], "category": "gics_stress"},
     {"ticker": "LMT", "expected": ["BUY", "SPECULATIVE_BUY"], "category": "gics_stress"},
-    {"ticker": "TSLA", "expected": ["SPECULATIVE_BUY", "WEAK_SELL"], "category": "gics_stress"}
+    {"ticker": "TSLA", "expected": ["SPECULATIVE_BUY"], "category": "gics_stress"}
   ]
 }

@@ -55,8 +55,8 @@ SECTOR_PROFILES: dict[str, dict[str, str]] = {
             "solidez de balance. Cíclico: márgenes pueden comprimirse en recesión."
         ),
         "cio_rule": (
-            "For Industrials/Defense, prefer HOLD or better when margins and balance sheet "
-            "are solid despite cyclical pressure."
+            "For Industrials/Defense, prefer BUY or better when margins and balance "
+            "sheet are solid despite cyclical pressure."
         ),
     },
     "consumer": {
@@ -77,7 +77,7 @@ SECTOR_PROFILES: dict[str, dict[str, str]] = {
             "Cíclico: evalúa contra el ciclo del commodity."
         ),
         "cio_rule": (
-            "For Energy/Materials, prefer HOLD or better when FCF covers the dividend and "
+            "For Energy/Materials, prefer BUY or better when FCF covers the dividend and "
             "leverage is moderate despite cyclicality."
         ),
     },
@@ -88,8 +88,11 @@ SECTOR_PROFILES: dict[str, dict[str, str]] = {
             "operativo y capex de infraestructura. Capex intensivo no es señal de quiebra."
         ),
         "cio_rule": (
-            "For Communication Services, do NOT classify as SELL or TOXIC solely on high "
-            "capex intensity; weigh platform economics and user growth first."
+            "For Communication Services, high capex intensity is NOT by itself a reason "
+            "to classify SELL or TOXIC ONLY IF the company has a demonstrable economic "
+            "moat (monopoly, network effects) or positive Free Cash Flow. Cash-burning "
+            "platforms without a moat are NOT protected by this rule; weigh platform "
+            "economics and user growth first."
         ),
     },
     "utilities": {

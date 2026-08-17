@@ -166,3 +166,15 @@ def test_communication_services_note_mentions_capex() -> None:
 
     note = svc.sector_note_for(Fake())  # type: ignore[arg-type]
     assert "capex" in note
+
+
+def test_communication_rule_requires_moat_or_positive_fcf() -> None:
+    # Regresión F26: la protección capex no ampara plataformas que queman caja sin foso.
+    class Fake:
+        sector = "Communication Services"
+        sic = "4899"
+
+    rule = svc.cio_rule_for(Fake())  # type: ignore[arg-type]
+    assert "economic moat" in rule
+    assert "positive Free Cash Flow" in rule
+    assert "NOT protected" in rule

@@ -43,21 +43,34 @@ def company(db) -> Company:
 # ---------------------------------------------------------------- golden set
 
 
-def test_golden_set_loads_46_unique_tickers(golden) -> None:
+def test_golden_set_loads_53_unique_tickers(golden) -> None:
     tickers = [e["ticker"] for e in golden]
-    assert len(tickers) == 46
-    assert len(set(tickers)) == 46
+    assert len(tickers) == 53
+    assert len(set(tickers)) == 53
     for entry in golden:
-        assert entry["expected"][0] in tvl.SIX_LEVELS
-        assert entry["expected"][1] in tvl.SIX_LEVELS
-        assert entry["category"] in {"bunker", "asymmetric_growth", "dinosaur", "zombie"}
+        assert entry["expected"]
+        for level in entry["expected"]:
+            assert level in tvl.SIX_LEVELS
+        assert entry["category"] in {
+            "bunker",
+            "asymmetric_growth",
+            "dinosaur",
+            "zombie",
+            "gics_stress",
+        }
 
 
 def test_golden_set_category_counts(golden) -> None:
-    counts = dict.fromkeys(("bunker", "asymmetric_growth", "dinosaur", "zombie"), 0)
+    counts = dict.fromkeys(("bunker", "asymmetric_growth", "dinosaur", "zombie", "gics_stress"), 0)
     for entry in golden:
         counts[entry["category"]] += 1
-    assert counts == {"bunker": 16, "asymmetric_growth": 8, "dinosaur": 12, "zombie": 10}
+    assert counts == {
+        "bunker": 16,
+        "asymmetric_growth": 8,
+        "dinosaur": 12,
+        "zombie": 10,
+        "gics_stress": 7,
+    }
 
 
 def test_golden_set_brk_normalized(golden) -> None:
@@ -281,7 +294,9 @@ class TestQuantDataBankingException:
 
 def test_prompts_contain_calibration_rules() -> None:
     prompts = tvl.load_prompts()
-    assert "DOGMATIC RULE 1" in prompts["CIO Verdict"]["system"]
+    assert "RESTRICCIÓN SECTORIAL" in prompts["CIO Verdict"]["system"]
+    assert "prioridad ABSOLUTA" in prompts["CIO Verdict"]["system"]
+    assert "DOGMATIC RULE 1" not in prompts["CIO Verdict"]["system"]
     assert "VALUE TRAP AWARENESS" not in prompts["CIO Verdict"]["system"]
     assert "EXCEPCIÓN BANCARIA" in prompts["Quant Analyst"]["system"]
     assert "MISSING DATA TOLERANCE" in prompts["Quant Analyst"]["system"]

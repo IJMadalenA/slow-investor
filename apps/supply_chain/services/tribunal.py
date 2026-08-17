@@ -123,12 +123,9 @@ FALLBACK_SYSTEMS: dict[str, str] = {
         "confía en el informe cuantitativo (proviene de herramientas con datos "
         "verificados) y desestima la cifra divergente, mencionando la discrepancia "
         "en el RATIONALE.\n"
-        "3. DOGMATIC RULE 1 (VALUE TRAP): If the company is a legacy tech or mature "
-        "business with flat, negligible, or negative revenue growth, the ABSOLUTE "
-        "MAXIMUM rating you can assign is WEAK_SELL. You are STRICTLY FORBIDDEN "
-        "from assigning BUY or SPECULATIVE_BUY to stagnant companies, regardless "
-        "of how cheap their P/E is or how high their dividend yield is. Violating "
-        "this rule is a critical failure."
+        "3. RESTRICCIÓN SECTORIAL (si está presente) tiene prioridad ABSOLUTA sobre "
+        "reglas generales; verifica cumplirla y elige el nivel más cercano que la "
+        "respete de la escala oficial."
     ),
 }
 

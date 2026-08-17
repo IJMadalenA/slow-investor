@@ -51,7 +51,7 @@ def complete_json(
             {"role": "user", "content": user},
         ],
         "response_format": {"type": "json_object"},
-        "temperature": 0.1,
+        "temperature": 0.0,
     }
     last_exc: Exception | None = None
     for attempt in range(retries):
