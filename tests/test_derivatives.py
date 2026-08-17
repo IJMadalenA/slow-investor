@@ -319,6 +319,29 @@ def test_system_flags_declining_industrials_still_trap() -> None:
 
 
 @pytest.mark.django_db
+def test_system_flags_requires_both_windows_flat() -> None:
+    # NEE: 3Y plano (~2%) pero 5Y crece (~6%) -> sin flag.
+    from apps.filings.models import Company
+
+    company = Company.objects.create(ticker="NEE", sector="Utilities")
+    _create_fy_history(company, [100.0, 108.0, 117.0, 126.0, 130.0, 134.0])
+    assert system_flags(company) == ""
+
+
+@pytest.mark.django_db
+def test_system_flags_negative_capex_is_outflow() -> None:
+    # T: capex llega negativo desde el provider -> FCF no debe inflarse.
+    from apps.filings.models import Company
+
+    company = Company.objects.create(ticker="TELE")
+    _create_fy_history(company, [100.0, 101.0, 102.0, 103.0, 104.0, 105.0])
+    _create_cash(company, "2024-12-31", ocf=38e9, capex=-23e9)
+    flags = system_flags(company)
+    assert "DECLINING VALUE TRAP" in flags
+    assert derivatives_snapshot(company)["fcf"] == pytest.approx(15e9)
+
+
+@pytest.mark.django_db
 def test_system_flags_empty_without_data() -> None:
     from apps.filings.models import Company
 
