@@ -9,6 +9,7 @@ from apps.fundamentals.services.derivatives import (
     derivatives_snapshot,
     fcf_to_net_income,
     revenue_cagr,
+    system_flags,
 )
 
 
@@ -202,4 +203,103 @@ def test_derivatives_snapshot_none_safe() -> None:
 
     company = Company.objects.create(ticker="EMPTY")
     snapshot = derivatives_snapshot(company)
-    assert snapshot == {"revenue_cagr_3y": None, "revenue_cagr_5y": None, "fcf_to_net_income": None}
+    assert snapshot == {
+        "revenue_cagr_3y": None,
+        "revenue_cagr_5y": None,
+        "fcf_to_net_income": None,
+        "fcf": None,
+        "operating_margin": None,
+    }
+
+
+# --- capa heurística determinista [SYSTEM FLAG] (F26.2) ---
+
+
+def _create_fy_history(
+    company,
+    revenues: list[float],
+    *,
+    start_year: int = 2019,
+    operating_income: float | None = None,
+) -> None:
+    from apps.fundamentals.models import Statement
+
+    for i, revenue in enumerate(revenues):
+        data: dict[str, float] = {"total_revenue": revenue}
+        if operating_income is not None:
+            data["total_operating_income"] = operating_income
+        Statement.objects.create(
+            company=company,
+            statement_type="income",
+            period_end=f"{start_year + i}-12-31",
+            fiscal_period="FY",
+            data=data,
+        )
+
+
+def _create_cash(company, period_end: str, ocf: float, capex: float) -> None:
+    from apps.fundamentals.models import Statement
+
+    Statement.objects.create(
+        company=company,
+        statement_type="cash",
+        period_end=period_end,
+        fiscal_period="FY",
+        data={
+            "net_cash_from_operating_activities": ocf,
+            "purchase_of_plant_property_and_equipment": capex,
+        },
+    )
+
+
+@pytest.mark.django_db
+def test_system_flags_value_trap_caps_rating() -> None:
+    from apps.filings.models import Company
+
+    company = Company.objects.create(ticker="DINO")
+    _create_fy_history(company, [100.0, 102.0, 104.0, 106.0, 108.0, 110.0])
+    _create_cash(company, "2024-12-31", ocf=5e9, capex=1e9)
+    flags = system_flags(company)
+    assert "DECLINING VALUE TRAP" in flags
+    assert "ABSOLUTE MAXIMUM RATING ALLOWED: WEAK_SELL" in flags
+
+
+@pytest.mark.django_db
+def test_system_flags_bunker_exempts_flat_growth() -> None:
+    from apps.filings.models import Company
+
+    company = Company.objects.create(ticker="BUNK")
+    _create_fy_history(company, [100.0, 102.0, 104.0, 106.0, 108.0, 110.0], operating_income=50.0)
+    _create_cash(company, "2024-12-31", ocf=25e9, capex=1e9)
+    flags = system_flags(company)
+    assert "DOMINANT MATURE BUNKER" in flags
+    assert "EXEMPT FROM FLAT-GROWTH PENALTY" in flags
+
+
+@pytest.mark.django_db
+def test_system_flags_hypergrowth_wins_over_flat() -> None:
+    from apps.filings.models import Company
+
+    company = Company.objects.create(ticker="HYPE")
+    _create_fy_history(company, [40.0, 70.0, 122.0, 214.0, 214.0, 214.0])
+    flags = system_flags(company)
+    assert "VOLATILE HYPERGROWTH TRAJECTORY" in flags
+    assert "SPECULATIVE_BUY IS PERMITTED" in flags
+    assert "VALUE TRAP" not in flags
+
+
+@pytest.mark.django_db
+def test_system_flags_empty_when_growing() -> None:
+    from apps.filings.models import Company
+
+    company = Company.objects.create(ticker="GROW")
+    _create_fy_history(company, [100.0, 125.0, 156.0, 195.0, 244.0, 305.0])
+    assert system_flags(company) == ""
+
+
+@pytest.mark.django_db
+def test_system_flags_empty_without_data() -> None:
+    from apps.filings.models import Company
+
+    company = Company.objects.create(ticker="EMPTY")
+    assert system_flags(company) == ""

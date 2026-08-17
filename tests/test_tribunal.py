@@ -296,6 +296,7 @@ def test_prompts_contain_calibration_rules() -> None:
     prompts = tvl.load_prompts()
     assert "RESTRICCIÓN SECTORIAL" in prompts["CIO Verdict"]["system"]
     assert "prioridad ABSOLUTA" in prompts["CIO Verdict"]["system"]
+    assert "SYSTEM FLAG" in prompts["CIO Verdict"]["system"]
     assert "DOGMATIC RULE 1" not in prompts["CIO Verdict"]["system"]
     assert "VALUE TRAP AWARENESS" not in prompts["CIO Verdict"]["system"]
     assert "EXCEPCIÓN BANCARIA" in prompts["Quant Analyst"]["system"]
@@ -523,3 +524,67 @@ class TestTruncatedReportShield:
         )
         text = tvl._supply_data("AAPL")
         assert "[NOTA: TRUNCADO POR LÍMITE DE TOKENS]" in text
+
+
+class TestSystemFlagInjection:
+    """F26.2: flags deterministas [SYSTEM FLAG] al final del Quant Report."""
+
+    @override_settings(
+        OPENROUTER_API_KEY="test-key",
+        OPENROUTER_BASE_URL="http://llm.test",
+        OPENROUTER_MODEL="deepseek/deepseek-v4-flash",
+    )
+    def test_run_tribunal_appends_value_trap_flag(self, db, monkeypatch) -> None:
+        from apps.fundamentals.models import Statement
+
+        company = Company.objects.create(ticker="DINO", sic="9999")
+        for i, revenue in enumerate([100.0, 102.0, 104.0, 106.0, 108.0, 110.0]):
+            Statement.objects.create(
+                company=company,
+                statement_type="income",
+                period_end=f"{2019 + i}-12-31",
+                fiscal_period="FY",
+                data={"total_revenue": revenue},
+            )
+        Statement.objects.create(
+            company=company,
+            statement_type="cash",
+            period_end="2024-12-31",
+            fiscal_period="FY",
+            data={
+                "net_cash_from_operating_activities": 5e9,
+                "purchase_of_plant_property_and_equipment": 1e9,
+            },
+        )
+        monkeypatch.setattr("apps.fundamentals.services.scoring.scoring_snapshot", lambda c: None)
+        monkeypatch.setattr("apps.market.services.valuation.valuation_snapshot", lambda c: None)
+        monkeypatch.setattr(
+            "apps.market.services.news.get_company_news", lambda ticker, name=None: []
+        )
+        fake_context = FilingContext(
+            ticker="DINO",
+            accession_number="acc",
+            form_type="10-K",
+            filing_date=date(2025, 6, 30),
+            primary_document="dino.htm",
+            sections={"business": "negocio real", "risk_factors": "riesgos reales"},
+            char_counts={},
+        )
+        monkeypatch.setattr(
+            "apps.filings.services.document.get_latest_annual_context", lambda ticker: fake_context
+        )
+
+        with respx.mock(base_url="http://llm.test") as router:
+            router.post("/chat/completions").mock(
+                side_effect=[
+                    _ok({"output": "informe cuantitativo completo y detallado del analista"}),
+                    _ok({"output": "auditoría de suministro completa con hallazgos"}),
+                    _ok({"output": "sin novedades críticas en el panorama geopolítico"}),
+                    _ok({"output": "ataque del diablo contra la tesis de inversión"}),
+                    _ok({"output": "VERDICT: HOLD\nRATIONALE: nada nuevo"}),
+                ]
+            )
+            result = tvl.run_tribunal("dino")
+
+        assert "SYSTEM FLAG: DECLINING VALUE TRAP" in result.quant
+        assert "ABSOLUTE MAXIMUM RATING ALLOWED: WEAK_SELL" in result.quant

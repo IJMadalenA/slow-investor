@@ -24,7 +24,10 @@ def get_company_filings(
     cache_key = f"openbb:sec:company_filings:{symbol}"
 
     def _fetch() -> Any:
-        result = obb.equity.fundamental.filings(symbol=symbol, provider="sec")  # ty: ignore
+        from apps.core.services.sec_mapper import ticker_to_cik
+
+        resolved = ticker_to_cik(symbol)
+        result = obb.equity.fundamental.filings(symbol=resolved, provider="sec")  # ty: ignore
         return result.results if result is not None else None
 
     raw = fetch_cached(cache_key, fetcher or _fetch, ttl=ttl)

@@ -52,6 +52,10 @@ def _fetch_from_provider(
         "balance": obb.equity.fundamental.balance,  # ty: ignore
         "cash": obb.equity.fundamental.cash,  # ty: ignore
     }
+    if provider == "sec":
+        from apps.core.services.sec_mapper import ticker_to_cik
+
+        symbol = ticker_to_cik(symbol)
     if provider == "fmp":
         time.sleep(RATE_LIMIT_DELAYS["fmp"])
     kwargs: dict[str, Any] = {"symbol": symbol, "provider": provider}

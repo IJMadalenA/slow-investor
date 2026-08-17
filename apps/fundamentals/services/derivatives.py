@@ -14,7 +14,14 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
-from apps.fundamentals.services.ratios import _div
+from apps.fundamentals.services.ratios import _div, operating_margin
+
+# Umbrales de la capa heurística determinista (F26.2). Un solo bloque tunable.
+FLAT_CAGR_MAX = 0.02  # CAGR 3Y o 5Y <= 2% = negocio plano
+BUNKER_FCF_MIN = 20_000_000_000.0  # FCF absoluto masivo
+BUNKER_MARGIN_MIN = 0.10  # margen operativo alto (BRK conglomerado ~13%)
+HYPER_5Y_MIN = 0.20  # CAGR 5Y extraordinario
+RECENT_CAGR_MAX = 0.02  # CAGR 1Y reciente plano
 
 
 def cagr(start: float | None, end: float | None, years: int) -> float | None:
@@ -80,10 +87,12 @@ def derivatives_snapshot(company: Any) -> dict[str, float | None]:
     )
     net_income: float | None = None
     fcf: float | None = None
+    margin: float | None = None
     if income:
         value = (income.data or {}).get("net_income")
         if isinstance(value, (int, float)):
             net_income = float(value)
+        margin = operating_margin(income.data or {})
         cash_flow = Statement.objects.filter(
             company=company,
             statement_type="cash",
@@ -99,4 +108,43 @@ def derivatives_snapshot(company: Any) -> dict[str, float | None]:
         "revenue_cagr_3y": revenue_cagr(company, 3),
         "revenue_cagr_5y": revenue_cagr(company, 5),
         "fcf_to_net_income": fcf_to_net_income(fcf, net_income),
+        "fcf": fcf,
+        "operating_margin": margin,
     }
+
+
+def system_flags(company: Any) -> str:
+    """Capa heurística determinista: flags [SYSTEM FLAG] para el reporte del Quant.
+
+    Reglas matemáticas puras sobre datos DB (sin LLM):
+    1. Hipercrecimiento volátil: 1Y plano pero 5Y > 20% -> SPECULATIVE_BUY permitido.
+    2. Negocio plano (3Y o 5Y <= 2%):
+       - Búnker dominante maduro: FCF > $20B y margen operativo > 10% -> exento.
+       - Si no: value trap en declive -> máximo WEAK_SELL.
+    """
+    cagr_1y = revenue_cagr(company, 1)
+    cagr_5y = revenue_cagr(company, 5)
+    if (
+        cagr_1y is not None
+        and cagr_1y <= RECENT_CAGR_MAX
+        and cagr_5y is not None
+        and cagr_5y > HYPER_5Y_MIN
+    ):
+        return "\n[SYSTEM FLAG: VOLATILE HYPERGROWTH TRAJECTORY. SPECULATIVE_BUY IS PERMITTED.]"
+    cagr_3y = revenue_cagr(company, 3)
+    flat = (cagr_3y is not None and cagr_3y <= FLAT_CAGR_MAX) or (
+        cagr_5y is not None and cagr_5y <= FLAT_CAGR_MAX
+    )
+    if not flat:
+        return ""
+    snapshot = derivatives_snapshot(company)
+    fcf = snapshot["fcf"]
+    margin = snapshot["operating_margin"]
+    if (
+        fcf is not None
+        and fcf > BUNKER_FCF_MIN
+        and margin is not None
+        and margin > BUNKER_MARGIN_MIN
+    ):
+        return "\n[SYSTEM FLAG: DOMINANT MATURE BUNKER. EXEMPT FROM FLAT-GROWTH PENALTY.]"
+    return "\n[SYSTEM FLAG: DECLINING VALUE TRAP. ABSOLUTE MAXIMUM RATING ALLOWED: WEAK_SELL.]"

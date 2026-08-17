@@ -125,7 +125,9 @@ FALLBACK_SYSTEMS: dict[str, str] = {
         "en el RATIONALE.\n"
         "3. RESTRICCIÓN SECTORIAL (si está presente) tiene prioridad ABSOLUTA sobre "
         "reglas generales; verifica cumplirla y elige el nivel más cercano que la "
-        "respete de la escala oficial."
+        "respete de la escala oficial.\n"
+        "4. CRITICAL: You MUST strictly obey any [SYSTEM FLAG] directives in the "
+        "Quant Report regarding rating caps."
     ),
 }
 
@@ -504,6 +506,12 @@ def run_tribunal(ticker: str, *, model: str | None = None) -> TribunalResult:
     """Ejecuta los 5 roles del tribunal. Lanza TribunalError si faltan datos."""
     prompts = load_prompts()
     quant = _sanitize_report(run_quant(ticker, model=model, prompts=prompts), role="quant")
+    from apps.filings.models import Company
+    from apps.fundamentals.services.derivatives import system_flags
+
+    company = Company.objects.filter(ticker=ticker.upper()).first()
+    if company is not None:
+        quant += system_flags(company)
     supply = _sanitize_report(run_supply(ticker, model=model, prompts=prompts), role="supply")
     geo = _sanitize_report(
         run_geopolitical(ticker, model=model, prompts=prompts), role="geopolitical"
