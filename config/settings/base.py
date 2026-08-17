@@ -67,6 +67,7 @@ INSTALLED_APPS = [
     "apps.supply_chain",
     "apps.market",
     "apps.portfolio",
+    "apps.nlp",
 ]
 
 MIDDLEWARE = [

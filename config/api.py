@@ -3,6 +3,7 @@ from ninja import NinjaAPI
 from apps.filings.api import router as filings_router
 from apps.fundamentals.api import router as fundamentals_router
 from apps.market.api import router as market_router
+from apps.nlp.api import router as nlp_router
 from apps.portfolio.api import router as portfolio_router
 from apps.supply_chain.api import router as supply_chain_router
 
@@ -12,3 +13,4 @@ api.add_router("", fundamentals_router)
 api.add_router("", supply_chain_router)
 api.add_router("", market_router)
 api.add_router("", portfolio_router)
+api.add_router("", nlp_router)
