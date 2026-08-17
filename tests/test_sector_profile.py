@@ -35,6 +35,18 @@ def test_gics_healthcare_partial_match() -> None:
     assert profile == SECTOR_PROFILES["healthcare"]
 
 
+def test_healthcare_rule_distinguishes_mature_pharma_from_biotech() -> None:
+    # Regresión F28: PFE FP — mega-caps maduras NO están protegidas por la tolerancia R&D.
+    class Fake:
+        sector = "Healthcare"
+        sic = "2834"
+
+    rule = svc.cio_rule_for(Fake())  # type: ignore[arg-type]
+    assert "applies ONLY to" in rule
+    assert "patent cliff" in rule
+    assert "capped at WEAK_SELL or SELL" in rule
+
+
 def test_consumer_discretionary_maps_to_consumer() -> None:
     class Fake:
         sector = "Consumer Discretionary"

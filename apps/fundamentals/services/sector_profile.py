@@ -44,8 +44,10 @@ SECTOR_PROFILES: dict[str, dict[str, str]] = {
             "Pondera pipeline, márgenes brutos y liquidez (current ratio)."
         ),
         "cio_rule": (
-            "For Healthcare/Biotech, negative FCF driven by R&D is NOT a sign of distress; "
-            "do not downgrade solely on that basis."
+            "For Healthcare/Biotech, R&D-driven negative FCF tolerance applies ONLY to "
+            "clinical-stage or growth-phase biotech. It does NOT protect mature pharma "
+            "(mega-caps) with stagnant or declining revenue (patent cliff risk). If a "
+            "mature pharma loses revenue, the rating MUST be capped at WEAK_SELL or SELL."
         ),
     },
     "industrials": {
