@@ -537,6 +537,58 @@ def run_tribunal(ticker: str, *, model: str | None = None) -> TribunalResult:
     )
 
 
+def expand_rationale(
+    ticker: str,
+    verdict: str,
+    rationale: str,
+    quant: str,
+    supply: str,
+    geo: str,
+    devil: str,
+    metrics: list[tuple[str, str]],
+    flags: list[str],
+    *,
+    model: str | None = None,
+) -> str:
+    """Análisis de 3 párrafos (180-240 palabras) para la interfaz táctica (F29).
+
+    Capa de presentación: NO participa en la decisión del tribunal. El contrato
+    RATIONALE de 1 frase del CIO queda intacto (dependencia del golden set).
+    Regla dura anti-alucinación: cifras SOLO de las métricas adjuntas.
+    """
+    from apps.supply_chain.services.llm import complete_json
+
+    system = (
+        "You are a senior financial analyst writing for a demanding portfolio "
+        "manager. Given the CIO verdict, the one-line rationale, verified metrics, "
+        "system flags and the four analyst reports, produce EXACTLY three "
+        "paragraphs (180 to 240 words total, plain prose, no headers, no bullet "
+        "points): (1) the data and trends supporting the decision, quoting only "
+        "the attached metrics; (2) the key arguments and risks the CIO weighed; "
+        "(3) what should be monitored going forward. HARD RULE: only use figures "
+        "that appear in the attached metrics; never invent or approximate numbers."
+    )
+    reports = (
+        f"QUANT REPORT:\n{quant[:400]}\n\n"
+        f"SUPPLY REPORT:\n{supply[:400]}\n\n"
+        f"GEOPOLITICAL REPORT:\n{geo[:400]}\n\n"
+        f"DEVIL REPORT:\n{devil[:400]}"
+    )
+    metrics_block = "\n".join(f"- {label}: {value}" for label, value in metrics)
+    flags_block = "\n".join(f"- {flag}" for flag in flags) if flags else "- (none)"
+    user = (
+        f"TICKER: {ticker}\nVERDICT: {verdict}\nRATIONALE: {rationale}\n\n"
+        f"VERIFIED METRICS:\n{metrics_block}\n\n"
+        f"SYSTEM FLAGS:\n{flags_block}\n\n"
+        f"{reports}"
+    )
+    payload = complete_json(system, user, model=model)
+    output = payload.get("output", "")
+    if not isinstance(output, str) or not output.strip():
+        raise TribunalError("expansión LLM sin campo 'output'")
+    return output.strip()
+
+
 # ---------------------------------------------------------------- métricas
 
 

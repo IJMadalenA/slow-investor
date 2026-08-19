@@ -21,7 +21,7 @@ from rich.table import Table
 from rich.text import Text
 
 from apps.supply_chain.management.commands.calibrate_tribunal import ensure_data
-from apps.supply_chain.services.tribunal import run_tribunal
+from apps.supply_chain.services.tribunal import expand_rationale, run_tribunal
 
 VERDICT_COLORS = {
     "STRONG_BUY": "green",
@@ -127,7 +127,8 @@ class Command(BaseCommand):
         table = Table(title="MÉTRICAS CLAVE", show_header=False, box=None)
         table.add_column(style="dim")
         table.add_column(style="bold", justify="right")
-        for label, value in _metrics_rows(company):
+        metrics = _metrics_rows(company)
+        for label, value in metrics:
             table.add_row(label, value)
         console.print(table)
 
@@ -170,3 +171,29 @@ class Command(BaseCommand):
                 border_style="bright_black",
             )
         )
+        with console.status("[bold]Redactando análisis detallado...[/bold]"):
+            try:
+                analysis = expand_rationale(
+                    symbol,
+                    result.verdict,
+                    result.rationale,
+                    result.quant,
+                    result.supply,
+                    result.geopolitical,
+                    result.devil,
+                    metrics,
+                    flags,
+                    model=options["model"],
+                )
+            except Exception:
+                analysis = None
+        if analysis:
+            console.print(
+                Panel(
+                    analysis,
+                    title="ANÁLISIS DETALLADO",
+                    border_style="bright_black",
+                )
+            )
+        else:
+            console.print(Text("ANÁLISIS DETALLADO no disponible (LLM falló)", style="dim"))
