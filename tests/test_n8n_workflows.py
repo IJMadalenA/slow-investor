@@ -26,13 +26,14 @@ def workflows() -> list[tuple[str, dict]]:
     return _load_workflows()
 
 
-def test_four_workflows_committed(workflows) -> None:
+def test_committed_workflows(workflows) -> None:
     names = {name for name, _ in workflows}
     assert names == {
         "01_daily_ingestion.json",
         "02_investment_committee.json",
         "03_portfolio_monitor.json",
         "04_ticker_ingestion.json",
+        "05_semantic_radar.json",
     }
 
 

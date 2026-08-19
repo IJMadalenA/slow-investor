@@ -166,6 +166,8 @@ services:
       # Telegram (workflow 03 El Verdugo — alertas SELL). Vacío = nodo falla con onError continueRegularOutput
       TELEGRAM_BOT_TOKEN: "${TELEGRAM_BOT_TOKEN:-}"
       TELEGRAM_CHAT_ID: "${TELEGRAM_CHAT_ID:-}"
+      # Auth backend para el workflow 05 Semantic Radar. Vacío en dev = auth off.
+      API_KEY: "${API_KEY:-}"
     ports:
       - "5681:5678"
     volumes:

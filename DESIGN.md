@@ -1,0 +1,58 @@
+# DESIGN.md — slow_investor
+
+Decisiones arquitectónicas e ideológicas del Tribunal. Antes de "arreglar" un
+veredicto en una sesión de calibración, leer la sección 1.
+
+## 1. Firma Ideológica del Tribunal (Value Extremista)
+
+El Tribunal está calibrado a propósito con un sesgo de inversor value
+purista. Es una decisión de diseño, NO un bug. Protegemos el capital a costa
+del costo de oportunidad: la función de pérdida es asimétrica por diseño.
+
+- **FP grave (comprar zombies) = error inaceptable.** Objetivo 0%.
+- **FN (perder upside) = error aceptado.** Es oportunidad perdida, no capital
+  destruido. Presupuesto: hasta 15% de la muestra.
+
+La firma ideológica castiga sistemáticamente:
+
+1. **Múltiplos altos** — ASML, TSLA: una prima de valoración sin growth
+   probado se trata como riesgo, no como inercia.
+2. **Quema de caja histórica** — UBER, SPOT: el FCF negativo acumulado pesa
+   más que la narrativa de hipercrecimiento (la capa de flags permite
+   SPECULATIVE_BUY cuando el 5Y CAGR lo justifica).
+3. **Dependencia gubernamental / SPOF** — LMT: concentración de cliente
+   (F-35 ~27% de ingresos) y puntos únicos de fallo se castigan aunque el
+   balance sea sólido.
+4. **Deuda de media** — WBD: la generación de caja bruta se trata como
+   salvavidas, pero la deuda estructural capa el veredicto.
+
+Divergencias conocidas con el consenso growth del golden set (batch F26):
+ASML, UBER, SPOT, LMT, WBD. No se parchean con prompt ni umbrales. El
+mecanismo de evolución es el Radar Semántico (F28): la matriz de sentimiento
+mediático (Tóxico + FCF Masivo = Oportunidad Asimétrica; Tóxico + Declive
+CAGR = Trampa Confirmada) ajusta los veredictos con datos nuevos sin tocar
+reglas.
+
+## 2. Reglas duras del Tribunal
+
+- Escala oficial de 6 niveles: STRONG_BUY | BUY | SPECULATIVE_BUY |
+  WEAK_SELL | SELL | TOXIC. "HOLD" NO existe.
+- Temperature 0.0: los veredictos son deterministas dados los mismos datos.
+- Flags deterministas ([SYSTEM FLAG]) en Python, nunca heurística de prompt:
+  - VALUE TRAP / DOMINANT BUNKER / VOLATILE HYPERGROWTH (derivatives.py).
+  - Matriz de sentimiento (F28): crisis de RR.PP. vs trampa confirmada.
+- Restricciones sectoriales (sector_profile.py) tienen prioridad ABSOLUTA
+  sobre reglas generales del CIO.
+- Datos: XBRL local para derivadas (CAGR, FCF); el LLM nunca calcula
+  contabilidad. Fundamentals: sec→fmp. Precios: fmp→tiingo→alpha_vantage→cboe.
+- Tiingo y Alpha Vantage solo sirven precios en openbb 4.7 (verificado).
+
+## 3. Infraestructura NLP (F28)
+
+- Motor GPU: contenedor `nlp_engine` (Dockerfile.nlp, torch cu128 para
+  Blackwell sm_120), FastAPI en 8001, FinBERT fp16, pesos en volumen
+  `nlp_models` (HF_HOME=/models).
+- Django consume `NLP_ENGINE_URL` (default http://nlp_engine:8001) y agrega
+  con EMA (halflife 48h) + multiplicador de volumen logarítmico.
+- n8n workflow 05_semantic_radar: RSS Yahoo por ticker (cron 1h) → POST
+  /api/v1/nlp/headlines con X-API-Key.

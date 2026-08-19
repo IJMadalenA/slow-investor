@@ -1,0 +1,171 @@
+{
+  "name": "05 Semantic Radar (NLP)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "hours",
+              "hoursInterval": 1
+            }
+          ]
+        }
+      },
+      "id": "a1b2c3d4-0501-4000-8000-000000000001",
+      "name": "Cron 1h",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{json: {ticker: \"MSFT\"}}, {json: {ticker: \"ASML\"}}, {json: {ticker: \"V\"}}, {json: {ticker: \"MA\"}}, {json: {ticker: \"LLY\"}}, {json: {ticker: \"NVO\"}}, {json: {ticker: \"TSM\"}}, {json: {ticker: \"SPGI\"}}, {json: {ticker: \"AAPL\"}}, {json: {ticker: \"GOOGL\"}}, {json: {ticker: \"META\"}}, {json: {ticker: \"AMZN\"}}, {json: {ticker: \"BRK-B\"}}, {json: {ticker: \"JPM\"}}, {json: {ticker: \"UNH\"}}, {json: {ticker: \"COST\"}}, {json: {ticker: \"PLTR\"}}, {json: {ticker: \"CRWD\"}}, {json: {ticker: \"UBER\"}}, {json: {ticker: \"SPOT\"}}, {json: {ticker: \"SHOP\"}}, {json: {ticker: \"COIN\"}}, {json: {ticker: \"ARM\"}}, {json: {ticker: \"NET\"}}, {json: {ticker: \"INTC\"}}, {json: {ticker: \"IBM\"}}, {json: {ticker: \"CSCO\"}}, {json: {ticker: \"MMM\"}}, {json: {ticker: \"T\"}}, {json: {ticker: \"VZ\"}}, {json: {ticker: \"F\"}}, {json: {ticker: \"GM\"}}, {json: {ticker: \"KHC\"}}, {json: {ticker: \"PARA\"}}, {json: {ticker: \"WBD\"}}, {json: {ticker: \"AMC\"}}, {json: {ticker: \"GME\"}}, {json: {ticker: \"PTON\"}}, {json: {ticker: \"BYND\"}}, {json: {ticker: \"CVNA\"}}, {json: {ticker: \"OPEN\"}}, {json: {ticker: \"BA\"}}, {json: {ticker: \"Z\"}}, {json: {ticker: \"PFE\"}}, {json: {ticker: \"NEE\"}}, {json: {ticker: \"O\"}}, {json: {ticker: \"GS\"}}, {json: {ticker: \"NVDA\"}}, {json: {ticker: \"LMT\"}}, {json: {ticker: \"TSLA\"}}];",
+        "mode": "runOnceForAllItems"
+      },
+      "id": "a1b2c3d4-0501-4000-8000-000000000002",
+      "name": "Tickers radar (50)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "return (async () => {\nconst ENT = { \"&amp;\": \"&\", \"&quot;\": '\"', \"&#39;\": \"'\", \"&lt;\": \"<\", \"&gt;\": \">\" };\nconst unesc = (s) => s.replace(/&(amp|quot|#39|lt|gt);/g, (m) => ENT[m] ?? m);\nconst out = [];\nfor (const item of $input.all()) {\n  const ticker = item.json.ticker;\n  const url = `https://feeds.finance.yahoo.com/rss/2.0/headline?s=${ticker}`;\n  let xml;\n  try {\n    const resp = await fetch(url, { signal: AbortSignal.timeout(15000) });\n    if (!resp.ok) continue;\n    xml = await resp.text();\n  } catch (e) { continue; }\n  const re = /<item>([\\s\\S]*?)<\\/item>/g;\n  let m;\n  while ((m = re.exec(xml)) !== null) {\n    const block = m[1];\n    const t = ((block.match(/<title>(?:<!\\[CDATA\\[)?(.*?)(?:\\]\\]>)?<\\/title>/s) || [])[1] || \"\").trim();\n    const d = (block.match(/<pubDate>(.*?)<\\/pubDate>/s) || [])[1] || \"\";\n    if (!t || !d) continue;\n    const ts = Date.parse(d);\n    if (Number.isNaN(ts)) continue;\n    out.push({ json: { ticker, headline: unesc(t), published_at: new Date(ts).toISOString() } });\n  }\n}\nreturn out;\n})();",
+        "mode": "runOnceForAllItems"
+      },
+      "id": "a1b2c3d4-0501-4000-8000-000000000003",
+      "name": "RSS Yahoo por ticker",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const now = Date.now();\nconst seen = {};\nconst out = [];\nfor (const item of $input.all()) {\n  const ts = Date.parse(item.json.published_at);\n  if (Number.isNaN(ts) || now - ts > 48 * 3600 * 1000) continue;\n  const ticker = item.json.ticker;\n  seen[ticker] = (seen[ticker] || 0) + 1;\n  if (seen[ticker] > 20) continue;\n  out.push(item);\n}\nreturn out;",
+        "mode": "runOnceForAllItems"
+      },
+      "id": "a1b2c3d4-0501-4000-8000-000000000004",
+      "name": "Filtrar 48h (ISO)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const groups = {};\nfor (const item of $input.all()) {\n  const { ticker, headline, published_at } = item.json;\n  (groups[ticker] ||= { ticker, headlines: [], published_at: [] });\n  groups[ticker].headlines.push(headline);\n  groups[ticker].published_at.push(published_at);\n}\nreturn Object.values(groups).map((g) => ({ json: g }));",
+        "mode": "runOnceForAllItems"
+      },
+      "id": "a1b2c3d4-0501-4000-8000-000000000005",
+      "name": "Ensamblar payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=http://web:8000/api/v1/nlp/headlines",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 240000
+        },
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{ $env.API_KEY }}"
+            }
+          ]
+        }
+      },
+      "id": "a1b2c3d4-0501-4000-8000-000000000006",
+      "name": "POST Radar",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "onError": "continueRegularOutput",
+      "position": [
+        1100,
+        0
+      ]
+    }
+  ],
+  "connections": {
+    "Cron 1h": {
+      "main": [
+        [
+          {
+            "node": "Tickers radar (50)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tickers radar (50)": {
+      "main": [
+        [
+          {
+            "node": "RSS Yahoo por ticker",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "RSS Yahoo por ticker": {
+      "main": [
+        [
+          {
+            "node": "Filtrar 48h (ISO)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filtrar 48h (ISO)": {
+      "main": [
+        [
+          {
+            "node": "Ensamblar payload",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ensamblar payload": {
+      "main": [
+        [
+          {
+            "node": "POST Radar",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
