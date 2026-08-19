@@ -87,6 +87,34 @@ def _flags_lines(company, sentiment_score: float | None) -> list[str]:
     return [line.strip() for line in raw.splitlines() if "[SYSTEM FLAG" in line]
 
 
+def _try_expand(
+    symbol: str,
+    result,
+    metrics: list[tuple[str, str]],
+    flags: list[str],
+    *,
+    model: str | None,
+    console: Console,
+) -> str | None:
+    """Expansión con diagnóstico visible: nunca rompe el comando."""
+    try:
+        return expand_rationale(
+            symbol,
+            result.verdict,
+            result.rationale,
+            result.quant,
+            result.supply,
+            result.geopolitical,
+            result.devil,
+            metrics,
+            flags,
+            model=model,
+        )
+    except Exception as exc:
+        console.print(Text(f"  [análisis] {str(exc)[:140]}", style="dim"))
+        return None
+
+
 class Command(BaseCommand):
     help = "Evaluación táctica completa de un ticker: ingesta, radar, banderas y veredicto del CIO."
 
@@ -153,7 +181,11 @@ class Command(BaseCommand):
             console.print(Text("  (sin banderas)", style="dim"))
 
         console.print()
-        with console.status("[bold]Tribunal deliberando (5 roles LLM)...[/bold]"):
+        if console.is_terminal:
+            with console.status("[bold]Tribunal deliberando (5 roles LLM)...[/bold]"):
+                result = run_tribunal(symbol, model=options["model"])
+        else:
+            console.print("[bold]Tribunal deliberando (5 roles LLM)...[/bold]")
             result = run_tribunal(symbol, model=options["model"])
 
         color = VERDICT_COLORS.get(result.verdict, "white")
@@ -171,23 +203,17 @@ class Command(BaseCommand):
                 border_style="bright_black",
             )
         )
-        with console.status("[bold]Redactando análisis detallado...[/bold]"):
-            try:
-                analysis = expand_rationale(
-                    symbol,
-                    result.verdict,
-                    result.rationale,
-                    result.quant,
-                    result.supply,
-                    result.geopolitical,
-                    result.devil,
-                    metrics,
-                    flags,
-                    model=options["model"],
+        if console.is_terminal:
+            with console.status("[bold]Redactando análisis detallado...[/bold]"):
+                analysis = _try_expand(
+                    symbol, result, metrics, flags, model=options["model"], console=console
                 )
-            except Exception:
-                analysis = None
-        if analysis:
+        else:
+            console.print("[bold]Redactando análisis detallado...[/bold]")
+            analysis = _try_expand(
+                symbol, result, metrics, flags, model=options["model"], console=console
+            )
+        if analysis is not None:
             console.print(
                 Panel(
                     analysis,

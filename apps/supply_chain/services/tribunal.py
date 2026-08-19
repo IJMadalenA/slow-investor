@@ -566,7 +566,9 @@ def expand_rationale(
         "points): (1) the data and trends supporting the decision, quoting only "
         "the attached metrics; (2) the key arguments and risks the CIO weighed; "
         "(3) what should be monitored going forward. HARD RULE: only use figures "
-        "that appear in the attached metrics; never invent or approximate numbers."
+        "that appear in the attached metrics; never invent or approximate numbers. "
+        'Respond with ONLY a JSON object with a single key "output" containing '
+        "the three paragraphs."
     )
     reports = (
         f"QUANT REPORT:\n{quant[:400]}\n\n"

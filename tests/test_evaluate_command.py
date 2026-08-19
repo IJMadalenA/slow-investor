@@ -134,6 +134,8 @@ def test_expand_rationale_uses_verified_metrics(monkeypatch) -> None:
     assert out == "Paragraph one. Paragraph two. Paragraph three."
     assert "HARD RULE" in captured["system"]
     assert "three paragraphs" in captured["system"].lower()
+    assert 'single key "output"' in captured["system"]
+    assert "JSON object" in captured["system"]
     assert "MSFT" in captured["user"]
     assert "$40.0B" in captured["user"]
     assert "12.1%" in captured["user"]
