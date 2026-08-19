@@ -168,6 +168,8 @@ services:
       TELEGRAM_CHAT_ID: "${TELEGRAM_CHAT_ID:-}"
       # Auth backend para el workflow 05 Semantic Radar. Vacío en dev = auth off.
       API_KEY: "${API_KEY:-}"
+      # Sandbox del Code node: permite require('xml2js') para el parseo RSS (workflow 05)
+      NODE_FUNCTION_ALLOW_EXTERNAL: "xml2js"
     ports:
       - "5681:5678"
     volumes:
