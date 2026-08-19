@@ -170,6 +170,10 @@ services:
       API_KEY: "${API_KEY:-}"
       # Sandbox del Code node: permite require('xml2js') para el parseo RSS (workflow 05)
       NODE_FUNCTION_ALLOW_EXTERNAL: "xml2js"
+      # El sandbox del runner NO expone fetch global: usamos require('https') nativo
+      NODE_FUNCTION_ALLOW_BUILTIN: "https"
+      # Permite expresiones $env (X-API-Key del POST Radar en workflow 05)
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
     ports:
       - "5681:5678"
     volumes:
