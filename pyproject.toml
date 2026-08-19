@@ -66,4 +66,4 @@ quote-style = "double"
 python-version = "3.12"
 
 [tool.ty.src]
-exclude = ["**/migrations"]
+exclude = ["**/migrations", "nlp_engine"]

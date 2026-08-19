@@ -23,6 +23,7 @@ class Env(BaseSettings):
     openbb_fmp_api_key: str = ""
     openbb_tiingo_token: str = ""
     openbb_alpha_vantage_api_key: str = ""
+    nlp_engine_url: str = "http://nlp_engine:8001"
 
 
 env = Env()
@@ -50,6 +51,7 @@ OPENROUTER_MODEL = env.openrouter_model
 OPENROUTER_BASE_URL = env.openrouter_base_url
 FMP_API_KEY = env.openbb_fmp_api_key
 TIINGO_TOKEN = env.openbb_tiingo_token
+NLP_ENGINE_URL = env.nlp_engine_url
 ALPHA_VANTAGE_API_KEY = env.openbb_alpha_vantage_api_key
 
 INSTALLED_APPS = [

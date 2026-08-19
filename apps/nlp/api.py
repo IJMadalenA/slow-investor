@@ -1,19 +1,22 @@
 """Endpoints REST del Radar Semántico NLP (Django-Ninja).
 
-POST /api/v1/nlp/headlines — recibe titulares financieros desde n8n,
-computa el Sentiment_Score con FinBERT (GPU local) y lo persiste.
+POST /api/v1/nlp/headlines — recibe titulares financieros desde n8n con sus
+fechas de publicación, computa el Sentiment_Score (FinBERT GPU + EMA +
+volumen) y lo persiste en CompanySentiment.
 """
 
 from __future__ import annotations
 
+from datetime import datetime
+
 from django.http import HttpRequest
 from ninja import Router
 from ninja.errors import HttpError
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from apps.filings.models import Company
 from apps.nlp.models import CompanySentiment, Polarity
-from apps.nlp.services.sentiment import FinBertSentimentEngine
+from apps.nlp.services.sentiment import compute_sentiment
 
 router = Router(tags=["nlp"])
 
@@ -21,6 +24,7 @@ router = Router(tags=["nlp"])
 class HeadlinesIn(BaseModel):
     ticker: str = Field(min_length=1, max_length=16)
     headlines: list[str] = Field(min_length=1, max_length=100)
+    published_at: list[datetime] | None = None
 
     @field_validator("ticker")
     @classmethod
@@ -34,6 +38,12 @@ class HeadlinesIn(BaseModel):
         if not cleaned:
             raise ValueError("headlines no puede estar vacío")
         return cleaned
+
+    @model_validator(mode="after")
+    def check_dates_match(self) -> HeadlinesIn:
+        if self.published_at is not None and len(self.published_at) != len(self.headlines):
+            raise ValueError("published_at debe tener una fecha por titular")
+        return self
 
 
 class SentimentOut(BaseModel):
@@ -58,18 +68,21 @@ def analyze_headlines(request: HttpRequest, payload: HeadlinesIn) -> SentimentOu
     company = Company.objects.filter(ticker=payload.ticker).first()
     if company is None:
         raise HttpError(404, f"ticker no ingerido: {payload.ticker}")
-    engine = FinBertSentimentEngine()
     try:
-        score = engine.compute_sentiment(payload.headlines)
-    except NotImplementedError:
-        # Motor de inferencia GPU pendiente (F28 mañana): endpoint ya cableado.
-        raise HttpError(501, "motor de inferencia FinBERT pendiente (F28)") from None
+        score = compute_sentiment(payload.headlines, published_at=payload.published_at)
+    except Exception as exc:
+        raise HttpError(502, f"motor de sentimiento no disponible: {exc}") from exc
     sentiment = CompanySentiment.objects.create(
         company=company,
         sentiment_score=score,
         polarity=_to_polarity(score),
         headline_count=len(payload.headlines),
-        source_data={"headlines": payload.headlines},
+        source_data={
+            "headlines": payload.headlines,
+            "published_at": [ts.isoformat() for ts in payload.published_at]
+            if payload.published_at
+            else [],
+        },
     )
     return SentimentOut(
         ticker=payload.ticker,

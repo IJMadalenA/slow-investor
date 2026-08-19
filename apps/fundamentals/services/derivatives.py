@@ -156,3 +156,28 @@ def system_flags(company: Any) -> str:
     if not declining and any(key in sector_key for key in PROTECTED_FLAT_SECTORS):
         return ""
     return "\n[SYSTEM FLAG: DECLINING VALUE TRAP. ABSOLUTE MAXIMUM RATING ALLOWED: WEAK_SELL.]"
+
+
+SENTIMENT_TOXIC = -0.25  # umbral de sentimiento mediático tóxico
+
+
+def sentiment_flags(company: Any, sentiment_score: float | None) -> str:
+    """c) Matriz heurística: cruce sentimiento mediático x fundamentales.
+
+    Sentimiento Tóxico + FCF Masivo  -> crisis de RR.PP. con fundamentales
+    intactos: oportunidad asimétrica (comprar el pánico).
+    Sentimiento Tóxico + Declive CAGR -> el mercado confirma el deterioro
+    fundamental: trampa de valor validada.
+    """
+    if sentiment_score is None or sentiment_score > SENTIMENT_TOXIC:
+        return ""
+    snapshot = derivatives_snapshot(company)
+    fcf = snapshot["fcf"]
+    if fcf is not None and fcf > BUNKER_FCF_MIN:
+        return "\n[SYSTEM FLAG: CRISIS DE RR.PP. FUNDAMENTALES INTACTOS. OPORTUNIDAD ASIMÉTRICA]"
+    cagr_3y = revenue_cagr(company, 3)
+    cagr_5y = revenue_cagr(company, 5)
+    declining = (cagr_3y is not None and cagr_3y <= 0) or (cagr_5y is not None and cagr_5y <= 0)
+    if declining:
+        return "\n[SYSTEM FLAG: TRAMPA DE VALOR CONFIRMADA POR SENTIMIENTO MEDIÁTICO]"
+    return ""

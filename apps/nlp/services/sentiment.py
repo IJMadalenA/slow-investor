@@ -1,87 +1,83 @@
-"""Motor de sentimiento financiero (FinBERT) — scaffolding F28.
+"""Motor de sentimiento financiero (FinBERT) — capa de agregación Django.
 
-Inferencia en GPU local (Linux Mint, NVIDIA RTX 5070 Ti, 16 GB VRAM, CUDA).
-Los imports de transformers/torch son LAZY dentro de los métodos: aún no
-están instalados en el entorno (se añaden mañana junto con la inferencia).
-
-Algoritmos a implementar (documentados como TODOs):
+La inferencia corre en el contenedor GPU (nlp_engine, POST /score): aquí solo
+se orquestan los algoritmos heurísticos sobre los scores crudos:
 
 a) Decaimiento Temporal Exponencial (EMA):
-   Cada titular recibe peso temporal `w = exp(-ln(2) * age_days / halflife_days)`.
-   Halflife propuesto: 48 horas. Noticias viejas decaen exponencialmente y
-   no pueden dominar el score agregado.
+   w = exp(-ln(2) * age_days / halflife_days). Halflife 48h: noticias viejas
+   decaen exponencialmente y no pueden dominar el score agregado.
 
 b) Ponderación por Volumen:
-   Multiplicador de pánico/euforia por frecuencia de cobertura: un cluster de
-   N titulares sobre el mismo tema en <24h amplifica la señal (más cobertura
-   = más impacto en precio). Multiplicador propuesto: 1 + log1p(N_cluster).
+   Multiplicador logarítmico por densidad de cobertura: un cluster de N
+   titulares en una ventana de ±12h amplifica la señal (pánico/euforia).
+   mult = 1 + log1p(N - 1).
 
 c) Matriz Heurística (cruce con derivatives.py):
-   Sentimiento Tóxico + FCF Masivo (>20B)  -> OPORTUNIDAD ASIMÉTRICA.
+   Sentimiento Tóxico + FCF Masivo (>20B) -> OPORTUNIDAD ASIMÉTRICA.
    Sentimiento Tóxico + Declive CAGR      -> TRAMPA DE VALOR CONFIRMADA.
-   El cruce se implementa en derivatives.py como sentiment_flags() y
-   refuerza los [SYSTEM FLAG] existentes del Quant Report.
 """
 
 from __future__ import annotations
 
-from datetime import datetime
-from typing import Any
+import math
+from datetime import UTC, datetime
 
-MODEL_NAME = "ProsusAI/finbert"
-POSITIVE_LABEL = "positive"
-NEGATIVE_LABEL = "negative"
+import httpx
+from django.conf import settings
+
+ENGINE_TIMEOUT = 180.0  # primera carga del modelo + batch
+HALFLIFE_DAYS = 2.0  # 48h
+CLUSTER_WINDOW_HOURS = 12.0
 
 
-class FinBertSentimentEngine:
-    """Carga lazy del modelo FinBERT y scoring de titulares financieros.
+def _engine_scores(headlines: list[str]) -> list[float]:
+    """Scores crudos del motor GPU: polaridad lineal [-1, 1] por titular."""
+    url = f"{settings.NLP_ENGINE_URL.rstrip('/')}/score"
+    try:
+        resp = httpx.post(url, json={"headlines": headlines}, timeout=ENGINE_TIMEOUT)
+        resp.raise_for_status()
+    except httpx.HTTPError as exc:
+        raise httpx.HTTPError(f"motor NLP inaccesible en {url}: {exc}") from exc
+    scores = resp.json().get("scores", [])
+    if len(scores) != len(headlines):
+        raise ValueError(f"motor devolvió {len(scores)} scores para {len(headlines)} titulares")
+    return [float(s) for s in scores]
 
-    Mañana (inferencia GPU): torch>=2.x con CUDA 12 para RTX 5070 Ti 16GB.
-    El modelo se carga UNA vez por proceso (patrón singleton) y se mueve a
-    cuda con fp16 para caber holgado en 16 GB de VRAM.
-    """
 
-    def __init__(self, model_name: str = MODEL_NAME) -> None:
-        self.model_name = model_name
-        self._model: Any = None
-        self._tokenizer: Any = None
+def decay_weight(published_at: datetime, *, halflife_days: float = HALFLIFE_DAYS) -> float:
+    """a) Decaimiento temporal exponencial: peso de un titular según su edad."""
+    now = datetime.now(UTC)
+    if published_at.tzinfo is None:
+        published_at = published_at.replace(tzinfo=UTC)
+    age_days = max((now - published_at).total_seconds() / 86_400.0, 0.0)
+    return math.exp(-math.log(2) * age_days / halflife_days)
 
-    def load_model(self) -> None:
-        """Carga AutoTokenizer + AutoModelForSequenceClassification en CUDA fp16.
 
-        TODO (mañana): from transformers import AutoModelForSequenceClassification,
-        AutoTokenizer; self._model.to("cuda").half(); self._model.eval().
-        """
-        raise NotImplementedError("inferencia GPU FinBERT: F28 pendiente")
+def volume_multiplier(index: int, published_at: list[datetime]) -> float:
+    """b) Ponderación por volumen: densidad de cobertura en ventana ±12h."""
+    anchor = published_at[index]
+    neighbors = 0
+    for other in published_at:
+        if abs((anchor - other).total_seconds()) / 3600.0 <= CLUSTER_WINDOW_HOURS:
+            neighbors += 1
+    return 1.0 + math.log1p(max(neighbors - 1, 0))
 
-    def score_headlines(self, headlines: list[str]) -> list[float]:
-        """Logits FinBERT por titular, mapeados a [-1, 1] (positive/negative)."""
-        raise NotImplementedError("inferencia GPU FinBERT: F28 pendiente")
 
-    def decay_weight(self, published_at: datetime, *, halflife_days: float = 2.0) -> float:
-        """a) Decaimiento temporal exponencial: peso de un titular según edad.
-
-        w = exp(-ln(2) * age_days / halflife_days). Titulares de >1 semana
-        pesan casi cero; halflife 48h por defecto.
-        """
-        raise NotImplementedError("decaimiento temporal: F28 pendiente")
-
-    def volume_multiplier(self, headlines: list[str]) -> float:
-        """b) Ponderación por volumen: multiplicador de pánico/euforia.
-
-        Agrupa titulares por tema/cluster de <24h; multiplicador 1 + log1p(N)
-        amplifica la señal cuando la cobertura es densa.
-        """
-        raise NotImplementedError("ponderación por volumen: F28 pendiente")
-
-    def compute_sentiment(
-        self,
-        headlines: list[str],
-        *,
-        published_at: list[datetime] | None = None,
-    ) -> float:
-        """Score agregado en [-1, 1]: media ponderada (EMA temporal x volumen).
-
-        Persiste CompanySentiment por ticker en la capa API, no aquí.
-        """
-        raise NotImplementedError("motor de sentimiento: F28 pendiente")
+def compute_sentiment(
+    headlines: list[str],
+    *,
+    published_at: list[datetime] | None = None,
+) -> float:
+    """Score agregado en [-1, 1]: media ponderada (EMA temporal x volumen)."""
+    scores = _engine_scores(headlines)
+    if published_at is None or len(published_at) != len(headlines):
+        weights = [1.0] * len(scores)
+    else:
+        weights = [
+            decay_weight(ts) * volume_multiplier(i, published_at)
+            for i, ts in enumerate(published_at)
+        ]
+    total = sum(weights)
+    if total <= 0:
+        return 0.0
+    return sum(s * w for s, w in zip(scores, weights, strict=True)) / total

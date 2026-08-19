@@ -110,6 +110,9 @@ services:
       dockerfile: Dockerfile.nlp
     environment:
       NLP_ENGINE_URL: http://nlp_engine:8001
+      HF_HOME: /models
+    volumes:
+      - nlp_models:/models
     ports:
       - "8001:8001"
     deploy:
@@ -191,3 +194,4 @@ volumes:
   teable_data:
   n8n_data:
   searxng_cache:
+  nlp_models:

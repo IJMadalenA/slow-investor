@@ -9,6 +9,7 @@ from apps.fundamentals.services.derivatives import (
     derivatives_snapshot,
     fcf_to_net_income,
     revenue_cagr,
+    sentiment_flags,
     system_flags,
 )
 
@@ -347,3 +348,48 @@ def test_system_flags_empty_without_data() -> None:
 
     company = Company.objects.create(ticker="EMPTY")
     assert system_flags(company) == ""
+
+
+# --- matriz heurística sentimiento x fundamentales (F28) ---
+
+
+@pytest.mark.django_db
+def test_sentiment_flags_pr_crisis_with_intact_fundamentals() -> None:
+    from apps.filings.models import Company
+
+    company = Company.objects.create(ticker="PRCRIS")
+    _create_fy_history(company, [100.0, 101.0, 102.0, 103.0, 104.0, 105.0])
+    _create_cash(company, "2024-12-31", ocf=25e9, capex=1e9)
+    flags = sentiment_flags(company, -0.6)
+    assert "OPORTUNIDAD ASIMÉTRICA" in flags
+
+
+@pytest.mark.django_db
+def test_sentiment_flags_confirmed_value_trap() -> None:
+    from apps.filings.models import Company
+
+    company = Company.objects.create(ticker="MEDIATOX")
+    _create_fy_history(company, [110.0, 106.0, 102.0, 98.0, 94.0, 90.0])
+    _create_cash(company, "2024-12-31", ocf=3e9, capex=1e9)
+    flags = sentiment_flags(company, -0.7)
+    assert "TRAMPA DE VALOR CONFIRMADA POR SENTIMIENTO MEDIÁTICO" in flags
+
+
+@pytest.mark.django_db
+def test_sentiment_flags_ignores_neutral_sentiment() -> None:
+    from apps.filings.models import Company
+
+    company = Company.objects.create(ticker="CALM")
+    _create_fy_history(company, [100.0, 101.0, 102.0, 103.0, 104.0, 105.0])
+    assert sentiment_flags(company, -0.1) == ""
+    assert sentiment_flags(company, None) == ""
+
+
+@pytest.mark.django_db
+def test_sentiment_flags_toxic_but_healthy_growth_silent() -> None:
+    from apps.filings.models import Company
+
+    company = Company.objects.create(ticker="GROWX")
+    _create_fy_history(company, [100.0, 125.0, 156.0, 195.0, 244.0, 305.0])
+    _create_cash(company, "2024-12-31", ocf=5e9, capex=1e9)
+    assert sentiment_flags(company, -0.5) == ""

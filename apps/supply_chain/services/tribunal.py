@@ -507,11 +507,16 @@ def run_tribunal(ticker: str, *, model: str | None = None) -> TribunalResult:
     prompts = load_prompts()
     quant = _sanitize_report(run_quant(ticker, model=model, prompts=prompts), role="quant")
     from apps.filings.models import Company
-    from apps.fundamentals.services.derivatives import system_flags
+    from apps.fundamentals.services.derivatives import sentiment_flags, system_flags
 
     company = Company.objects.filter(ticker=ticker.upper()).first()
     if company is not None:
         quant += system_flags(company)
+        from apps.nlp.models import CompanySentiment
+
+        latest = CompanySentiment.objects.filter(company=company).first()
+        if latest is not None:
+            quant += sentiment_flags(company, latest.sentiment_score)
     supply = _sanitize_report(run_supply(ticker, model=model, prompts=prompts), role="supply")
     geo = _sanitize_report(
         run_geopolitical(ticker, model=model, prompts=prompts), role="geopolitical"
