@@ -8,6 +8,7 @@ __pycache__/
 *.sqlite3
 staticfiles/
 data/
+universe*.txt
 .gstack/
 opencode.json
 .agents/
