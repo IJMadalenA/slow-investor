@@ -40,7 +40,15 @@ PROMPTS_FILE = (
 
 # Fallbacks embebidos si el JSON no existe o no tiene el nodo. Mantener
 # sincronizados con el workflow n8n (check_n8n_sync vigila el flujo vivo).
-FALLBACK_SYSTEMS: dict[str, str] = {
+GROUNDING_RULE = (
+    "CRITICAL GROUNDING RULE: You are strictly forbidden from inventing, "
+    "inferring, estimating, or calculating your own financial metrics. You must "
+    "ONLY use the exact numbers explicitly provided in the verified quantitative "
+    "report. Never contradict the verified metrics. If the verified operating "
+    "margin is positive, you cannot claim it is negative to suit your narrative."
+)
+
+_BASE_FALLBACK_SYSTEMS: dict[str, str] = {
     "Quant Analyst": (
         "Eres un analista cuantitativo institucional frío y despiadado. Revisa el "
         "Piotroski F-Score, el Altman Z-Score y la valuación. Tu único trabajo es "
@@ -126,9 +134,13 @@ FALLBACK_SYSTEMS: dict[str, str] = {
         "3. RESTRICCIÓN SECTORIAL (si está presente) tiene prioridad ABSOLUTA sobre "
         "reglas generales; verifica cumplirla y elige el nivel más cercano que la "
         "respete de la escala oficial.\n"
-        "4. CRITICAL: You MUST strictly obey any [SYSTEM FLAG] directives in the "
+        "        4. CRITICAL: You MUST strictly obey any [SYSTEM FLAG] directives in the "
         "Quant Report regarding rating caps."
     ),
+}
+
+FALLBACK_SYSTEMS: dict[str, str] = {
+    name: system + "\n\n" + GROUNDING_RULE for name, system in _BASE_FALLBACK_SYSTEMS.items()
 }
 
 FALLBACK_TEXTS: dict[str, str] = {

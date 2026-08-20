@@ -130,3 +130,37 @@ def test_supply_chain_urls_point_internal(workflows) -> None:
                 assert "localhost" not in url, (
                     f"{name}: nodo {node['name']} apunta a localhost (debe usar web:/mcp:)"
                 )
+
+
+def test_tribunal_agents_carry_grounding_rule(workflows) -> None:
+    """F32.3: los 5 agentes del tribunal viven con la regla anti-alucinación.
+
+    Guarda la fuente de verdad del flujo n8n VIVO (no solo el fallback Python):
+    el Devil alucinó un margen del -24.34% contra el 24.0% verificado.
+    """
+    wf = dict(workflows).get("02_investment_committee.json")
+    assert wf is not None, "falta 02_investment_committee.json"
+    agents = {
+        node["name"]: node
+        for node in wf["nodes"]
+        if node["type"] == "@n8n/n8n-nodes-langchain.agent"
+        and node["name"]
+        in {
+            "Quant Analyst",
+            "Supply Auditor",
+            "Devil's Advocate",
+            "Geopolitical Analyst",
+            "CIO Verdict",
+        }
+    }
+    assert set(agents) == {
+        "Quant Analyst",
+        "Supply Auditor",
+        "Devil's Advocate",
+        "Geopolitical Analyst",
+        "CIO Verdict",
+    }
+    for name, node in agents.items():
+        system = node.get("parameters", {}).get("options", {}).get("systemMessage", "")
+        assert "CRITICAL GROUNDING RULE" in system, f"02: nodo {name} sin grounding rule"
+        assert "Never contradict the verified metrics" in system, name

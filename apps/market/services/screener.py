@@ -101,7 +101,23 @@ def _fcf_yield(metrics: dict[str, Any], price: float | None) -> float | None:
     return None
 
 
+def _passes_firewall(metrics: dict[str, Any]) -> bool:
+    """Cortafuegos matemático (F32.3): mata falsos positivos de ingesta corrupta.
+
+    NTNX/RGEN: la ingesta SEC falló y produjo métricas imposibles (market cap
+    nulo o D/E negativo por equity negativo). Sin saneamiento fiable, descartar
+    es la única defensa: sin datos verificables no hay inversión.
+    """
+    market_cap = metrics.get("marketCapTTM")
+    if market_cap is None or float(market_cap) <= 0:
+        return False
+    debt = metrics.get("debtToEquityTTM")
+    return not (debt is not None and float(debt) < 0)
+
+
 def _passes_filters(metrics: dict[str, Any], price: float | None) -> bool:
+    if not _passes_firewall(metrics):
+        return False
     fcf_yield = _fcf_yield(metrics, price)
     debt = metrics.get("debtToEquityTTM")
     growth = metrics.get("revenueGrowthTTMYoy")
@@ -138,7 +154,9 @@ def screen_market(*, limit: int = 100) -> list[dict[str, Any]]:
             continue
         time.sleep(RATE_LIMIT_DELAYS["fmp"])
         metrics = _get_metrics(symbol)
-        if metrics and _passes_filters(metrics, row.get("price")):
+        if metrics and _passes_filters(
+            {**metrics, "marketCapTTM": row.get("marketCap")}, row.get("price")
+        ):
             survivors.append({**row, **metrics})
     return survivors
 
@@ -181,7 +199,7 @@ def enrich_metrics(tickers: list[str]) -> dict[str, dict[str, Any]]:
         company = Company.objects.filter(ticker=symbol).first()
         if company is not None:
             metrics = _db_metrics(company)
-            if metrics is not None:
+            if metrics is not None and _passes_firewall(metrics):
                 out[symbol] = metrics
     return out
 

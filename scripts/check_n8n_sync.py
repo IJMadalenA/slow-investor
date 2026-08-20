@@ -17,10 +17,10 @@ WORKFLOWS_DIR = Path(__file__).resolve().parent.parent / "n8n_workflows"
 
 # nombre del archivo repo -> nombre del workflow vivo en DB
 REPO_TO_LIVE = {
-    "01_daily_ingestion.json": "Daily SEC Ingestion + Ratios",
-    "02_investment_committee.json": "Investment Committee",
-    "03_portfolio_monitor.json": "Portfolio Monitor",
-    "04_ticker_ingestion.json": "Ticker Ingestion",
+    "01_daily_ingestion.json": "1 - Daily SEC Ingestion + Ratios",
+    "02_investment_committee.json": "2 - Investment Committee",
+    "03_portfolio_monitor.json": "3 - Portfolio Monitor",
+    "04_ticker_ingestion.json": "4 - Ticker Ingestion",
 }
 
 CRITICAL_PARAMS = {

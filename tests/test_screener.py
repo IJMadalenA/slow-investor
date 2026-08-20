@@ -46,6 +46,16 @@ def test_screen_market_api_side_filters() -> None:
     assert "apikey=test-fmp-key" in url
 
 
+def test_passes_firewall() -> None:
+    """Cortafuegos matemático (F32.3): cap nulo/negativo o D/E negativo = fuera."""
+    assert svc._passes_firewall({"marketCapTTM": 1e9, "debtToEquityTTM": 0.5})
+    assert svc._passes_firewall({"marketCapTTM": 1e9})
+    assert not svc._passes_firewall({"marketCapTTM": None, "debtToEquityTTM": 0.5})
+    assert not svc._passes_firewall({"marketCapTTM": 0, "debtToEquityTTM": 0.5})
+    assert not svc._passes_firewall({"marketCapTTM": -100.0, "debtToEquityTTM": 0.5})
+    assert not svc._passes_firewall({"marketCapTTM": 1e9, "debtToEquityTTM": -0.5})
+
+
 @override_settings(FMP_API_KEY="test-fmp-key")
 @respx.mock
 def test_screen_market_degrades_to_post_filter(monkeypatch) -> None:
@@ -58,6 +68,7 @@ def test_screen_market_degrades_to_post_filter(monkeypatch) -> None:
                 json=[
                     {"symbol": "GOOD", "marketCap": 5e9, "price": 50.0},
                     {"symbol": "BAD", "marketCap": 2e9, "price": 20.0},
+                    {"symbol": "NOCAP", "marketCap": None, "price": 10.0},
                 ],
             ),
         ]
@@ -84,6 +95,19 @@ def test_screen_market_degrades_to_post_filter(monkeypatch) -> None:
                     "debtToEquityTTM": 2.0,
                     "revenueGrowthTTMYoy": 0.05,
                     "grossProfitMarginTTM": 0.2,
+                }
+            ],
+        )
+    )
+    respx.get("https://financialmodelingprep.com/api/v3/key-metrics-ttm/NOCAP").mock(
+        return_value=httpx.Response(
+            200,
+            json=[
+                {
+                    "fcfYieldTTM": 0.12,
+                    "debtToEquityTTM": 0.5,
+                    "revenueGrowthTTMYoy": 0.15,
+                    "grossProfitMarginTTM": 0.4,
                 }
             ],
         )
@@ -221,8 +245,21 @@ def test_screen_from_universe_applies_filters(monkeypatch) -> None:
         shares=50,
         price=10,
     )
+    # ZOMBIE: equity negativa → D/E < 0; métricas buenas pero la ingesta es basura
+    _seed(
+        "ZOMBIE",
+        revenue=1000,
+        prev=800,
+        gross=400,
+        liab=500,
+        equity=-1000,
+        ocf=120,
+        capex=20,
+        shares=50,
+        price=10,
+    )
 
-    rows = svc.screen_from_universe(["GOOD", "MEH"])
+    rows = svc.screen_from_universe(["GOOD", "MEH", "ZOMBIE"])
     assert [r["symbol"] for r in rows] == ["GOOD"]
     assert rows[0]["fcfYieldTTM"] == pytest.approx(0.2)
 
@@ -231,8 +268,52 @@ def test_screen_from_universe_applies_filters(monkeypatch) -> None:
 def test_enrich_metrics_from_db(monkeypatch) -> None:
     from apps.filings.models import Company
     from apps.fundamentals.models import Statement
+    from apps.market.models import DailyPrice
 
     company = Company.objects.create(ticker="AAPL")
+    Statement.objects.create(
+        company=company,
+        statement_type="income",
+        period_end="2025-09-28",
+        fiscal_period="FY",
+        data={
+            "total_revenue": 1000,
+            "total_gross_profit": 400,
+            "weighted_ave_diluted_shares_os": 100,
+        },
+    )
+    Statement.objects.create(
+        company=company,
+        statement_type="balance",
+        period_end="2025-09-28",
+        fiscal_period="FY",
+        data={"total_liabilities": 500, "total_equity": 1000},
+    )
+    Statement.objects.create(
+        company=company,
+        statement_type="cash",
+        period_end="2025-09-28",
+        fiscal_period="FY",
+        data={
+            "net_cash_from_operating_activities": 120,
+            "purchase_of_plant_property_and_equipment": 20,
+        },
+    )
+    DailyPrice.objects.create(company=company, trade_date="2025-09-28", close=150.0)
+    out = svc.enrich_metrics(["AAPL"])
+    assert out["AAPL"]["grossProfitMarginTTM"] == pytest.approx(0.4)
+    assert out["AAPL"]["debtToEquityTTM"] == pytest.approx(0.5)
+    assert out["AAPL"]["marketCapTTM"] == pytest.approx(15000.0)
+    assert out["AAPL"]["fcfYieldTTM"] == pytest.approx(100 / 15000.0)
+
+
+@pytest.mark.django_db
+def test_enrich_metrics_firewall_drops_null_market_cap() -> None:
+    """Sin precio local no hay cap verificable: la tabla lo omite (NTNX/RGEN)."""
+    from apps.filings.models import Company
+    from apps.fundamentals.models import Statement
+
+    company = Company.objects.create(ticker="NTNX")
     Statement.objects.create(
         company=company,
         statement_type="income",
@@ -257,10 +338,7 @@ def test_enrich_metrics_from_db(monkeypatch) -> None:
             "purchase_of_plant_property_and_equipment": 20,
         },
     )
-    out = svc.enrich_metrics(["AAPL"])
-    assert out["AAPL"]["grossProfitMarginTTM"] == pytest.approx(0.4)
-    assert out["AAPL"]["debtToEquityTTM"] == pytest.approx(0.5)
-    assert out["AAPL"]["fcfYieldTTM"] is None  # sin precio no hay yield
+    assert svc.enrich_metrics(["NTNX"]) == {}
 
 
 @override_settings(FMP_API_KEY="test-fmp-key")

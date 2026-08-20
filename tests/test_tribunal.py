@@ -323,6 +323,26 @@ def test_prompts_contain_calibration_rules() -> None:
     assert "ERROR" not in prompts["CIO Verdict"]["text"]
 
 
+def test_grounding_rule_in_all_agent_prompts() -> None:
+    """F32.3: los 5 agentes deben citar SOLO métricas verificadas (anti-alucinación)."""
+    prompts = tvl.load_prompts()
+    for name in (
+        "Quant Analyst",
+        "Supply Auditor",
+        "Geopolitical Analyst",
+        "Devil's Advocate",
+        "CIO Verdict",
+    ):
+        assert "CRITICAL GROUNDING RULE" in prompts[name]["system"], name
+        assert (
+            "forbidden from inventing, inferring, estimating, or calculating"
+            in prompts[name]["system"]
+        ), name
+        assert "only use the exact numbers" in prompts[name]["system"].lower(), name
+        assert "Never contradict the verified metrics" in prompts[name]["system"], name
+        assert "CRITICAL GROUNDING RULE" in tvl.FALLBACK_SYSTEMS[name], name
+
+
 @pytest.mark.parametrize(
     ("report", "role", "expected"),
     [
