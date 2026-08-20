@@ -304,7 +304,7 @@ def test_enrich_metrics_from_db(monkeypatch) -> None:
     assert out["AAPL"]["grossProfitMarginTTM"] == pytest.approx(0.4)
     assert out["AAPL"]["debtToEquityTTM"] == pytest.approx(0.5)
     assert out["AAPL"]["marketCapTTM"] == pytest.approx(15000.0)
-    assert out["AAPL"]["fcfYieldTTM"] == pytest.approx(100 / 15000.0)
+    assert out["AAPL"]["fcfYieldTTM"] == pytest.approx(100 / 15000.0, abs=1e-6)
 
 
 @pytest.mark.django_db

@@ -31,21 +31,42 @@ class EntityEntry:
 
 
 def fetch_entity_map() -> dict[str, EntityEntry]:
-    """Mapa ticker -> EntityEntry de SEC. Lanza UpstreamError si el fetch agota reintentos."""
+    """Mapa ticker -> EntityEntry de SEC. Lanza UpstreamError si el fetch agota reintentos.
+
+    Formato real del endpoint: {"fields": ["cik","name","ticker","exchange"],
+    "data": [[320193, "Apple Inc.", "AAPL", "Nasdaq"], ...]}. Los índices se
+    derivan del array fields para sobrevivir reordenaciones futuras de la SEC.
+    """
 
     def fetcher() -> dict[str, EntityEntry]:
         resp = httpx.get(SEC_ENTITIES_URL, headers=SEC_USER_AGENT, timeout=30)
         resp.raise_for_status()
-        raw: dict[str, Any] = resp.json()
+        raw = resp.json()
+        if not isinstance(raw, dict) or "fields" not in raw or "data" not in raw:
+            raise RuntimeError("SEC entity map: payload inesperado (se esperaba fields/data)")
+        fields = raw["fields"]
+        if not isinstance(fields, list):
+            raise RuntimeError("SEC entity map: fields no es una lista de columnas")
+        try:
+            idx = {name: fields.index(name) for name in ("cik", "name", "ticker", "exchange")}
+        except ValueError as exc:
+            raise RuntimeError(f"SEC entity map: columna faltante en fields: {exc}") from exc
+
+        def pick(row: list[Any], name: str) -> Any:
+            pos = idx[name]
+            return row[pos] if pos < len(row) else None
+
         out: dict[str, EntityEntry] = {}
-        for item in raw.values():
-            ticker = str(item.get("ticker") or "").strip().upper()
+        for row in raw["data"]:
+            if not isinstance(row, list):
+                continue
+            ticker = str(pick(row, "ticker") or "").strip().upper()
             if not ticker or len(ticker) > 16:
                 continue
             out[ticker] = EntityEntry(
-                name=str(item.get("name") or item.get("title") or "")[:255],
-                cik=str(item.get("cik") or "").zfill(10)[:10],
-                exchange=str(item.get("exchange") or "")[:16],
+                name=str(pick(row, "name") or "")[:255],
+                cik=str(pick(row, "cik") or "").zfill(10)[:10],
+                exchange=str(pick(row, "exchange") or "")[:16],
             )
         return out
 

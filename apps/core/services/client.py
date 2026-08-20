@@ -59,7 +59,7 @@ def fetch_cached[T](
             payload = fetcher()
         except Exception as exc:
             last_exc = exc
-            logger.warning("openbb fetch failed (attempt %d/%d): %s", attempt + 1, retries, exc)
+            logger.warning("fetch failed (attempt %d/%d): %s", attempt + 1, retries, exc)
             time.sleep(base_delay * (2**attempt))
             continue
         if payload is None:

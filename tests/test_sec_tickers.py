@@ -1,4 +1,8 @@
-"""Tests de la ingesta del mapa de entidades SEC (F33)."""
+"""Tests de la ingesta del mapa de entidades SEC (F33).
+
+Los mocks replican EXACTAMENTE la respuesta real de
+company_tickers_exchange.json: {"fields": [...], "data": [[...], ...]}.
+"""
 
 from __future__ import annotations
 
@@ -10,14 +14,18 @@ import respx
 from django.core.management import call_command
 from django.core.management.base import CommandError
 
+from apps.core.services.client import UpstreamError
 from apps.filings.models import Company
 from apps.filings.services import sec_tickers as svc
 
 ENTITIES_URL = "https://www.sec.gov/files/company_tickers_exchange.json"
 
 SAMPLE = {
-    "0": {"cik": 320193, "name": "Apple Inc.", "ticker": "AAPL", "exchange": "Nasdaq"},
-    "1": {"cik": 789019, "name": "Microsoft Corp", "ticker": "MSFT", "exchange": "Nasdaq"},
+    "fields": ["cik", "name", "ticker", "exchange"],
+    "data": [
+        [320193, "Apple Inc.", "AAPL", "Nasdaq"],
+        [789019, "Microsoft Corp", "MSFT", "Nasdaq"],
+    ],
 }
 
 
@@ -29,7 +37,7 @@ def _clear_cache() -> None:
 
 
 @respx.mock
-def test_fetch_entity_map_parses_and_uppercases() -> None:
+def test_fetch_entity_map_parses_real_sec_shape() -> None:
     respx.get(ENTITIES_URL).mock(return_value=httpx.Response(200, json=SAMPLE))
     entities = svc.fetch_entity_map()
     assert entities["AAPL"] == svc.EntityEntry(
@@ -43,6 +51,38 @@ def test_fetch_entity_map_sends_institutional_ua() -> None:
     respx.get(ENTITIES_URL).mock(return_value=httpx.Response(200, json=SAMPLE))
     svc.fetch_entity_map()
     assert "slow-investor" in respx.calls[0].request.headers["User-Agent"]
+
+
+@respx.mock
+def test_fetch_entity_map_tolerates_column_reorder() -> None:
+    """Los índices se derivan de fields: un cambio de orden no rompe el parseo."""
+    payload = {
+        "fields": ["ticker", "exchange", "name", "cik"],
+        "data": [["AAPL", "Nasdaq", "Apple Inc.", 320193]],
+    }
+    respx.get(ENTITIES_URL).mock(return_value=httpx.Response(200, json=payload))
+    entities = svc.fetch_entity_map()
+    assert entities["AAPL"] == svc.EntityEntry(
+        name="Apple Inc.", cik="0000320193", exchange="Nasdaq"
+    )
+
+
+@respx.mock
+def test_fetch_entity_map_rejects_non_dict_payload(monkeypatch) -> None:
+    monkeypatch.setattr("apps.core.services.client.time.sleep", lambda s: None)
+    respx.get(ENTITIES_URL).mock(return_value=httpx.Response(200, json=[[1, 2, 3]]))
+    with pytest.raises(UpstreamError):
+        svc.fetch_entity_map()
+
+
+@respx.mock
+def test_fetch_entity_map_rejects_missing_columns(monkeypatch) -> None:
+    monkeypatch.setattr("apps.core.services.client.time.sleep", lambda s: None)
+    respx.get(ENTITIES_URL).mock(
+        return_value=httpx.Response(200, json={"fields": ["cik"], "data": [[1]]})
+    )
+    with pytest.raises(UpstreamError):
+        svc.fetch_entity_map()
 
 
 @pytest.mark.django_db
