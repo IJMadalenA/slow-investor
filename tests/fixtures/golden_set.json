@@ -1,6 +1,6 @@
 {
   "name": "F23 golden set — tribunal calibration",
-  "version": 1,
+  "version": 2,
   "adjacency": "1 nivel (margen de vecindad sobre el veredicto primario)",
   "tickers": [
     {"ticker": "MSFT", "expected": ["STRONG_BUY", "BUY"], "category": "bunker"},
@@ -39,7 +39,7 @@
     {"ticker": "PARA", "expected": ["WEAK_SELL", "SELL"], "category": "dinosaur"},
     {"ticker": "WBD", "expected": ["WEAK_SELL", "SELL"], "category": "dinosaur"},
     {"ticker": "AMC", "expected": ["TOXIC", "SELL"], "category": "zombie"},
-    {"ticker": "GME", "expected": ["TOXIC", "SELL"], "category": "zombie"},
+    {"ticker": "GME", "expected": ["SELL"], "category": "zombie"},
     {"ticker": "PTON", "expected": ["TOXIC", "SELL"], "category": "zombie"},
     {"ticker": "BYND", "expected": ["TOXIC", "SELL"], "category": "zombie"},
     {"ticker": "CVNA", "expected": ["TOXIC", "SELL"], "category": "zombie"},
@@ -52,6 +52,10 @@
     {"ticker": "GS", "expected": ["BUY", "STRONG_BUY"], "category": "gics_stress"},
     {"ticker": "NVDA", "expected": ["BUY", "SPECULATIVE_BUY"], "category": "gics_stress"},
     {"ticker": "LMT", "expected": ["BUY", "SPECULATIVE_BUY"], "category": "gics_stress"},
-    {"ticker": "TSLA", "expected": ["SPECULATIVE_BUY"], "category": "gics_stress"}
+    {"ticker": "TSLA", "expected": ["SPECULATIVE_BUY"], "category": "gics_stress"},
+    {"ticker": "CROX", "expected": ["BUY"], "category": "bunker"},
+    {"ticker": "MLI", "expected": ["BUY"], "category": "bunker"},
+    {"ticker": "ACMR", "expected": ["SELL", "WEAK_SELL"], "category": "gics_stress"},
+    {"ticker": "FIX", "expected": ["BUY"], "category": "asymmetric_growth"}
   ]
 }

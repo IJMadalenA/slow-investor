@@ -7,41 +7,15 @@ Ejemplos:
 
 from __future__ import annotations
 
-import logging
 from typing import IO, cast
 
 from django.core.management.base import BaseCommand, CommandError
 from rich.console import Console
 from rich.table import Table
 
+from apps.core.utils.logs import restore_log_levels, silence_transport_logs
 from apps.market.services import screener as svc
 from apps.market.services.screener import enrich_metrics, screen_from_universe, screen_market
-
-_NOISY_LOGGERS = (
-    "httpx",
-    "httpcore",
-    "urllib3",
-    "openbb",
-    "openbb_core",
-    "asyncio",
-    "apps.core.services.client",
-    "apps.filings.services.profile",
-    "apps.filings.services.ingestion",
-)
-
-
-def _silence_transport_logs() -> dict[str, int]:
-    previous: dict[str, int] = {}
-    for name in _NOISY_LOGGERS:
-        lg = logging.getLogger(name)
-        previous[name] = lg.level
-        lg.setLevel(logging.CRITICAL)
-    return previous
-
-
-def _restore_log_levels(previous: dict[str, int]) -> None:
-    for name, level in previous.items():
-        logging.getLogger(name).setLevel(level)
 
 
 def _fmt_billions(value: float | None) -> str:
@@ -101,11 +75,11 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
-        previous = _silence_transport_logs()
+        previous = silence_transport_logs()
         try:
             self._run(options)
         finally:
-            _restore_log_levels(previous)
+            restore_log_levels(previous)
 
     def _run(self, options) -> None:
         console = Console(file=cast(IO[str], self.stdout))

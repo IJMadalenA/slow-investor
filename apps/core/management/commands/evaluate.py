@@ -11,7 +11,6 @@ Los logs HTTP/upstream se silencian para no ensuciar la interfaz.
 
 from __future__ import annotations
 
-import logging
 from typing import IO, cast
 
 from django.core.management.base import BaseCommand, CommandError
@@ -20,6 +19,7 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
+from apps.core.utils.logs import restore_log_levels, silence_transport_logs
 from apps.supply_chain.management.commands.calibrate_tribunal import ensure_data
 from apps.supply_chain.services.tribunal import expand_rationale, run_tribunal
 
@@ -32,39 +32,6 @@ VERDICT_COLORS = {
     "TOXIC": "red",
     "UNPARSEABLE": "magenta",
 }
-
-_NOISY_LOGGERS = (
-    "httpx",
-    "httpcore",
-    "urllib3",
-    "openbb",
-    "openbb_core",
-    "asyncio",
-    # Cascada e ingesta: los fallos de provider individuales (FMP 402/429)
-    # se recuperan en silencio por el siguiente eslabón; solo interesa el
-    # error final (CommandError), nunca los warnings de la cascada.
-    "apps.core.services.client",
-    "apps.market.services.prices",
-    "apps.fundamentals.services.statements",
-    "apps.filings.services.profile",
-    "apps.filings.services.ingestion",
-    "apps.supply_chain.management.commands.calibrate_tribunal",
-)
-
-
-def _silence_transport_logs() -> dict[str, int]:
-    """Silencia loggers ruidosos y devuelve sus niveles previos (restaurables)."""
-    previous: dict[str, int] = {}
-    for name in _NOISY_LOGGERS:
-        lg = logging.getLogger(name)
-        previous[name] = lg.level
-        lg.setLevel(logging.CRITICAL)
-    return previous
-
-
-def _restore_log_levels(previous: dict[str, int]) -> None:
-    for name, level in previous.items():
-        logging.getLogger(name).setLevel(level)
 
 
 def _fmt_money(value: float | None) -> str:
@@ -149,11 +116,11 @@ class Command(BaseCommand):
         parser.add_argument("--model", type=str, default=None, help="override del modelo LLM")
 
     def handle(self, *args, **options):
-        previous = _silence_transport_logs()
+        previous = silence_transport_logs()
         try:
             self._run(options)
         finally:
-            _restore_log_levels(previous)
+            restore_log_levels(previous)
 
     def _run(self, options) -> None:
         console = Console(file=cast(IO[str], self.stdout))

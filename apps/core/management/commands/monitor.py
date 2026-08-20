@@ -21,6 +21,7 @@ from rich.console import Console
 from rich.table import Table
 from rich.text import Text
 
+from apps.core.utils.logs import restore_log_levels, silence_transport_logs
 from apps.supply_chain.management.commands.calibrate_tribunal import ensure_data
 from apps.supply_chain.services.tribunal import run_tribunal
 
@@ -28,36 +29,6 @@ WATCHLIST_PATH = Path(__file__).resolve().parents[4] / "tests" / "fixtures" / "w
 
 SELL_LEVELS = {"SELL", "TOXIC"}
 SENTIMENT_PANIC = -0.5
-
-_NOISY_LOGGERS = (
-    "httpx",
-    "httpcore",
-    "urllib3",
-    "openbb",
-    "openbb_core",
-    "asyncio",
-    "apps.core.services.client",
-    "apps.market.services.prices",
-    "apps.fundamentals.services.statements",
-    "apps.filings.services.profile",
-    "apps.filings.services.ingestion",
-    "apps.supply_chain.management.commands.calibrate_tribunal",
-)
-
-
-def _silence_transport_logs() -> dict[str, int]:
-    """Silencia loggers ruidosos y devuelve sus niveles previos (restaurables)."""
-    previous: dict[str, int] = {}
-    for name in _NOISY_LOGGERS:
-        lg = logging.getLogger(name)
-        previous[name] = lg.level
-        lg.setLevel(logging.ERROR)
-    return previous
-
-
-def _restore_log_levels(previous: dict[str, int]) -> None:
-    for name, level in previous.items():
-        logging.getLogger(name).setLevel(level)
 
 
 def _load_watchlist() -> list[str]:
@@ -98,11 +69,11 @@ class Command(BaseCommand):
         parser.add_argument("--model", type=str, default=None, help="override del modelo LLM")
 
     def handle(self, *args, **options):
-        previous = _silence_transport_logs()
+        previous = silence_transport_logs(level=logging.ERROR)
         try:
             self._run(options)
         finally:
-            _restore_log_levels(previous)
+            restore_log_levels(previous)
 
     def _run(self, options) -> None:
         console = Console(file=cast(IO[str], self.stdout))
