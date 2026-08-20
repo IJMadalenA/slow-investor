@@ -224,3 +224,67 @@ def test_summarize_dependencies_compact() -> None:
 
 def test_summarize_dependencies_empty() -> None:
     assert svc.summarize_dependencies(svc.RiskExtraction()) == ""
+
+
+def test_schema_legal_risks_has_strict_description() -> None:
+    desc = svc.RiskExtraction.model_fields["legal_risks"].description or ""
+    assert "Item 3" in desc
+    assert "hypothetical" in desc
+    assert "empty list" in desc
+
+
+def test_system_prompt_is_ruthless_about_legal_risks() -> None:
+    assert "ruthless corporate auditor" in svc.SYSTEM_PROMPT
+    assert "Empty arrays are perfectly acceptable" in svc.SYSTEM_PROMPT
+    assert "ACTIVE proceedings from Item 3 ONLY" in svc.SYSTEM_PROMPT
+
+
+@pytest.mark.django_db
+def test_legal_risks_forced_empty_without_item_3(monkeypatch) -> None:
+    # F31.5: LLM alucina riesgos hipotéticos, pero sin Item 3 se fuerzan a [].
+    company = Company.objects.create(ticker="NOLEGAL")
+    record = Filing10K.objects.create(
+        company=company,
+        accession_number="acc",
+        filing_date=date(2025, 2, 10),
+        item_1_text="Our single-source supplier of gallium is in China.",
+        item_1a_text="Customer concentration: 80% of sales to one client.",
+        item_3_legal="",
+        item_7_mda="MD&A.",
+    )
+    monkeypatch.setattr(
+        "apps.supply_chain.services.risk_extractor.complete_json",
+        lambda system, user, *, model=None: {
+            "customers": [{"name": "Big Client", "concentration_pct": 80}],
+            "suppliers": [],
+            "legal_risks": [
+                {"description": "could suffer a cyberattack", "severity": "high"},
+                {"description": "environmental contingencies", "severity": "medium"},
+            ],
+        },
+    )
+    result = svc.extract_dependencies(record)
+    assert result.legal_risks == []
+    assert result.customers[0].concentration_pct == 80
+
+
+@pytest.mark.django_db
+def test_force_flag_bypasses_cache(monkeypatch) -> None:
+    record = _record()
+    calls = {"n": 0}
+
+    def fake_complete(system: str, user: str, *, model: str | None) -> dict:
+        calls["n"] += 1
+        return {
+            "customers": [{"name": "U.S. Government", "concentration_pct": 72}],
+            "suppliers": [],
+            "legal_risks": [],
+        }
+
+    monkeypatch.setattr("apps.supply_chain.services.risk_extractor.complete_json", fake_complete)
+    svc.extract_dependencies(record)
+    assert calls["n"] == 1
+    svc.extract_dependencies(record)
+    assert calls["n"] == 1  # caché
+    svc.extract_dependencies(record, force=True)
+    assert calls["n"] == 2  # --force re-evalúa

@@ -71,6 +71,11 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--ticker", type=str, required=True, help="ticker a analizar")
         parser.add_argument("--model", type=str, default=None, help="override del modelo LLM")
+        parser.add_argument(
+            "--force",
+            action="store_true",
+            help="ignora dependencies_json cacheado y re-evalúa el LLM",
+        )
 
     def handle(self, *args, **options):
         previous = _silence_transport_logs()
@@ -124,10 +129,14 @@ class Command(BaseCommand):
         console.print()
         if console.is_terminal:
             with console.status("[bold]Extrayendo dependencias (LLM)...[/bold]"):
-                deps = extract_dependencies(record, model=options["model"]).model_dump()
+                deps = extract_dependencies(
+                    record, model=options["model"], force=options["force"]
+                ).model_dump()
         else:
             console.print("[bold]Extrayendo dependencias (LLM)...[/bold]")
-            deps = extract_dependencies(record, model=options["model"]).model_dump()
+            deps = extract_dependencies(
+                record, model=options["model"], force=options["force"]
+            ).model_dump()
 
         console.print(
             Panel(Text("DEPENDENCIAS ESTRUCTURALES", style="bold"), border_style="bright_black")

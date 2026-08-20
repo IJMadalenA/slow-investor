@@ -79,7 +79,7 @@ def test_analyze_10k_command_output(monkeypatch) -> None:
     )
     monkeypatch.setattr(
         "apps.nlp.management.commands.analyze_10k.extract_dependencies",
-        lambda record, model=None: RiskExtraction(
+        lambda record, model=None, force=False: RiskExtraction(
             customers=[CustomerDependency(name="US Gov", concentration_pct=74, evidence="Item 1")],
             suppliers=[SupplierDependency(name="China RE", bottleneck="single source")],
             legal_risks=[LegalRisk(description="patent suit", severity="high")],

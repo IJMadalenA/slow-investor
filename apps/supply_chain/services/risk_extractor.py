@@ -66,25 +66,48 @@ class SupplierDependency(BaseModel):
 
 
 class LegalRisk(BaseModel):
-    description: str
-    severity: Literal["low", "medium", "high"] = "low"
+    description: str = Field(
+        description=(
+            "Brief description of an ACTIVE litigation, lawsuit or federal "
+            "investigation mentioned in Item 3. Never a hypothetical risk."
+        )
+    )
+    severity: Literal["low", "medium", "high"] = Field(
+        default="low",
+        description="Materiality of the active proceeding, not its probability.",
+    )
 
 
 class RiskExtraction(BaseModel):
     customers: list[CustomerDependency] = Field(default_factory=list)
     suppliers: list[SupplierDependency] = Field(default_factory=list)
-    legal_risks: list[LegalRisk] = Field(default_factory=list)
+    legal_risks: list[LegalRisk] = Field(
+        default_factory=list,
+        description=(
+            "ONLY extract active, ongoing litigation, lawsuits, or federal "
+            "investigations specifically mentioned in Item 3. DO NOT include "
+            "hypothetical risks, boilerplate warnings, or general operational "
+            "threats from Item 1A. If there are no active major lawsuits, "
+            "return an empty list [] without hesitation."
+        ),
+    )
 
 
 SYSTEM_PROMPT = (
-    "You are a forensic supply-chain analyst. From 10-K excerpts containing "
-    "supply-chain and customer-concentration language, extract structured "
-    "dependencies. Respond with ONLY a JSON object matching this schema: "
+    "You are a ruthless corporate auditor. You must separate hypothetical fears "
+    "from actual bleeding lawsuits. Empty arrays are perfectly acceptable and "
+    "preferred over false positives. Do not invent or infer legal risks if "
+    "Item 3 is empty or trivial. From 10-K excerpts containing supply-chain and "
+    "customer-concentration language, extract structured dependencies. Respond "
+    "with ONLY a JSON object matching this schema: "
     '{"customers": [{"name": str, "concentration_pct": number|null, "evidence": str}], '
     '"suppliers": [{"name": str, "bottleneck": str|null, "evidence": str}], '
     '"legal_risks": [{"description": str, "severity": "low"|"medium"|"high"}]}. '
     "HARD RULES: only entities explicitly mentioned in the excerpts; "
-    "concentration_pct only when a number appears in the text; never invent."
+    "concentration_pct only when a number appears in the text; never invent. "
+    "legal_risks must reference ACTIVE proceedings from Item 3 ONLY: no "
+    "cyberattack hypotheticals, no environmental contingency boilerplate, no "
+    "Item 1A warnings."
 )
 
 
@@ -171,14 +194,18 @@ def build_dependency_payload(record: Filing10K) -> str:
     return "\n...\n".join(parts)
 
 
-def extract_dependencies(record: Filing10K, *, model: str | None = None) -> RiskExtraction:
+def extract_dependencies(
+    record: Filing10K, *, model: str | None = None, force: bool = False
+) -> RiskExtraction:
     """Clientes >10%, cuellos de proveedores y riesgos legales vía LLM.
 
     Caché idempotente en record.dependencies_json (F31.4): si ya está poblado
-    se devuelve sin tocar el LLM. Si el LLM se desvía del esquema, se devuelve
-    una extracción vacía SIN persistir (reintento en la próxima llamada).
+    se devuelve sin tocar el LLM (force=True re-evalúa). Si el LLM se desvía
+    del esquema, se devuelve una extracción vacía SIN persistir (reintento en
+    la próxima llamada). Blindaje F31.5: sin Item 3 en el texto, legal_risks
+    se fuerza a [] aunque el LLM alucine.
     """
-    if record.dependencies_json:
+    if not force and record.dependencies_json:
         try:
             return RiskExtraction.model_validate(record.dependencies_json)
         except ValidationError:
@@ -192,6 +219,8 @@ def extract_dependencies(record: Filing10K, *, model: str | None = None) -> Risk
     except ValidationError:
         logger.warning("respuesta LLM inválida contra RiskExtraction: %s", str(raw)[:200])
         return RiskExtraction()
+    if not (record.item_3_legal or "").strip():
+        extraction.legal_risks = []
     record.dependencies_json = extraction.model_dump()
     record.save(update_fields=["dependencies_json"])
     return extraction
