@@ -23,7 +23,7 @@ SP600_URL = "https://en.wikipedia.org/wiki/List_of_S%26P_600_companies"
 USER_AGENT = "SlowInvestorResearch/1.0 (research bot; contact slow.investor@example.com)"
 TIMEOUT = 30.0
 
-OUTPUT_PATH = Path(__file__).resolve().parents[5] / "universe_mid_small.txt"
+OUTPUT_PATH = Path(__file__).resolve().parents[4] / "universe_mid_small.txt"
 
 SYMBOL_RE = re.compile(r"^[A-Z][A-Z0-9.-]{0,9}$")
 TABLE_RE = re.compile(r"<table[^>]*wikitable[^>]*>(.*?)</table>", re.IGNORECASE | re.DOTALL)
