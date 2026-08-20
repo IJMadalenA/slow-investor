@@ -46,6 +46,10 @@ reglas.
 - Datos: XBRL local para derivadas (CAGR, FCF); el LLM nunca calcula
   contabilidad. Fundamentals: sec→fmp. Precios: fmp→tiingo→alpha_vantage→cboe.
 - Tiingo y Alpha Vantage solo sirven precios en openbb 4.7 (verificado).
+- Grounding rule (F32.3): los 5 agentes tienen prohibido inventar, inferir o
+  calcular métricas propias; citan SOLO las del informe cuantitativo verificado
+  y nunca pueden contradecirlas (ej. margen operativo positivo ≠ negativo).
+  Vive en los system prompts (tribunal.py + JSON n8n), no en heurística Python.
 
 ## 3. Infraestructura NLP (F28)
 

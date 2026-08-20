@@ -39,11 +39,11 @@ Formato: What / Why / Pros / Cons / Context / Depends.
 - **What:** Extracción y sanitizado del texto 10-K/20-F.
 - **Context:** Implementado: `GET /companies/{ticker}/filings/latest-10k/context` con Item 1 Business + 1A Risk Factors (con manejo de 20-F híbridos). FilingDocument persiste el texto (DB = caché).
 
-## 7. Metadatos de Company (symbol_map) — [OPEN]
+## 7. Metadatos de Company (symbol_map) — [DONE] (Fase 33 + F33.1)
 
 - **What:** Llenar cik/name/sic/exchange de Company.
 - **Why:** Hoy quedan en blanco: la respuesta de filings de SEC no incluye metadata del emisor.
-- **Context:** Descargar company_tickers.json de SEC (gratis, completo) y mapear en ingestión.
+- **Context:** `apps/filings/services/sec_tickers.py` + comando `fetch_sec_tickers`: descarga company_tickers_exchange.json (formato `{"fields": [...], "data": [[...]]}`, índices derivados dinámicamente), rellena SOLO campos vacíos con bulk_update; `--create-missing` puebla el mapa completo con bulk_create(ignore_conflicts). Fallback por ticker en profile.py sigue vigente.
 - **Depends:** Nada.
 
 ## 8. Motor matemático (Piotroski + Altman) — [DONE] (Fase 12)
@@ -67,10 +67,3 @@ Formato: What / Why / Pros / Cons / Context / Depends.
 - **What:** Batida cuantitativa del mercado: FMP stock screener directo + degradación 402/429, universo S&P 400/600, cortafuegos matemático contra ingesta corrupta.
 - **Why:** Alimentar el pipeline con candidatos deep value sin fricción manual.
 - **Context:** `apps/market/services/screener.py` (screen_market, screen_from_universe, enrich_metrics) + `fetch_universe` (Wikipedia). F32.3: `_passes_firewall` descarta cap nulo/negativo o D/E negativo (NTNX/RGEN) y grounding rule anti-alucinación en los 5 agentes del tribunal (Python + JSON n8n vivo).
-
-## 12. Ingesta de Metadatos SEC (symbol_map) — [NEXT] (Fase 33)
-
-- **What:** Comando `fetch_sec_tickers` que descarga company_tickers_exchange.json y rellena cik/name/exchange de Company en bloque.
-- **Why:** Metadatos del emisor hoy dependen de FMP (rate-limited) por ticker; el mapa SEC es gratis, completo y offline.
-- **Context:** `apps/filings/services/sec_tickers.py` + command en `apps/filings/management/commands/`. Default: solo empresas existentes (no sobrescribe campos poblados); `--create-missing` para poblar el mapa completo.
-- **Depends:** Nada.

@@ -51,6 +51,7 @@ GET  /api/v1/companies/{ticker}/valuation                        # P/E, P/B, P/S
 POST /api/v1/companies/{ticker}/supply-chain/analyze?refresh=&model=
 GET  /api/v1/companies/{ticker}/supply-chain
 GET  /api/v1/companies/{ticker}/scoring                        # Piotroski F-Score + Altman Z-Score
+POST /api/v1/nlp/headlines                                    # sentimiento de titulares (EMA + volumen)
 GET  /api/v1/portfolio/positions                               # posiciones ACTIVAS (solo lectura)
 GET  /api/v1/portfolio/positions/{ticker}                      # lotes activos de un ticker
 GET  /api/docs
@@ -76,6 +77,24 @@ sin datos duros → HOLD/ALERT por defecto.
 Golden set (benchmark, `golden_set.json`): AAPL/NVDA/ASML = FRAGILE ALERT, MSFT/AMZN = HOLD,
 FN (Fabrinet) = HIDDEN BUY. Eval T11 (3 modelos, 6 tickers): deepseek-v4-flash 66.7% a $0.024,
 qwen3-30b-a3b 66.7% a $0.090, gemini-2.5-flash 50% a $0.059 — deepseek gana en coste con igual accuracy.
+
+## Comandos
+
+```bash
+python manage.py fetch_10k --ticker MSFT          # 10-K completo + extracción NLP (Items 1/1A/3/7)
+python manage.py fetch_sec_tickers                # mapa de entidades SEC: rellena cik/name/exchange
+python manage.py fetch_sec_tickers --create-missing  # además crea filas para el universo SEC completo
+python manage.py analyze_10k --ticker MSFT        # análisis Deep NLP + dependencias estructurales
+python manage.py calibrate_tribunal --ticker MSFT # tribunal contra golden set (--batch, --model)
+python manage.py screen_market --limit 100        # batida FMP: FCF > 8%, D/E < 1, growth > 10%
+python manage.py screen_market --universe-file universe.txt  # plan B: universo local (cascada XBRL)
+python manage.py fetch_universe                   # S&P 400 + 600 desde Wikipedia → universe_mid_small.txt
+python manage.py monitor                          # Portfolio Monitor: tribunal watchlist + Telegram
+python manage.py evaluate --ticker MSFT           # francontirador: tribunal + expansión de rationale
+```
+
+`fetch_sec_tickers` usa `company_tickers_exchange.json` de la SEC (gratis, sin key)
+y solo rellena campos vacíos: no pisa metadatos enriquecidos por FMP.
 
 ## Skills Deterministas (scoring)
 
@@ -123,9 +142,10 @@ n8n (cron/orquestación) ──HTTP──▶ web (Django+Ninja) ──▶ servic
 Workflows n8n (`n8n_workflows/`): `01_daily_ingestion` (cron 02:00),
 `02_investment_committee` (tribunal multi-agente: Quant → Supply Auditor →
 Geopolitical Analyst → Devil's Advocate → CIO Verdict, tools MCP vía FastMCP :8002),
-`03_portfolio_monitor` (El Verdugo, 23:00 diario) y
+`03_portfolio_monitor` (El Verdugo, 23:00 diario),
 `04_ticker_ingestion` (ETL manual: registra empresa + precios + financials
-anuales/trimestrales + contexto 10-K).
+anuales/trimestrales + contexto 10-K) y
+`05_semantic_radar` (cron 1h: RSS Yahoo por ticker → POST /api/v1/nlp/headlines).
 
 Para añadir una empresa nueva: ejecuta el workflow "Ticker Ingestion" en n8n
 con payload `{"ticker": "ORCL"}`.
