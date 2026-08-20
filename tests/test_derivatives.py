@@ -253,6 +253,18 @@ def _create_cash(company, period_end: str, ocf: float, capex: float) -> None:
     )
 
 
+def _create_balance(company, period_end: str, liab: float, equity: float) -> None:
+    from apps.fundamentals.models import Statement
+
+    Statement.objects.create(
+        company=company,
+        statement_type="balance",
+        period_end=period_end,
+        fiscal_period="FY",
+        data={"total_liabilities": liab, "total_equity": equity},
+    )
+
+
 @pytest.mark.django_db
 def test_system_flags_value_trap_caps_rating() -> None:
     from apps.filings.models import Company
@@ -283,10 +295,63 @@ def test_system_flags_hypergrowth_wins_over_flat() -> None:
 
     company = Company.objects.create(ticker="HYPE")
     _create_fy_history(company, [40.0, 70.0, 122.0, 214.0, 214.0, 214.0])
+    _create_balance(company, "2024-12-31", liab=50.0, equity=100.0)
     flags = system_flags(company)
     assert "VOLATILE HYPERGROWTH TRAJECTORY" in flags
     assert "SPECULATIVE_BUY IS PERMITTED" in flags
     assert "VALUE TRAP" not in flags
+
+
+@pytest.mark.django_db
+def test_system_flags_hypergrowth_blocked_by_debt() -> None:
+    # F34.2: WBD-style — 5Y alto con D/E 175.2% no recibe pase de hipercrecimiento.
+    from apps.filings.models import Company
+
+    company = Company.objects.create(ticker="HYPEDEBT")
+    _create_fy_history(company, [40.0, 70.0, 122.0, 214.0, 214.0, 214.0])
+    _create_balance(company, "2024-12-31", liab=175.2, equity=100.0)
+    flags = system_flags(company)
+    assert "VOLATILE HYPERGROWTH" not in flags
+    assert "SPECULATIVE_BUY" not in flags
+
+
+@pytest.mark.django_db
+def test_system_flags_hypergrowth_blocked_by_weak_3y() -> None:
+    # F34.2: regresión WBD — 5Y artefacto de fusión, 3Y 3.3%, 1Y plano.
+    from apps.filings.models import Company
+
+    company = Company.objects.create(ticker="WBDX")
+    _create_fy_history(company, [40.0, 95.0, 100.0, 110.3, 110.3, 110.3])
+    _create_balance(company, "2024-12-31", liab=50.0, equity=100.0)
+    flags = system_flags(company)
+    assert "VOLATILE HYPERGROWTH" not in flags
+    assert "SPECULATIVE_BUY" not in flags
+    assert flags == ""
+
+
+@pytest.mark.django_db
+def test_system_flags_hypergrowth_blocked_by_missing_balance() -> None:
+    # F34.2: sin balance auditable no hay pase de hipercrecimiento (conservador).
+    from apps.filings.models import Company
+
+    company = Company.objects.create(ticker="HYPENOBAL")
+    _create_fy_history(company, [40.0, 70.0, 122.0, 214.0, 214.0, 214.0])
+    flags = system_flags(company)
+    assert "VOLATILE HYPERGROWTH" not in flags
+    assert flags == ""
+
+
+@pytest.mark.django_db
+def test_system_flags_hypergrowth_ok_with_sane_debt() -> None:
+    # Guard contra sobre-bloqueo: deuda sana y 3Y real mantienen la bandera.
+    from apps.filings.models import Company
+
+    company = Company.objects.create(ticker="HYPEOK")
+    _create_fy_history(company, [40.0, 70.0, 122.0, 214.0, 214.0, 214.0])
+    _create_balance(company, "2024-12-31", liab=50.0, equity=100.0)
+    flags = system_flags(company)
+    assert "VOLATILE HYPERGROWTH TRAJECTORY" in flags
+    assert "SPECULATIVE_BUY IS PERMITTED" in flags
 
 
 @pytest.mark.django_db

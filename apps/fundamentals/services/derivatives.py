@@ -22,6 +22,8 @@ BUNKER_FCF_MIN = 20_000_000_000.0  # FCF absoluto masivo (T ~15B queda fuera)
 BUNKER_MARGIN_MIN = 0.10  # margen operativo alto (BRK conglomerado ~13%)
 HYPER_5Y_MIN = 0.20  # CAGR 5Y extraordinario
 RECENT_CAGR_MAX = 0.02  # CAGR 1Y reciente plano
+HYPER_DEBT_EQUITY_MAX = 1.0  # F34.2: deuda > 100% excluye hipercrecimiento
+HYPER_3Y_MIN = 0.10  # F34.2: 3Y < 10% = artefacto de fusión, no growth real
 PROTECTED_FLAT_SECTORS = {"industrials"}  # sector defensa: plano tolerable si balance sólido
 
 
@@ -116,11 +118,32 @@ def derivatives_snapshot(company: Any) -> dict[str, float | None]:
     }
 
 
+def _debt_to_equity(company: Any) -> float | None:
+    """D/E del balance FY más reciente. None si el balance no está ingerido."""
+    from apps.fundamentals.models import Statement
+
+    balance = (
+        Statement.objects.filter(company=company, statement_type="balance", fiscal_period="FY")
+        .order_by("-period_end")
+        .first()
+    )
+    if balance is None:
+        return None
+    return _div(
+        (balance.data or {}).get("total_liabilities"),
+        (balance.data or {}).get("total_equity"),
+    )
+
+
 def system_flags(company: Any) -> str:
     """Capa heurística determinista: flags [SYSTEM FLAG] para el reporte del Quant.
 
     Reglas matemáticas puras sobre datos DB (sin LLM):
     1. Hipercrecimiento volátil: 1Y plano pero 5Y > 20% -> SPECULATIVE_BUY permitido.
+       F34.2: el pase exige balance auditable (D/E <= 1.0) y CAGR 3Y >= 10%.
+       Sin balance o con 3Y débil no hay bandera: la ausencia de datos
+       verificables se asume como riesgo crítico (WBD: 5Y artefacto de fusión,
+       3Y 3.3%, deuda 175% -> sin pase de hipercrecimiento).
     2. Negocio plano (AMBAS ventanas 3Y y 5Y <= 5%):
        - Búnker dominante maduro: FCF > $20B y margen operativo > 10% -> exento.
        - Declive (CAGR negativo en alguna ventana) -> value trap, máximo WEAK_SELL, SIEMPRE.
@@ -129,14 +152,14 @@ def system_flags(company: Any) -> str:
     """
     cagr_1y = revenue_cagr(company, 1)
     cagr_5y = revenue_cagr(company, 5)
-    if (
-        cagr_1y is not None
-        and cagr_1y <= RECENT_CAGR_MAX
-        and cagr_5y is not None
-        and cagr_5y > HYPER_5Y_MIN
-    ):
-        return "\n[SYSTEM FLAG: VOLATILE HYPERGROWTH TRAJECTORY. SPECULATIVE_BUY IS PERMITTED.]"
     cagr_3y = revenue_cagr(company, 3)
+    recent_flat = cagr_1y is not None and cagr_1y <= RECENT_CAGR_MAX
+    hyper_5y = cagr_5y is not None and cagr_5y > HYPER_5Y_MIN
+    debt_to_equity = _debt_to_equity(company)
+    debt_sane = debt_to_equity is not None and debt_to_equity <= HYPER_DEBT_EQUITY_MAX
+    growth_real = cagr_3y is not None and cagr_3y >= HYPER_3Y_MIN
+    if recent_flat and hyper_5y and debt_sane and growth_real:
+        return "\n[SYSTEM FLAG: VOLATILE HYPERGROWTH TRAJECTORY. SPECULATIVE_BUY IS PERMITTED.]"
     cagrs = [v for v in (cagr_3y, cagr_5y) if v is not None]
     flat = bool(cagrs) and all(v <= FLAT_CAGR_MAX for v in cagrs)
     if not flat:
