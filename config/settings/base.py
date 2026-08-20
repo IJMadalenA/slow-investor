@@ -24,6 +24,8 @@ class Env(BaseSettings):
     openbb_tiingo_token: str = ""
     openbb_alpha_vantage_api_key: str = ""
     nlp_engine_url: str = "http://nlp_engine:8001"
+    telegram_bot_token: str = ""
+    telegram_chat_id: str = ""
 
 
 env = Env()
@@ -52,6 +54,8 @@ OPENROUTER_BASE_URL = env.openrouter_base_url
 FMP_API_KEY = env.openbb_fmp_api_key
 TIINGO_TOKEN = env.openbb_tiingo_token
 NLP_ENGINE_URL = env.nlp_engine_url
+TELEGRAM_BOT_TOKEN = env.telegram_bot_token
+TELEGRAM_CHAT_ID = env.telegram_chat_id
 ALPHA_VANTAGE_API_KEY = env.openbb_alpha_vantage_api_key
 
 INSTALLED_APPS = [

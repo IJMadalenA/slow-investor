@@ -392,4 +392,28 @@ def test_sentiment_flags_toxic_but_healthy_growth_silent() -> None:
     company = Company.objects.create(ticker="GROWX")
     _create_fy_history(company, [100.0, 125.0, 156.0, 195.0, 244.0, 305.0])
     _create_cash(company, "2024-12-31", ocf=5e9, capex=1e9)
-    assert sentiment_flags(company, -0.5) == ""
+    assert sentiment_flags(company, -0.3) == ""
+
+
+@pytest.mark.django_db
+def test_sentiment_flags_extreme_panic_without_deterioration() -> None:
+    # F30.A: caso Realty Income — tóxico extremo, revenue crece, FCF moderado.
+    from apps.filings.models import Company
+
+    company = Company.objects.create(ticker="REIT")
+    _create_fy_history(company, [100.0, 110.0, 121.0, 133.0, 146.0, 160.0])
+    _create_cash(company, "2024-12-31", ocf=3e9, capex=2e9)
+    flags = sentiment_flags(company, -0.59)
+    assert "EXTREME MEDIA PANIC" in flags
+    assert "ASYMMETRIC ENTRY OR CONFIRMATION" in flags
+
+
+@pytest.mark.django_db
+def test_sentiment_flags_moderate_toxic_silent() -> None:
+    # -0.3: tóxico pero no extremo, sin declive ni FCF masivo -> sin bandera.
+    from apps.filings.models import Company
+
+    company = Company.objects.create(ticker="MID")
+    _create_fy_history(company, [100.0, 110.0, 121.0, 133.0, 146.0, 160.0])
+    _create_cash(company, "2024-12-31", ocf=3e9, capex=2e9)
+    assert sentiment_flags(company, -0.3) == ""

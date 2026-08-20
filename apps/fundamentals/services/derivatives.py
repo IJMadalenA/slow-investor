@@ -159,6 +159,7 @@ def system_flags(company: Any) -> str:
 
 
 SENTIMENT_TOXIC = -0.25  # umbral de sentimiento mediático tóxico
+SENTIMENT_PANIC = -0.5  # pánico extremo: divergencia mediática sin deterioro fundamental
 
 
 def sentiment_flags(company: Any, sentiment_score: float | None) -> str:
@@ -168,6 +169,8 @@ def sentiment_flags(company: Any, sentiment_score: float | None) -> str:
     intactos: oportunidad asimétrica (comprar el pánico).
     Sentimiento Tóxico + Declive CAGR -> el mercado confirma el deterioro
     fundamental: trampa de valor validada.
+    Pánico extremo (<= -0.5) sin deterioro fundamental -> vigilar entrada
+    asimétrica o confirmación de deterioro.
     """
     if sentiment_score is None or sentiment_score > SENTIMENT_TOXIC:
         return ""
@@ -180,4 +183,9 @@ def sentiment_flags(company: Any, sentiment_score: float | None) -> str:
     declining = (cagr_3y is not None and cagr_3y <= 0) or (cagr_5y is not None and cagr_5y <= 0)
     if declining:
         return "\n[SYSTEM FLAG: TRAMPA DE VALOR CONFIRMADA POR SENTIMIENTO MEDIÁTICO]"
+    if sentiment_score <= SENTIMENT_PANIC:
+        return (
+            "\n[SYSTEM FLAG: EXTREME MEDIA PANIC WITHOUT FUNDAMENTAL DETERIORATION. "
+            "MONITOR FOR ASYMMETRIC ENTRY OR CONFIRMATION.]"
+        )
     return ""
