@@ -104,17 +104,6 @@ def test_screen_market_total_unavailable() -> None:
 
 
 @override_settings(FMP_API_KEY="test-fmp-key")
-@respx.mock
-def test_enrich_metrics_rate_limited(monkeypatch) -> None:
-    sleeps: list[float] = []
-    monkeypatch.setattr(svc.time, "sleep", lambda s: sleeps.append(s))
-    respx.get(METRICS_URL).mock(return_value=httpx.Response(200, json=[{"fcfYieldTTM": 0.09}]))
-    out = svc.enrich_metrics(["AAPL"])
-    assert out["AAPL"]["fcfYieldTTM"] == 0.09
-    assert sleeps == [svc.RATE_LIMIT_DELAYS["fmp"]]
-
-
-@override_settings(FMP_API_KEY="test-fmp-key")
 def test_screen_market_command_output(monkeypatch) -> None:
     monkeypatch.setattr(
         "apps.market.management.commands.screen_market.screen_market",
@@ -140,38 +129,138 @@ def test_screen_market_command_output(monkeypatch) -> None:
     assert "Universo: 100 → Supervivientes: 1" in text
 
 
-@override_settings(FMP_API_KEY="test-fmp-key")
-@respx.mock
+@pytest.mark.django_db
 def test_screen_from_universe_applies_filters(monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from apps.filings.models import Company
+    from apps.fundamentals.models import Statement
+    from apps.market.models import DailyPrice
+
     monkeypatch.setattr(svc.time, "sleep", lambda s: None)
-    respx.get("https://financialmodelingprep.com/api/v3/key-metrics-ttm/GOOD").mock(
-        return_value=httpx.Response(
-            200,
-            json=[
-                {
-                    "fcfYieldTTM": 0.11,
-                    "debtToEquityTTM": 0.6,
-                    "revenueGrowthTTMYoy": 0.14,
-                    "grossProfitMarginTTM": 0.35,
-                }
-            ],
-        )
+
+    def fake_ingest_company(symbol: str):
+        company, _ = Company.objects.get_or_create(ticker=symbol)
+        return SimpleNamespace(company=company)
+
+    monkeypatch.setattr("apps.filings.services.ingestion.ingest_company", fake_ingest_company)
+    monkeypatch.setattr(
+        "apps.fundamentals.services.statements.ingest_statements",
+        lambda symbol, st, *, period="annual": None,
     )
-    respx.get("https://financialmodelingprep.com/api/v3/key-metrics-ttm/MEH").mock(
-        return_value=httpx.Response(
-            200,
-            json=[
-                {
-                    "fcfYieldTTM": 0.02,
-                    "debtToEquityTTM": 1.8,
-                    "revenueGrowthTTMYoy": 0.03,
-                    "grossProfitMarginTTM": 0.2,
-                }
-            ],
+    monkeypatch.setattr("apps.market.services.prices.ingest_prices", lambda symbol: (0, 0))
+
+    def _seed(
+        ticker: str,
+        *,
+        revenue: float,
+        prev: float,
+        gross: float,
+        liab: float,
+        equity: float,
+        ocf: float,
+        capex: float,
+        shares: float,
+        price: float,
+    ) -> None:
+        company, _ = Company.objects.get_or_create(ticker=ticker)
+        for period_end, rev in (("2025-09-28", revenue), ("2024-09-28", prev)):
+            Statement.objects.create(
+                company=company,
+                statement_type="income",
+                period_end=period_end,
+                fiscal_period="FY",
+                data={
+                    "total_revenue": rev,
+                    "total_gross_profit": gross if period_end == "2025-09-28" else gross * 0.9,
+                    "weighted_ave_diluted_shares_os": shares,
+                },
+            )
+        Statement.objects.create(
+            company=company,
+            statement_type="balance",
+            period_end="2025-09-28",
+            fiscal_period="FY",
+            data={"total_liabilities": liab, "total_equity": equity},
         )
+        Statement.objects.create(
+            company=company,
+            statement_type="cash",
+            period_end="2025-09-28",
+            fiscal_period="FY",
+            data={
+                "net_cash_from_operating_activities": ocf,
+                "purchase_of_plant_property_and_equipment": capex,
+            },
+        )
+        DailyPrice.objects.create(company=company, trade_date="2025-09-28", close=price)
+
+    # GOOD: fcf yield = (120-20)/(50*10) = 0.2 ✓, D/E 0.5 ✓, growth 25% ✓, gross 40% ✓
+    _seed(
+        "GOOD",
+        revenue=1000,
+        prev=800,
+        gross=400,
+        liab=500,
+        equity=1000,
+        ocf=120,
+        capex=20,
+        shares=50,
+        price=10,
     )
+    # MEH: fcf yield bajo, D/E alto, sin crecimiento, margen bajo
+    _seed(
+        "MEH",
+        revenue=1000,
+        prev=1000,
+        gross=200,
+        liab=1800,
+        equity=1000,
+        ocf=10,
+        capex=20,
+        shares=50,
+        price=10,
+    )
+
     rows = svc.screen_from_universe(["GOOD", "MEH"])
     assert [r["symbol"] for r in rows] == ["GOOD"]
+    assert rows[0]["fcfYieldTTM"] == pytest.approx(0.2)
+
+
+@pytest.mark.django_db
+def test_enrich_metrics_from_db(monkeypatch) -> None:
+    from apps.filings.models import Company
+    from apps.fundamentals.models import Statement
+
+    company = Company.objects.create(ticker="AAPL")
+    Statement.objects.create(
+        company=company,
+        statement_type="income",
+        period_end="2025-09-28",
+        fiscal_period="FY",
+        data={"total_revenue": 1000, "total_gross_profit": 400},
+    )
+    Statement.objects.create(
+        company=company,
+        statement_type="balance",
+        period_end="2025-09-28",
+        fiscal_period="FY",
+        data={"total_liabilities": 500, "total_equity": 1000},
+    )
+    Statement.objects.create(
+        company=company,
+        statement_type="cash",
+        period_end="2025-09-28",
+        fiscal_period="FY",
+        data={
+            "net_cash_from_operating_activities": 120,
+            "purchase_of_plant_property_and_equipment": 20,
+        },
+    )
+    out = svc.enrich_metrics(["AAPL"])
+    assert out["AAPL"]["grossProfitMarginTTM"] == pytest.approx(0.4)
+    assert out["AAPL"]["debtToEquityTTM"] == pytest.approx(0.5)
+    assert out["AAPL"]["fcfYieldTTM"] is None  # sin precio no hay yield
 
 
 @override_settings(FMP_API_KEY="test-fmp-key")

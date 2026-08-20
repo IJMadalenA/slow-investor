@@ -144,27 +144,95 @@ def screen_market(*, limit: int = 100) -> list[dict[str, Any]]:
 
 
 def screen_from_universe(tickers: list[str]) -> list[dict[str, Any]]:
-    """Plan B (tier sin screener): filtros matemáticos sobre un universo local.
+    """Plan B (tier FMP sin screener ni metrics): filtros sobre datos propios.
 
-    El usuario aporta la lista de tickers (p. ej. componentes del Russell
-    2000 descargados de fuente pública); aquí se aplican los mismos filtros
-    vía key-metrics-ttm per ticker, rate-limited y cap 50 supervivientes.
+    El tier bloqueó stock-screener (403) y key-metrics (legacy 403 / premium
+    402): la única fuente fiable es nuestra cascada SEC→FMP. Por ticker se
+    ingieren statements anuales + precios y se computan los 4 filtros en local
+    (FCF = OCF - capex; D/E, crecimiento YoY y margen bruto desde XBRL).
     """
+    from apps.filings.services.ingestion import ingest_company
+    from apps.fundamentals.services.statements import ingest_statements
+    from apps.market.services.prices import ingest_prices
+
     survivors: list[dict[str, Any]] = []
-    for symbol in tickers[: MAX_SURVIVORS * 4]:
-        time.sleep(RATE_LIMIT_DELAYS["fmp"])
-        metrics = _get_metrics(symbol)
+    for symbol in tickers:
+        try:
+            result = ingest_company(symbol)
+            for statement_type in ("income", "balance", "cash"):
+                ingest_statements(symbol, statement_type, period="annual")
+            ingest_prices(symbol)
+        except Exception as exc:
+            logger.warning("ingesta fallida para %s: %s", symbol, exc)
+            continue
+        time.sleep(0.2)  # cortesía SEC
+        metrics = _db_metrics(result.company)
         if metrics and _passes_filters(metrics, None):
             survivors.append({"symbol": symbol, **metrics})
-            if len(survivors) >= MAX_SURVIVORS:
-                break
     return survivors
 
 
 def enrich_metrics(tickers: list[str]) -> dict[str, dict[str, Any]]:
-    """Métricas por ticker para la tabla del comando (rate-limited, cap 50)."""
+    """Métricas para la tabla del comando, calculadas desde la DB local."""
+    from apps.filings.models import Company
+
     out: dict[str, dict[str, Any]] = {}
     for symbol in tickers[:MAX_SURVIVORS]:
-        time.sleep(RATE_LIMIT_DELAYS["fmp"])
-        out[symbol] = _get_metrics(symbol)
+        company = Company.objects.filter(ticker=symbol).first()
+        if company is not None:
+            metrics = _db_metrics(company)
+            if metrics is not None:
+                out[symbol] = metrics
     return out
+
+
+def _db_metrics(company: Any) -> dict[str, Any] | None:
+    """Los 4 filtros computados desde statements XBRL + último precio."""
+    from apps.fundamentals.models import Statement
+    from apps.fundamentals.services.ratios import _div
+    from apps.market.models import DailyPrice
+
+    incomes = Statement.objects.filter(
+        company=company, statement_type="income", fiscal_period="FY"
+    ).order_by("-period_end")
+    balance = (
+        Statement.objects.filter(company=company, statement_type="balance", fiscal_period="FY")
+        .order_by("-period_end")
+        .first()
+    )
+    cash = (
+        Statement.objects.filter(company=company, statement_type="cash", fiscal_period="FY")
+        .order_by("-period_end")
+        .first()
+    )
+    if not incomes or balance is None or cash is None:
+        return None
+    latest = incomes[0]
+    previous = incomes[1] if len(incomes) > 1 else None
+    data = latest.data or {}
+    prev_data = (previous.data or {}) if previous else {}
+    revenue = data.get("total_revenue")
+    prev_revenue = prev_data.get("total_revenue")
+    gross = data.get("total_gross_profit")
+    liabilities = (balance.data or {}).get("total_liabilities")
+    equity = (balance.data or {}).get("total_equity")
+    ocf = (cash.data or {}).get("net_cash_from_operating_activities")
+    capex = (cash.data or {}).get("purchase_of_plant_property_and_equipment")
+    fcf: float | None = None
+    if isinstance(ocf, (int, float)) and isinstance(capex, (int, float)):
+        fcf = float(ocf) - abs(float(capex))
+    price_row = DailyPrice.objects.filter(company=company).order_by("-trade_date").first()
+    shares = data.get("weighted_ave_diluted_shares_os") or data.get("weighted_ave_basic_shares_os")
+    market_cap: float | None = None
+    if price_row is not None and isinstance(shares, (int, float)):
+        market_cap = float(price_row.close) * float(shares)
+    growth: float | None = None
+    if isinstance(revenue, (int, float)) and isinstance(prev_revenue, (int, float)):
+        growth = _div(float(revenue) - float(prev_revenue), prev_revenue)
+    return {
+        "fcfYieldTTM": _div(fcf, market_cap) if fcf is not None else None,
+        "debtToEquityTTM": _div(liabilities, equity),
+        "revenueGrowthTTMYoy": growth,
+        "grossProfitMarginTTM": _div(gross, revenue),
+        "marketCapTTM": market_cap,
+    }
