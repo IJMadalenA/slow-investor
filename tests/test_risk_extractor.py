@@ -1,0 +1,135 @@
+"""Tests del extractor de dependencias con chunking por keywords (F31.3)."""
+
+from __future__ import annotations
+
+from datetime import date
+
+import pytest
+
+from apps.filings.models import Company, Filing10K
+from apps.supply_chain.services import risk_extractor as svc
+
+
+def _record() -> Filing10K:
+    company = Company.objects.create(ticker="LMT")
+    filler_1 = "\n".join(["We design helicopters. Marketing campaigns reached millions."] * 20)
+    filler_1a = "\n".join(["Market conditions may fluctuate with consumer sentiment."] * 20)
+    return Filing10K.objects.create(
+        company=company,
+        accession_number="acc",
+        filing_date=date(2025, 2, 10),
+        item_1_text=(
+            filler_1
+            + "\nOur single-source supplier of rare earth magnets is in China."
+            + "\nNothing else here is relevant to concentration."
+        ),
+        item_1a_text=(
+            filler_1a
+            + "\nWe rely on a limited number of vendors for titanium."
+            + "\nCustomer concentration: the U.S. Government accounted for 72% of sales."
+            + "\nThe weather in Ohio is temperate."
+        ),
+        item_3_legal="Pending litigation about patents.",
+        item_7_mda="Backlog grew this year.",
+    )
+
+
+def test_keyword_chunks_selects_only_relevant() -> None:
+    filler = "Marketing campaigns reached millions of viewers across the country."
+    text = (
+        "\n".join([filler] * 12) + "\nOur single-source supplier of rare earth magnets is in China."
+    )
+    chunks = svc.keyword_chunks(text)
+    assert len(chunks) == 1
+    assert "single-source supplier" in chunks[0]
+    # Contrato de diseño: todo chunk devuelto contiene al menos una keyword.
+    for chunk in chunks:
+        assert svc.KEYWORD_RE.search(chunk)
+
+
+def test_keyword_chunks_word_boundary() -> None:
+    # "resource" NO debe matchear \bsource\b... "source" sí.
+    text = "The company leverages its resource base and its source of titanium."
+    chunks = svc.keyword_chunks(text)
+    assert len(chunks) == 1
+    assert "source of titanium" in chunks[0]
+
+
+@pytest.mark.django_db
+def test_build_dependency_payload_assembles_dense_summary() -> None:
+    record = _record()
+    payload = svc.build_dependency_payload(record)
+    assert "=== ITEM 1 ===" in payload
+    assert "=== ITEM 1A ===" in payload
+    assert "=== ITEM 3 ===" in payload
+    assert "single-source supplier of rare earth magnets" in payload
+    assert "72% of sales" in payload
+    assert "\n...\n" in payload
+    # El MD&A queda fuera por diseño (F31.3).
+    assert "Backlog grew" not in payload
+    # Densidad: el payload es mucho menor que la fuente completa.
+    total_source = len(record.item_1_text) + len(record.item_1a_text) + len(record.item_3_legal)
+    assert len(payload) < total_source // 2
+
+
+@pytest.mark.django_db
+def test_extract_dependencies_valid_payload(monkeypatch) -> None:
+    record = _record()
+    captured: dict[str, str] = {}
+
+    def fake_complete(system: str, user: str, *, model: str | None) -> dict:
+        captured["user"] = user
+        return {
+            "customers": [
+                {"name": "U.S. Government", "concentration_pct": 72, "evidence": "Item 1A"}
+            ],
+            "suppliers": [
+                {"name": "China Rare Earths", "bottleneck": "single-source", "evidence": "Item 1"}
+            ],
+            "legal_risks": [{"description": "patent suit", "severity": "high"}],
+        }
+
+    monkeypatch.setattr("apps.supply_chain.services.risk_extractor.complete_json", fake_complete)
+    result = svc.extract_dependencies(record)
+    assert result.customers[0].concentration_pct == 72
+    assert result.suppliers[0].bottleneck == "single-source"
+    assert result.legal_risks[0].severity == "high"
+    assert "rare earth magnets" in captured["user"]
+    assert "72% of sales" in captured["user"]
+
+
+@pytest.mark.django_db
+def test_extract_dependencies_invalid_payload_falls_back(monkeypatch) -> None:
+    record = _record()
+    monkeypatch.setattr(
+        "apps.supply_chain.services.risk_extractor.complete_json",
+        lambda system, user, *, model=None: {"customers": "not-a-list"},
+    )
+    result = svc.extract_dependencies(record)
+    assert result.customers == []
+    assert result.suppliers == []
+    assert result.legal_risks == []
+
+
+@pytest.mark.django_db
+def test_extract_dependencies_empty_payload_skips_llm(monkeypatch) -> None:
+    company = Company.objects.create(ticker="EMPTY")
+    record = Filing10K.objects.create(
+        company=company,
+        accession_number="acc",
+        filing_date=date(2025, 2, 10),
+        item_1_text="",
+        item_1a_text="",
+        item_3_legal="",
+        item_7_mda="",
+    )
+    called = {"n": 0}
+
+    def fake_complete(system: str, user: str, *, model: str | None) -> dict:
+        called["n"] += 1
+        return {}
+
+    monkeypatch.setattr("apps.supply_chain.services.risk_extractor.complete_json", fake_complete)
+    result = svc.extract_dependencies(record)
+    assert called["n"] == 0
+    assert result.customers == []

@@ -1,0 +1,155 @@
+"""Extractor de dependencias del 10-K (F31.3): chunking guiado por keywords.
+
+Reemplaza el truncado ciego del F31.2: solo los fragmentos con vocabulario de
+riesgo de suministro/concentración entran al payload del LLM. De ~100K chars
+brutos a ~10-15K de alta señal, con salida tipada estrictamente en Pydantic.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+from typing import Literal
+
+from pydantic import BaseModel, Field, ValidationError
+
+from apps.filings.models import Filing10K
+from apps.supply_chain.services.llm import complete_json
+
+logger = logging.getLogger(__name__)
+
+CHUNK_CHARS = 500
+MAX_PAYLOAD_CHARS = 15000  # cortafuegos: si se alcanza, warning y corte.
+
+KEYWORDS = (
+    "supplier",
+    "supply chain",
+    "materials",
+    "source",
+    "rely on",
+    "dependen",
+    "shortage",
+    "single-source",
+    "vendor",
+    "concentration",
+    "customer",
+)
+KEYWORD_RE: re.Pattern[str] = re.compile("|".join(KEYWORDS), re.IGNORECASE)
+
+
+class CustomerDependency(BaseModel):
+    name: str
+    concentration_pct: float | None = None
+    evidence: str = ""
+
+
+class SupplierDependency(BaseModel):
+    name: str
+    bottleneck: str | None = None
+    evidence: str = ""
+
+
+class LegalRisk(BaseModel):
+    description: str
+    severity: Literal["low", "medium", "high"] = "low"
+
+
+class RiskExtraction(BaseModel):
+    customers: list[CustomerDependency] = Field(default_factory=list)
+    suppliers: list[SupplierDependency] = Field(default_factory=list)
+    legal_risks: list[LegalRisk] = Field(default_factory=list)
+
+
+SYSTEM_PROMPT = (
+    "You are a forensic supply-chain analyst. From 10-K excerpts containing "
+    "supply-chain and customer-concentration language, extract structured "
+    "dependencies. Respond with ONLY a JSON object matching this schema: "
+    '{"customers": [{"name": str, "concentration_pct": number|null, "evidence": str}], '
+    '"suppliers": [{"name": str, "bottleneck": str|null, "evidence": str}], '
+    '"legal_risks": [{"description": str, "severity": "low"|"medium"|"high"}]}. '
+    "HARD RULES: only entities explicitly mentioned in the excerpts; "
+    "concentration_pct only when a number appears in the text; never invent."
+)
+
+
+def _paragraph_chunks(text: str) -> list[str]:
+    """Fragmentos lógicos por párrafos (líneas sanitizadas) de ~500 chars.
+
+    Una línea nunca se parte en dos chunks: así un párrafo de ruido no
+    contamina el fragmento del párrafo con keyword. Líneas >500 chars
+    (raro tras sanitizar) se parten por palabras como fallback.
+    """
+    chunks: list[str] = []
+    buf: list[str] = []
+    size = 0
+    for line in text.splitlines():
+        stripped = " ".join(line.split())
+        if not stripped:
+            continue
+        if len(stripped) > CHUNK_CHARS:
+            if buf:
+                chunks.append(" ".join(buf))
+                buf = []
+                size = 0
+            for word in stripped.split():
+                if size + len(word) + 1 > CHUNK_CHARS and buf:
+                    chunks.append(" ".join(buf))
+                    buf = []
+                    size = 0
+                buf.append(word)
+                size += len(word) + 1
+            continue
+        if size + len(stripped) + 1 > CHUNK_CHARS and buf:
+            chunks.append(" ".join(buf))
+            buf = []
+            size = 0
+        buf.append(stripped)
+        size += len(stripped) + 1
+    if buf:
+        chunks.append(" ".join(buf))
+    return chunks
+
+
+def keyword_chunks(text: str) -> list[str]:
+    """Solo los fragmentos con vocabulario de suministro/concentración."""
+    return [chunk for chunk in _paragraph_chunks(text) if KEYWORD_RE.search(chunk)]
+
+
+def build_dependency_payload(record: Filing10K) -> str:
+    """Super-resumen denso: Item 1 + Item 1A filtrados + Item 3 completo."""
+    parts: list[str] = []
+    total = 0
+    capped = False
+    for label, field in (("ITEM 1", "item_1_text"), ("ITEM 1A", "item_1a_text")):
+        for chunk in keyword_chunks(getattr(record, field) or ""):
+            block = f"=== {label} ===\n{chunk}"
+            if total + len(block) > MAX_PAYLOAD_CHARS:
+                capped = True
+                break
+            parts.append(block)
+            total += len(block)
+        if capped:
+            break
+    if capped:
+        logger.warning("payload de dependencias alcanzó MAX_PAYLOAD_CHARS=%d", MAX_PAYLOAD_CHARS)
+    legal = (record.item_3_legal or "").strip()
+    if legal:
+        parts.append(f"=== ITEM 3 ===\n{legal}")
+    return "\n...\n".join(parts)
+
+
+def extract_dependencies(record: Filing10K, *, model: str | None = None) -> RiskExtraction:
+    """Clientes >10%, cuellos de proveedores y riesgos legales vía LLM.
+
+    La respuesta se valida contra RiskExtraction; si el LLM se desvía del
+    esquema, se devuelve una extracción vacía (nunca crash).
+    """
+    payload = build_dependency_payload(record)
+    if not payload.strip():
+        return RiskExtraction()
+    raw = complete_json(SYSTEM_PROMPT, payload, model=model)
+    try:
+        return RiskExtraction.model_validate(raw)
+    except ValidationError:
+        logger.warning("respuesta LLM inválida contra RiskExtraction: %s", str(raw)[:200])
+        return RiskExtraction()

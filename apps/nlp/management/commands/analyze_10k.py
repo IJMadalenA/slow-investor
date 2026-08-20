@@ -16,8 +16,9 @@ from rich.table import Table
 from rich.text import Text
 
 from apps.filings.services.edgar_parser import extract_10k
-from apps.nlp.services.tenk_analysis import extract_dependencies, section_risk_scores
+from apps.nlp.services.tenk_analysis import section_risk_scores
 from apps.supply_chain.management.commands.calibrate_tribunal import ensure_data
+from apps.supply_chain.services.risk_extractor import extract_dependencies
 
 SECTION_LABELS = {
     "item_1": "ITEM 1 (Business)",
@@ -123,10 +124,10 @@ class Command(BaseCommand):
         console.print()
         if console.is_terminal:
             with console.status("[bold]Extrayendo dependencias (LLM)...[/bold]"):
-                deps = extract_dependencies(record, model=options["model"])
+                deps = extract_dependencies(record, model=options["model"]).model_dump()
         else:
             console.print("[bold]Extrayendo dependencias (LLM)...[/bold]")
-            deps = extract_dependencies(record, model=options["model"])
+            deps = extract_dependencies(record, model=options["model"]).model_dump()
 
         console.print(
             Panel(Text("DEPENDENCIAS ESTRUCTURALES", style="bold"), border_style="bright_black")
@@ -135,7 +136,7 @@ class Command(BaseCommand):
         if customers:
             for c in customers:
                 pct = c.get("concentration_pct")
-                flag = f" [{pct}%]" if isinstance(pct, (int, float)) else ""
+                flag = f" [{pct:g}%]" if isinstance(pct, (int, float)) else ""
                 style = "red" if isinstance(pct, (int, float)) and pct >= 10 else "white"
                 console.print(Text(f"  • {c.get('name', '?')}{flag}", style=style))
                 ev = c.get("evidence")

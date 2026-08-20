@@ -10,6 +10,12 @@ from django.core.management import call_command
 
 from apps.filings.models import Company, Filing10K
 from apps.nlp.services import tenk_analysis as svc
+from apps.supply_chain.services.risk_extractor import (
+    CustomerDependency,
+    LegalRisk,
+    RiskExtraction,
+    SupplierDependency,
+)
 
 
 def _record() -> Filing10K:
@@ -51,40 +57,6 @@ def test_section_risk_scores_mean(monkeypatch) -> None:
 
 
 @pytest.mark.django_db
-def test_extract_dependencies_normalizes(monkeypatch) -> None:
-    record = _record()
-    captured: dict[str, str] = {}
-
-    def fake_complete(system: str, user: str, *, model: str | None) -> dict:
-        captured["system"] = system
-        captured["user"] = user
-        return {
-            "customers": [{"name": "US Gov", "concentration_pct": 74}],
-            "suppliers": [{"name": "China Rare Earths", "bottleneck": "single source"}],
-            "legal_risks": [{"description": "patent suit", "severity": "high"}],
-        }
-
-    monkeypatch.setattr("apps.supply_chain.services.llm.complete_json", fake_complete)
-    deps = svc.extract_dependencies(record)
-    assert deps["customers"][0]["concentration_pct"] == 74
-    assert deps["suppliers"][0]["bottleneck"] == "single source"
-    assert "ITEM_1" in captured["user"]
-    assert "We sell defense systems" in captured["user"]
-    assert "never invent" in captured["system"]
-
-
-@pytest.mark.django_db
-def test_extract_dependencies_empty_defaults(monkeypatch) -> None:
-    record = _record()
-    monkeypatch.setattr(
-        "apps.supply_chain.services.llm.complete_json",
-        lambda system, user, *, model=None: {"output": "nothing"},
-    )
-    deps = svc.extract_dependencies(record)
-    assert deps == {"customers": [], "suppliers": [], "legal_risks": []}
-
-
-@pytest.mark.django_db
 def test_analyze_10k_command_output(monkeypatch) -> None:
     company = Company.objects.create(ticker="LMT")
     Filing10K.objects.create(
@@ -107,11 +79,11 @@ def test_analyze_10k_command_output(monkeypatch) -> None:
     )
     monkeypatch.setattr(
         "apps.nlp.management.commands.analyze_10k.extract_dependencies",
-        lambda record, model=None: {
-            "customers": [{"name": "US Gov", "concentration_pct": 74, "evidence": "Item 1"}],
-            "suppliers": [{"name": "China RE", "bottleneck": "single source"}],
-            "legal_risks": [{"description": "patent suit", "severity": "high"}],
-        },
+        lambda record, model=None: RiskExtraction(
+            customers=[CustomerDependency(name="US Gov", concentration_pct=74, evidence="Item 1")],
+            suppliers=[SupplierDependency(name="China RE", bottleneck="single source")],
+            legal_risks=[LegalRisk(description="patent suit", severity="high")],
+        ),
     )
     out = StringIO()
     call_command("analyze_10k", ticker="lmt", stdout=out)
