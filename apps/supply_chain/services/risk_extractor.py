@@ -96,10 +96,12 @@ class RiskExtraction(BaseModel):
 SYSTEM_PROMPT = (
     "You are a ruthless corporate auditor. You must separate hypothetical fears "
     "from actual bleeding lawsuits. Empty arrays are perfectly acceptable and "
-    "preferred over false positives. Do not invent or infer legal risks if "
-    "Item 3 is empty or trivial. From 10-K excerpts containing supply-chain and "
-    "customer-concentration language, extract structured dependencies. Respond "
-    "with ONLY a JSON object matching this schema: "
+    "preferred over false positives — but ONLY for legal_risks. For customers "
+    "and suppliers, extract EVERY explicitly mentioned dependency; never omit. "
+    "Do not invent or infer legal risks if Item 3 is empty or trivial. From "
+    "10-K excerpts containing supply-chain and customer-concentration language, "
+    "extract structured dependencies. Respond with ONLY a JSON object matching "
+    "this schema: "
     '{"customers": [{"name": str, "concentration_pct": number|null, "evidence": str}], '
     '"suppliers": [{"name": str, "bottleneck": str|null, "evidence": str}], '
     '"legal_risks": [{"description": str, "severity": "low"|"medium"|"high"}]}. '
