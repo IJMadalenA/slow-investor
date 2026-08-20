@@ -19,7 +19,7 @@ from apps.supply_chain.services.llm import complete_json
 logger = logging.getLogger(__name__)
 
 CHUNK_CHARS = 500
-MAX_PAYLOAD_CHARS = 15000  # cortafuegos: si se alcanza, warning y corte.
+MAX_PAYLOAD_CHARS = 30000  # cortafuegos: si se alcanza, warning y corte.
 
 KEYWORDS = (
     "supplier",
@@ -35,6 +35,22 @@ KEYWORDS = (
     "customer",
 )
 KEYWORD_RE: re.Pattern[str] = re.compile("|".join(KEYWORDS), re.IGNORECASE)
+
+# Two-pass chunking (F31.3.1): la cadena de suministro tiene prioridad absoluta
+# sobre la concentración de ingresos cuando el payload se acerca al techo.
+SUPPLY_KEYWORDS = (
+    "supplier",
+    "supply chain",
+    "materials",
+    "source",
+    "shortage",
+    "single-source",
+    "vendor",
+    "rely on",
+)
+CUSTOMER_KEYWORDS = ("customer", "concentration", "dependen")
+SUPPLY_RE: re.Pattern[str] = re.compile("|".join(SUPPLY_KEYWORDS), re.IGNORECASE)
+CUSTOMER_RE: re.Pattern[str] = re.compile("|".join(CUSTOMER_KEYWORDS), re.IGNORECASE)
 
 
 class CustomerDependency(BaseModel):
@@ -116,20 +132,37 @@ def keyword_chunks(text: str) -> list[str]:
 
 
 def build_dependency_payload(record: Filing10K) -> str:
-    """Super-resumen denso: Item 1 + Item 1A filtrados + Item 3 completo."""
+    """Super-resumen denso en dos pasadas (F31.3.1).
+
+    Ronda 1 (picos y palas): chunks de suministro de Item 1 + Item 1A.
+    Ronda 2 (concentración): chunks de clientes con el espacio restante.
+    Si el techo se alcanza, el corte garantiza que la cadena de suministro
+    ya entró. Item 3 va completo al final (sin competir por el techo).
+    """
     parts: list[str] = []
     total = 0
     capped = False
-    for label, field in (("ITEM 1", "item_1_text"), ("ITEM 1A", "item_1a_text")):
-        for chunk in keyword_chunks(getattr(record, field) or ""):
+    seen: set[str] = set()
+
+    def collect(field: str, label: str, regex: re.Pattern[str]) -> None:
+        nonlocal total, capped
+        if capped:
+            return
+        for chunk in _paragraph_chunks(getattr(record, field) or ""):
+            if chunk in seen or not regex.search(chunk):
+                continue
             block = f"=== {label} ===\n{chunk}"
             if total + len(block) > MAX_PAYLOAD_CHARS:
                 capped = True
-                break
+                return
+            seen.add(chunk)
             parts.append(block)
             total += len(block)
-        if capped:
-            break
+
+    collect("item_1_text", "ITEM 1", SUPPLY_RE)
+    collect("item_1a_text", "ITEM 1A", SUPPLY_RE)
+    collect("item_1_text", "ITEM 1", CUSTOMER_RE)
+    collect("item_1a_text", "ITEM 1A", CUSTOMER_RE)
     if capped:
         logger.warning("payload de dependencias alcanzó MAX_PAYLOAD_CHARS=%d", MAX_PAYLOAD_CHARS)
     legal = (record.item_3_legal or "").strip()

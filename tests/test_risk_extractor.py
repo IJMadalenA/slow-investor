@@ -12,8 +12,8 @@ from apps.supply_chain.services import risk_extractor as svc
 
 def _record() -> Filing10K:
     company = Company.objects.create(ticker="LMT")
-    filler_1 = "\n".join(["We design helicopters. Marketing campaigns reached millions."] * 20)
-    filler_1a = "\n".join(["Market conditions may fluctuate with consumer sentiment."] * 20)
+    filler_1 = "\n".join(["We design helicopters. Marketing campaigns reached millions."] * 30)
+    filler_1a = "\n".join(["Market conditions may fluctuate with consumer sentiment."] * 30)
     return Filing10K.objects.create(
         company=company,
         accession_number="acc",
@@ -70,6 +70,28 @@ def test_build_dependency_payload_assembles_dense_summary() -> None:
     # Densidad: el payload es mucho menor que la fuente completa.
     total_source = len(record.item_1_text) + len(record.item_1a_text) + len(record.item_3_legal)
     assert len(payload) < total_source // 2
+
+
+@pytest.mark.django_db
+def test_two_pass_supplier_priority_wins_at_limit(monkeypatch) -> None:
+    # F31.3.1: el proveedor del FINAL del texto le roba la plaza al cliente
+    # del INICIO cuando el techo no da para ambos.
+    monkeypatch.setattr(svc, "MAX_PAYLOAD_CHARS", 500)
+    company = Company.objects.create(ticker="PRIO")
+    record = Filing10K.objects.create(
+        company=company,
+        accession_number="acc",
+        filing_date=date(2025, 2, 10),
+        item_1_text=(
+            "Customer concentration is high: one client represents 90% of revenue. " + ("y " * 120)
+        ),
+        item_1a_text=("Our single-source supplier of gallium is in China. " + ("x " * 60)),
+        item_3_legal="Legal note.",
+        item_7_mda="MD&A.",
+    )
+    payload = svc.build_dependency_payload(record)
+    assert "single-source supplier of gallium" in payload
+    assert "Customer concentration is high" not in payload
 
 
 @pytest.mark.django_db
