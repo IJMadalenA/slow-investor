@@ -138,3 +138,73 @@ def test_screen_market_command_output(monkeypatch) -> None:
     assert "AAPL" in text
     assert "9.0%" in text
     assert "Universo: 100 → Supervivientes: 1" in text
+
+
+@override_settings(FMP_API_KEY="test-fmp-key")
+@respx.mock
+def test_screen_from_universe_applies_filters(monkeypatch) -> None:
+    monkeypatch.setattr(svc.time, "sleep", lambda s: None)
+    respx.get("https://financialmodelingprep.com/api/v3/key-metrics-ttm/GOOD").mock(
+        return_value=httpx.Response(
+            200,
+            json=[
+                {
+                    "fcfYieldTTM": 0.11,
+                    "debtToEquityTTM": 0.6,
+                    "revenueGrowthTTMYoy": 0.14,
+                    "grossProfitMarginTTM": 0.35,
+                }
+            ],
+        )
+    )
+    respx.get("https://financialmodelingprep.com/api/v3/key-metrics-ttm/MEH").mock(
+        return_value=httpx.Response(
+            200,
+            json=[
+                {
+                    "fcfYieldTTM": 0.02,
+                    "debtToEquityTTM": 1.8,
+                    "revenueGrowthTTMYoy": 0.03,
+                    "grossProfitMarginTTM": 0.2,
+                }
+            ],
+        )
+    )
+    rows = svc.screen_from_universe(["GOOD", "MEH"])
+    assert [r["symbol"] for r in rows] == ["GOOD"]
+
+
+@override_settings(FMP_API_KEY="test-fmp-key")
+def test_screen_market_command_universe_file(tmp_path, monkeypatch) -> None:
+    universe = tmp_path / "universe.txt"
+    universe.write_text("AAPL\n# comentario\n  msft\n")
+    monkeypatch.setattr(
+        "apps.market.management.commands.screen_market.screen_from_universe",
+        lambda tickers: [
+            {
+                "symbol": "AAPL",
+                "fcfYieldTTM": 0.09,
+                "debtToEquityTTM": 0.4,
+                "grossProfitMarginTTM": 0.45,
+                "revenueGrowthTTMYoy": 0.12,
+                "marketCapTTM": 3e12,
+            }
+        ],
+    )
+    monkeypatch.setattr(
+        "apps.market.management.commands.screen_market.enrich_metrics",
+        lambda tickers: {
+            "AAPL": {
+                "fcfYieldTTM": 0.09,
+                "debtToEquityTTM": 0.4,
+                "grossProfitMarginTTM": 0.45,
+                "revenueGrowthTTMYoy": 0.12,
+            }
+        },
+    )
+    out = StringIO()
+    call_command("screen_market", universe_file=str(universe), stdout=out)
+    text = out.getvalue()
+    assert "Universo local: 2 tickers" in text
+    assert "JOYAS OCULTAS" in text
+    assert "AAPL" in text

@@ -74,7 +74,7 @@ def _get_json(url: str, params: dict[str, Any]) -> list[dict[str, Any]]:
     if cached is not None:
         return cached
     resp = httpx.get(url, params=merged, timeout=TIMEOUT)
-    if resp.status_code in (402, 429):
+    if resp.status_code in (402, 403, 429):
         raise _TierError(f"HTTP {resp.status_code}: {resp.text[:160]}")
     resp.raise_for_status()
     payload = resp.json()
@@ -140,6 +140,24 @@ def screen_market(*, limit: int = 100) -> list[dict[str, Any]]:
         metrics = _get_metrics(symbol)
         if metrics and _passes_filters(metrics, row.get("price")):
             survivors.append({**row, **metrics})
+    return survivors
+
+
+def screen_from_universe(tickers: list[str]) -> list[dict[str, Any]]:
+    """Plan B (tier sin screener): filtros matemáticos sobre un universo local.
+
+    El usuario aporta la lista de tickers (p. ej. componentes del Russell
+    2000 descargados de fuente pública); aquí se aplican los mismos filtros
+    vía key-metrics-ttm per ticker, rate-limited y cap 50 supervivientes.
+    """
+    survivors: list[dict[str, Any]] = []
+    for symbol in tickers[: MAX_SURVIVORS * 4]:
+        time.sleep(RATE_LIMIT_DELAYS["fmp"])
+        metrics = _get_metrics(symbol)
+        if metrics and _passes_filters(metrics, None):
+            survivors.append({"symbol": symbol, **metrics})
+            if len(survivors) >= MAX_SURVIVORS:
+                break
     return survivors
 
 

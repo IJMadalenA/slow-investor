@@ -10,11 +10,12 @@ from __future__ import annotations
 import logging
 from typing import IO, cast
 
-from django.core.management.base import BaseCommand
+from django.core.management.base import BaseCommand, CommandError
 from rich.console import Console
 from rich.table import Table
 
-from apps.market.services.screener import enrich_metrics, screen_market
+from apps.market.services import screener as svc
+from apps.market.services.screener import enrich_metrics, screen_from_universe, screen_market
 
 _NOISY_LOGGERS = (
     "httpx",
@@ -61,12 +62,42 @@ def _fmt_ratio(value: float | None) -> str:
     return f"{value:.2f}"
 
 
+def _read_tickers(path: str) -> list[str]:
+    """CSV (primera columna) o TXT (un ticker por línea), sin cabecera."""
+    import csv
+
+    tickers: list[str] = []
+    with open(path, encoding="utf-8") as handle:
+        sample = handle.read(4096)
+        handle.seek(0)
+        first_line = sample.splitlines()[0] if sample else ""
+        if "," in first_line:
+            for row in csv.reader(handle):
+                if row and row[0].strip():
+                    tickers.append(row[0].strip().upper())
+        else:
+            for line in handle:
+                token = line.split("#", 1)[0].strip().upper()
+                if token:
+                    tickers.append(token)
+    return tickers
+
+
 class Command(BaseCommand):
     help = "Barre el mercado (FMP screener) en busca de joyas: FCF alto, deuda baja, crecimiento."
 
     def add_arguments(self, parser):
         parser.add_argument(
             "--limit", type=int, default=100, help="tamaño del universo del screener (default 100)"
+        )
+        parser.add_argument(
+            "--universe-file",
+            type=str,
+            default=None,
+            help=(
+                "plan B (tier FMP sin screener): archivo CSV/TXT con tickers; "
+                "los filtros se aplican vía key-metrics-ttm per ticker"
+            ),
         )
 
     def handle(self, *args, **options):
@@ -79,8 +110,17 @@ class Command(BaseCommand):
     def _run(self, options) -> None:
         console = Console(file=cast(IO[str], self.stdout))
         limit = options["limit"]
+        universe_file = options["universe_file"]
 
-        rows = screen_market(limit=limit)
+        if universe_file:
+            tickers = _read_tickers(universe_file)
+            console.print(f"Universo local: {len(tickers)} tickers de {universe_file}")
+            rows = screen_from_universe(tickers)
+        else:
+            try:
+                rows = screen_market(limit=limit)
+            except svc.ScreenerUnavailableError as exc:
+                raise CommandError(str(exc)) from exc
         if not rows:
             console.print(
                 "[yellow]Sin supervivientes: relaja filtros o revisa el tier de FMP.[/yellow]"
