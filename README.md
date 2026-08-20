@@ -89,6 +89,7 @@ python manage.py calibrate_tribunal --ticker MSFT # tribunal contra golden set (
 python manage.py screen_market --limit 100        # batida FMP: FCF > 8%, D/E < 1, growth > 10%
 python manage.py screen_market --universe-file universe.txt  # plan B: universo local (cascada XBRL)
 python manage.py fetch_universe                   # S&P 400 + 600 desde Wikipedia → universe_mid_small.txt
+python manage.py dump_universe                    # 100 tickers aleatorios del universo SEC local → local_universe.txt
 python manage.py monitor                          # Portfolio Monitor: tribunal watchlist + Telegram
 python manage.py evaluate --ticker MSFT           # francontirador: tribunal + expansión de rationale
 ```

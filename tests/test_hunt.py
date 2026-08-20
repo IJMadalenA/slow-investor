@@ -1,12 +1,15 @@
-"""Tests del Bucle de Caza (F34): screener → tribunal → ranking."""
+"""Tests del Bucle de Caza (F34) y del parser de universos locales (F34.3)."""
 
 from __future__ import annotations
 
+import json
 from io import StringIO
 
+import pytest
 from django.core.management import call_command
 
 from apps.core.management.commands import hunt
+from apps.core.utils.universe import read_tickers
 from apps.supply_chain.services.tribunal import TribunalResult
 
 
@@ -103,3 +106,60 @@ def test_hunt_command_tribunal_error_does_not_abort(monkeypatch) -> None:
     text = out.getvalue()
     assert "ERROR FALLO" in text
     assert "Tribunales completos: 0/1" in text
+
+
+# ---------------------------------------------------------------- F34.3 parser
+
+
+def test_read_tickers_json_flat_list(tmp_path) -> None:
+    f = tmp_path / "u.json"
+    f.write_text(json.dumps(["msft", "aapl", "", "X" * 20, "AAPL"]), encoding="utf-8")
+    assert read_tickers(str(f)) == ["MSFT", "AAPL"]
+
+
+def test_read_tickers_json_golden_set_shape(tmp_path) -> None:
+    f = tmp_path / "u.json"
+    f.write_text(
+        json.dumps({"tickers": [{"ticker": "MSFT", "expected": ["BUY"]}, {"ticker": "AAPL"}]}),
+        encoding="utf-8",
+    )
+    assert read_tickers(str(f)) == ["MSFT", "AAPL"]
+
+
+def test_read_tickers_json_dict_of_strings(tmp_path) -> None:
+    f = tmp_path / "u.json"
+    f.write_text(json.dumps({"tickers": ["msft", "aapl"]}), encoding="utf-8")
+    assert read_tickers(str(f)) == ["MSFT", "AAPL"]
+
+
+def test_read_tickers_json_unknown_shape_raises(tmp_path) -> None:
+    f = tmp_path / "u.json"
+    f.write_text(json.dumps({"foo": 1}), encoding="utf-8")
+    with pytest.raises(ValueError, match="tickers"):
+        read_tickers(str(f))
+
+
+def test_read_tickers_txt_with_comments(tmp_path) -> None:
+    f = tmp_path / "u.txt"
+    f.write_text("MSFT\n# comentario\n  aapl  \n\n" + "x" * 30 + "\n", encoding="utf-8")
+    assert read_tickers(str(f)) == ["MSFT", "AAPL"]
+
+
+def test_read_tickers_csv_first_column(tmp_path) -> None:
+    f = tmp_path / "u.csv"
+    f.write_text("MSFT,Microsoft\nAAPL,Apple\n", encoding="utf-8")
+    assert read_tickers(str(f)) == ["MSFT", "AAPL"]
+
+
+def test_hunt_universe_file_json(monkeypatch, tmp_path) -> None:
+    captured: dict[str, list[str]] = {}
+
+    def fake_from_universe(tickers):
+        captured["tickers"] = tickers
+        return []
+
+    monkeypatch.setattr("apps.market.services.screener.screen_from_universe", fake_from_universe)
+    f = tmp_path / "u.json"
+    f.write_text(json.dumps({"tickers": ["MSFT", "AAPL"]}), encoding="utf-8")
+    call_command("hunt", "--universe-file", str(f), stdout=StringIO())
+    assert captured["tickers"] == ["MSFT", "AAPL"]

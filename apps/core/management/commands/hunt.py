@@ -67,11 +67,11 @@ class Command(BaseCommand):
 
     def _run(self, options) -> None:
         console = Console(file=cast(IO[str], self.stdout))
-        from apps.market.management.commands.screen_market import _read_tickers
+        from apps.core.utils.universe import read_tickers
         from apps.market.services import screener as svc
 
         if options["universe_file"]:
-            rows = svc.screen_from_universe(_read_tickers(options["universe_file"]))
+            rows = svc.screen_from_universe(read_tickers(options["universe_file"]))
         else:
             try:
                 rows = svc.screen_market(limit=options["limit"])

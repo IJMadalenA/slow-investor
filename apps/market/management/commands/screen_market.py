@@ -14,6 +14,7 @@ from rich.console import Console
 from rich.table import Table
 
 from apps.core.utils.logs import restore_log_levels, silence_transport_logs
+from apps.core.utils.universe import read_tickers
 from apps.market.services import screener as svc
 from apps.market.services.screener import enrich_metrics, screen_from_universe, screen_market
 
@@ -34,27 +35,6 @@ def _fmt_ratio(value: float | None) -> str:
     if value is None:
         return "—"
     return f"{value:.2f}"
-
-
-def _read_tickers(path: str) -> list[str]:
-    """CSV (primera columna) o TXT (un ticker por línea), sin cabecera."""
-    import csv
-
-    tickers: list[str] = []
-    with open(path, encoding="utf-8") as handle:
-        sample = handle.read(4096)
-        handle.seek(0)
-        first_line = sample.splitlines()[0] if sample else ""
-        if "," in first_line:
-            for row in csv.reader(handle):
-                if row and row[0].strip():
-                    tickers.append(row[0].strip().upper())
-        else:
-            for line in handle:
-                token = line.split("#", 1)[0].strip().upper()
-                if token:
-                    tickers.append(token)
-    return tickers
 
 
 class Command(BaseCommand):
@@ -87,7 +67,7 @@ class Command(BaseCommand):
         universe_file = options["universe_file"]
 
         if universe_file:
-            tickers = _read_tickers(universe_file)
+            tickers = read_tickers(universe_file)
             console.print(f"Universo local: {len(tickers)} tickers de {universe_file}")
             rows = screen_from_universe(tickers)
         else:
