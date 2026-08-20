@@ -28,6 +28,9 @@ SEC_USER_AGENT = {"User-Agent": "slow-investor research slow.investor@example.co
 # filings (20-F) emiten headings secos ("Item 3").
 BUSINESS_10K_RE: Pattern[str] = re.compile(r"^\s*item\s+1\b", re.IGNORECASE)
 RISK_10K_RE: Pattern[str] = re.compile(r"^\s*item\s+1a\b", re.IGNORECASE)
+# \b excluye "Item 7A" de "Item 7" y "Item 10" de "Item 1" (mismo mecanismo).
+LEGAL_10K_RE: Pattern[str] = re.compile(r"^\s*item\s+3\b", re.IGNORECASE)
+MDA_10K_RE: Pattern[str] = re.compile(r"^\s*item\s+7\b", re.IGNORECASE)
 # 20-F (emisores extranjeros): algunos usan "Item 3/4", otros solo títulos
 # ("Key Information", "Information on the Company" — p.ej. ASML).
 RISK_20F_RE: Pattern[str] = re.compile(r"^\s*(?:item\s+3\b|key\s+information\b)", re.IGNORECASE)
@@ -129,10 +132,15 @@ def _extract_section(text: str, start_re: Pattern[str], end_re: Pattern[str]) ->
 
 def extract_sections(text: str, form_type: str) -> dict[str, str]:
     if form_type == "20-F":
-        return _extract_20f(text)
+        sections = _extract_20f(text)
+        sections["legal_proceedings"] = ""
+        sections["mda"] = ""
+        return sections
     return {
         "business": _extract_section(text, BUSINESS_10K_RE, NEXT_HEADING_RE),
         "risk_factors": _extract_section(text, RISK_10K_RE, NEXT_HEADING_RE),
+        "legal_proceedings": _extract_section(text, LEGAL_10K_RE, NEXT_HEADING_RE),
+        "mda": _extract_section(text, MDA_10K_RE, NEXT_HEADING_RE),
     }
 
 

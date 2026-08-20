@@ -57,3 +57,32 @@ class FilingDocument(TimeStampedUUIDModel):
 
     def __str__(self) -> str:
         return f"{self.filing.company.ticker} {self.document_type} document"
+
+
+class Filing10K(TimeStampedUUIDModel):
+    """Items 1/1A/3/7 del último 10-K, extraídos del documento sanitizado (F31).
+
+    F31 Deep NLP: dependencias de clientes (Item 1), riesgos (Item 1A),
+    cisnes negros legales (Item 3) y visión directiva (Item 7 MD&A).
+    Upsert idempotente por (company, accession_number).
+    """
+
+    company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name="tenk_extracts")
+    accession_number = models.CharField(max_length=32)
+    filing_date = models.DateField(null=True, blank=True)
+    item_1_text = models.TextField(blank=True, default="")
+    item_1a_text = models.TextField(blank=True, default="")
+    item_3_legal = models.TextField(blank=True, default="")
+    item_7_mda = models.TextField(blank=True, default="")
+
+    class Meta:
+        ordering = ["-filing_date"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["company", "accession_number"],
+                name="uniq_tenk_company_accession",
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.company.ticker} 10-K {self.accession_number}"

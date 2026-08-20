@@ -112,6 +112,46 @@ def test_extract_sections_10k() -> None:
     assert "Item 2" not in sections["risk_factors"]
 
 
+def test_extract_sections_10k_legal_and_mda() -> None:
+    # F31.1: Item 3 y Item 7 con ToC duplicado arriba (reverse-scan elige cuerpo).
+    text = """\
+Table of Contents
+
+Item 1. Business
+Item 1A. Risk Factors
+Item 3. Legal Proceedings
+Item 7. Management's Discussion
+
+Item 1. Business
+We sell widgets.
+Item 1A. Risk Factors
+Risks here.
+Item 2. Properties
+Buildings.
+Item 3. Legal Proceedings
+Pending litigation about patents.
+Item 4. Mine Safety
+None.
+Item 7. Management's Discussion and Analysis
+Revenue grew because of demand.
+Item 7A. Quantitative Disclosures
+Market risk numbers.
+Item 8. Financial Statements
+Statements.
+"""
+    sections = doc_svc.extract_sections(text, "10-K")
+    assert "Pending litigation about patents." in sections["legal_proceedings"]
+    assert "Item 4" not in sections["legal_proceedings"]
+    assert "Revenue grew because of demand." in sections["mda"]
+    assert "Market risk numbers." not in sections["mda"]
+
+
+def test_extract_sections_20f_has_four_keys() -> None:
+    sections = doc_svc.extract_sections(TWENTY_F_TEXT, "20-F")
+    assert sections["legal_proceedings"] == ""
+    assert sections["mda"] == ""
+
+
 def test_extract_sections_20f() -> None:
     sections = doc_svc.extract_sections(TWENTY_F_TEXT, "20-F")
     assert "currency and trade risk in China" in sections["risk_factors"]
@@ -157,7 +197,12 @@ Buildings.
 
 def test_extract_sections_missing_returns_empty() -> None:
     sections = doc_svc.extract_sections("No items here at all.", "10-K")
-    assert sections == {"business": "", "risk_factors": ""}
+    assert sections == {
+        "business": "",
+        "risk_factors": "",
+        "legal_proceedings": "",
+        "mda": "",
+    }
 
 
 def test_build_document_url(filing_10k: Filing) -> None:
