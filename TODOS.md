@@ -61,3 +61,16 @@ Formato: What / Why / Pros / Cons / Context / Depends.
 - **What:** Workflow n8n multi-agente: Quant (tools MCP scoring/valuation) → Supply Auditor (tools MCP supply-chain/10-K) → Devil's Advocate → CIO Verdict.
 - **Why:** Debate asimétrico que produce veredicto contundente antes de invertir.
 - **Context:** `n8n_workflows/02_investment_committee.json` (13 nodos). F16: validación de payload (Code node con throw explícito ante ticker roto), Error Trigger same-workflow, timeout 300s en MCP Client Tools, directrices anti-alucinación en los 4 agentes. Modelos lmChatOpenRouter nativos (deepseek-v4-flash).
+
+## 11. Motor de Descubrimiento — [DONE] (F32 + F32.2 + F32.3)
+
+- **What:** Batida cuantitativa del mercado: FMP stock screener directo + degradación 402/429, universo S&P 400/600, cortafuegos matemático contra ingesta corrupta.
+- **Why:** Alimentar el pipeline con candidatos deep value sin fricción manual.
+- **Context:** `apps/market/services/screener.py` (screen_market, screen_from_universe, enrich_metrics) + `fetch_universe` (Wikipedia). F32.3: `_passes_firewall` descarta cap nulo/negativo o D/E negativo (NTNX/RGEN) y grounding rule anti-alucinación en los 5 agentes del tribunal (Python + JSON n8n vivo).
+
+## 12. Ingesta de Metadatos SEC (symbol_map) — [NEXT] (Fase 33)
+
+- **What:** Comando `fetch_sec_tickers` que descarga company_tickers_exchange.json y rellena cik/name/exchange de Company en bloque.
+- **Why:** Metadatos del emisor hoy dependen de FMP (rate-limited) por ticker; el mapa SEC es gratis, completo y offline.
+- **Context:** `apps/filings/services/sec_tickers.py` + command en `apps/filings/management/commands/`. Default: solo empresas existentes (no sobrescribe campos poblados); `--create-missing` para poblar el mapa completo.
+- **Depends:** Nada.

@@ -13,3 +13,4 @@ universe*.txt
 opencode.json
 .agents/
 skills-lock.json
+.claude/
