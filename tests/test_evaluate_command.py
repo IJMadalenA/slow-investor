@@ -142,3 +142,60 @@ def test_expand_rationale_uses_verified_metrics(monkeypatch) -> None:
     assert "DOMINANT MATURE BUNKER" in captured["user"]
     assert "quant report" in captured["user"]
     assert "devil report" in captured["user"]
+
+
+@pytest.mark.django_db
+def test_evaluate_command_shows_dependency_panel(monkeypatch) -> None:
+    from datetime import date
+
+    from apps.filings.models import Filing10K
+    from apps.supply_chain.services.risk_extractor import (
+        CustomerDependency,
+        LegalRisk,
+        RiskExtraction,
+        SupplierDependency,
+    )
+
+    company = Company.objects.create(ticker="LMT", name="Lockheed Martin")
+    Filing10K.objects.create(
+        company=company,
+        accession_number="acc",
+        filing_date=date(2025, 2, 10),
+        item_1_text="b",
+        item_1a_text="r",
+        item_3_legal="l",
+        item_7_mda="m",
+        dependencies_json=RiskExtraction(
+            customers=[CustomerDependency(name="U.S. Government", concentration_pct=72)],
+            suppliers=[SupplierDependency(name="China Rare Earths", bottleneck="single-source")],
+            legal_risks=[LegalRisk(description="False Claims Act", severity="high")],
+        ).model_dump(),
+    )
+    monkeypatch.setattr("apps.core.management.commands.evaluate.ensure_data", lambda t: [])
+    monkeypatch.setattr(
+        "apps.core.management.commands.evaluate.run_tribunal",
+        lambda ticker, model=None: TribunalResult(
+            ticker=ticker.upper(),
+            quant="q",
+            supply="s",
+            geopolitical="g",
+            devil="d",
+            verdict="BUY",
+            rationale="búnker",
+        ),
+    )
+    monkeypatch.setattr("apps.core.management.commands.evaluate._metrics_rows", lambda c: [])
+    monkeypatch.setattr("apps.core.management.commands.evaluate._flags_lines", lambda c, s: [])
+    monkeypatch.setattr(
+        "apps.core.management.commands.evaluate.expand_rationale",
+        lambda *args, **kwargs: "analysis",
+    )
+
+    out = StringIO()
+    call_command("evaluate", ticker="lmt", stdout=out)
+    text = out.getvalue()
+
+    assert "CUELLOS DE BOTELLA Y RIESGOS (SEC 10-K)" in text
+    assert "U.S. Government [72%]" in text
+    assert "China Rare Earths (single-source)" in text
+    assert "[high] False Claims Act" in text

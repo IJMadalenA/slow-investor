@@ -74,6 +74,10 @@ class Filing10K(TimeStampedUUIDModel):
     item_1a_text = models.TextField(blank=True, default="")
     item_3_legal = models.TextField(blank=True, default="")
     item_7_mda = models.TextField(blank=True, default="")
+    # Caché de la extracción estructural (F31.4): RiskExtraction serializada.
+    # Poblada por analyze_10k/fetch_10k; evita quemar ciclos de GPU/LLM
+    # re-analizando el mismo 10-K en evaluate/tribunal.
+    dependencies_json = models.JSONField(null=True, blank=True)
 
     class Meta:
         ordering = ["-filing_date"]

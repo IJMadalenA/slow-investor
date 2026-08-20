@@ -212,6 +212,29 @@ class Command(BaseCommand):
         else:
             console.print(Text("  (sin banderas)", style="dim"))
 
+        from apps.filings.models import Filing10K
+        from apps.supply_chain.services.risk_extractor import (
+            RiskExtraction,
+            summarize_dependencies,
+        )
+
+        tenk = Filing10K.objects.filter(company=company).order_by("-filing_date").first()
+        if tenk is not None and tenk.dependencies_json:
+            extraction = RiskExtraction.model_validate(tenk.dependencies_json)
+            summary = summarize_dependencies(extraction)
+            if summary:
+                console.print(
+                    Panel(
+                        Text(summary, style="yellow"),
+                        title="CUELLOS DE BOTELLA Y RIESGOS (SEC 10-K)",
+                        border_style="yellow",
+                    )
+                )
+        elif tenk is not None:
+            console.print(
+                Text("(inteligencia 10-K: requiere escaneo previo con analyze_10k)", style="dim")
+            )
+
         console.print()
         if console.is_terminal:
             with console.status("[bold]Tribunal deliberando (5 roles LLM)...[/bold]"):

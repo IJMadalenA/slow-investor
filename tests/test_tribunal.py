@@ -588,3 +588,72 @@ class TestSystemFlagInjection:
 
         assert "SYSTEM FLAG: DECLINING VALUE TRAP" in result.quant
         assert "ABSOLUTE MAXIMUM RATING ALLOWED: WEAK_SELL" in result.quant
+
+
+class TestStructuralIntelligenceInjection:
+    """F31.4: inteligencia 10-K cacheada se inyecta en el supply report."""
+
+    @override_settings(
+        OPENROUTER_API_KEY="test-key",
+        OPENROUTER_BASE_URL="http://llm.test",
+        OPENROUTER_MODEL="deepseek/deepseek-v4-flash",
+    )
+    def test_run_tribunal_injects_cached_dependencies(self, db, monkeypatch) -> None:
+        from datetime import date
+
+        from apps.filings.models import Filing10K
+        from apps.supply_chain.services.risk_extractor import (
+            CustomerDependency,
+            RiskExtraction,
+            SupplierDependency,
+        )
+
+        company = Company.objects.create(ticker="LMT", sic="3760", sector="Industrials")
+        Filing10K.objects.create(
+            company=company,
+            accession_number="acc",
+            filing_date=date(2025, 2, 10),
+            item_1_text="b",
+            item_1a_text="r",
+            item_3_legal="l",
+            item_7_mda="m",
+            dependencies_json=RiskExtraction(
+                customers=[CustomerDependency(name="U.S. Government", concentration_pct=72)],
+                suppliers=[
+                    SupplierDependency(name="China Rare Earths", bottleneck="single-source")
+                ],
+                legal_risks=[],
+            ).model_dump(),
+        )
+        monkeypatch.setattr("apps.fundamentals.services.scoring.scoring_snapshot", lambda c: None)
+        monkeypatch.setattr("apps.market.services.valuation.valuation_snapshot", lambda c: None)
+        monkeypatch.setattr("apps.market.services.news.get_company_news", lambda t, name=None: [])
+        fake_context = FilingContext(
+            ticker="LMT",
+            accession_number="acc",
+            form_type="10-K",
+            filing_date=date(2025, 2, 10),
+            primary_document="lmt.htm",
+            sections={"business": "negocio real", "risk_factors": "riesgos reales"},
+            char_counts={},
+        )
+        monkeypatch.setattr(
+            "apps.filings.services.document.get_latest_annual_context", lambda ticker: fake_context
+        )
+
+        with respx.mock(base_url="http://llm.test") as router:
+            router.post("/chat/completions").mock(
+                side_effect=[
+                    _ok({"output": "informe cuantitativo completo y detallado del analista"}),
+                    _ok({"output": "auditoría de suministro completa con hallazgos"}),
+                    _ok({"output": "sin novedades críticas en el panorama geopolítico"}),
+                    _ok({"output": "ataque del diablo contra la tesis de inversión"}),
+                    _ok({"output": "VERDICT: BUY\nRATIONALE: búnker con aviso"}),
+                ]
+            )
+            result = tvl.run_tribunal("lmt")
+
+        assert "INTELIGENCIA ESTRUCTURAL 10-K (verificada)" in result.supply
+        assert "U.S. Government [72%]" in result.supply
+        assert "China Rare Earths (single-source)" in result.supply
+        assert "STRONG_BUY debe justificarlo" in result.supply

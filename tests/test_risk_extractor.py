@@ -155,3 +155,72 @@ def test_extract_dependencies_empty_payload_skips_llm(monkeypatch) -> None:
     result = svc.extract_dependencies(record)
     assert called["n"] == 0
     assert result.customers == []
+
+
+@pytest.mark.django_db
+def test_extract_dependencies_caches_result(monkeypatch) -> None:
+    # F31.4: 1ª llamada extrae y persiste; 2ª devuelve caché SIN LLM.
+    record = _record()
+    calls = {"n": 0}
+
+    def fake_complete(system: str, user: str, *, model: str | None) -> dict:
+        calls["n"] += 1
+        return {
+            "customers": [
+                {"name": "U.S. Government", "concentration_pct": 72, "evidence": "Item 1A"}
+            ],
+            "suppliers": [],
+            "legal_risks": [],
+        }
+
+    monkeypatch.setattr("apps.supply_chain.services.risk_extractor.complete_json", fake_complete)
+    first = svc.extract_dependencies(record)
+    assert calls["n"] == 1
+    assert first.customers[0].concentration_pct == 72
+    record.refresh_from_db()
+    assert record.dependencies_json is not None
+
+    def boom(system: str, user: str, *, model: str | None) -> dict:
+        raise AssertionError("el LLM no debe llamarse con caché poblada")
+
+    monkeypatch.setattr("apps.supply_chain.services.risk_extractor.complete_json", boom)
+    second = svc.extract_dependencies(record)
+    assert calls["n"] == 1
+    assert second.customers[0].concentration_pct == 72
+
+
+@pytest.mark.django_db
+def test_extract_dependencies_invalid_does_not_persist(monkeypatch) -> None:
+    record = _record()
+    monkeypatch.setattr(
+        "apps.supply_chain.services.risk_extractor.complete_json",
+        lambda system, user, *, model=None: {"customers": "basura"},
+    )
+    result = svc.extract_dependencies(record)
+    assert result.customers == []
+    record.refresh_from_db()
+    assert record.dependencies_json is None
+
+
+def test_summarize_dependencies_compact() -> None:
+    extraction = svc.RiskExtraction(
+        customers=[
+            svc.CustomerDependency(name="U.S. Government", concentration_pct=72),
+            svc.CustomerDependency(name="F-35 program", concentration_pct=27),
+        ],
+        suppliers=[svc.SupplierDependency(name="China Rare Earths", bottleneck="single-source")],
+        legal_risks=[
+            svc.LegalRisk(description="False Claims Act", severity="high"),
+            svc.LegalRisk(description="trademark dispute", severity="low"),
+        ],
+    )
+    summary = svc.summarize_dependencies(extraction)
+    assert "U.S. Government [72%]" in summary
+    assert "F-35 program [27%]" in summary
+    assert "China Rare Earths (single-source)" in summary
+    assert "[high] False Claims Act" in summary
+    assert "trademark dispute" not in summary  # low queda fuera
+
+
+def test_summarize_dependencies_empty() -> None:
+    assert svc.summarize_dependencies(svc.RiskExtraction()) == ""

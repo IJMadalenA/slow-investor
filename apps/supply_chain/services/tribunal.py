@@ -518,6 +518,26 @@ def run_tribunal(ticker: str, *, model: str | None = None) -> TribunalResult:
         if latest is not None:
             quant += sentiment_flags(company, latest.sentiment_score)
     supply = _sanitize_report(run_supply(ticker, model=model, prompts=prompts), role="supply")
+    if company is not None:
+        from apps.filings.models import Filing10K
+        from apps.supply_chain.services.risk_extractor import (
+            RiskExtraction,
+            summarize_dependencies,
+        )
+
+        tenk = Filing10K.objects.filter(company=company).order_by("-filing_date").first()
+        if tenk is not None and tenk.dependencies_json:
+            extraction = RiskExtraction.model_validate(tenk.dependencies_json)
+            summary = summarize_dependencies(extraction)
+            if summary:
+                supply += (
+                    "\n\n[INTELIGENCIA ESTRUCTURAL 10-K (verificada)]\n"
+                    f"{summary}\n"
+                    "REGLA DEL TRIBUNAL: si existe un cliente >10% o un proveedor "
+                    "único crítico (p. ej. proveedor único asiático), cualquier "
+                    "veredicto STRONG_BUY debe justificarlo explícitamente en el "
+                    "RATIONALE."
+                )
     geo = _sanitize_report(
         run_geopolitical(ticker, model=model, prompts=prompts), role="geopolitical"
     )

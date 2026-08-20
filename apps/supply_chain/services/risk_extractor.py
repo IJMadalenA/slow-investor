@@ -174,15 +174,51 @@ def build_dependency_payload(record: Filing10K) -> str:
 def extract_dependencies(record: Filing10K, *, model: str | None = None) -> RiskExtraction:
     """Clientes >10%, cuellos de proveedores y riesgos legales vía LLM.
 
-    La respuesta se valida contra RiskExtraction; si el LLM se desvía del
-    esquema, se devuelve una extracción vacía (nunca crash).
+    Caché idempotente en record.dependencies_json (F31.4): si ya está poblado
+    se devuelve sin tocar el LLM. Si el LLM se desvía del esquema, se devuelve
+    una extracción vacía SIN persistir (reintento en la próxima llamada).
     """
+    if record.dependencies_json:
+        try:
+            return RiskExtraction.model_validate(record.dependencies_json)
+        except ValidationError:
+            logger.warning("caché de dependencias corrupta para %s, re-extracción", record)
     payload = build_dependency_payload(record)
     if not payload.strip():
         return RiskExtraction()
     raw = complete_json(SYSTEM_PROMPT, payload, model=model)
     try:
-        return RiskExtraction.model_validate(raw)
+        extraction = RiskExtraction.model_validate(raw)
     except ValidationError:
         logger.warning("respuesta LLM inválida contra RiskExtraction: %s", str(raw)[:200])
         return RiskExtraction()
+    record.dependencies_json = extraction.model_dump()
+    record.save(update_fields=["dependencies_json"])
+    return extraction
+
+
+def summarize_dependencies(extraction: RiskExtraction) -> str:
+    """Resumen compacto para el panel de evaluate y la inyección del tribunal."""
+    lines: list[str] = []
+    top_customers = [c for c in extraction.customers if c.concentration_pct is not None][:3]
+    if not top_customers:
+        top_customers = extraction.customers[:3]
+    if top_customers:
+        parts = []
+        for c in top_customers:
+            pct = f" [{c.concentration_pct:g}%]" if c.concentration_pct is not None else ""
+            parts.append(f"{c.name}{pct}")
+        lines.append("Clientes clave: " + "; ".join(parts))
+    if extraction.suppliers:
+        parts = []
+        for s in extraction.suppliers[:5]:
+            bottleneck = f" ({s.bottleneck})" if s.bottleneck else ""
+            parts.append(f"{s.name}{bottleneck}")
+        lines.append("Cuellos de suministro: " + "; ".join(parts))
+    serious = [risk for risk in extraction.legal_risks if risk.severity in ("high", "medium")][:3]
+    if serious:
+        lines.append(
+            "Riesgos legales: "
+            + "; ".join(f"[{risk.severity}] {risk.description}" for risk in serious)
+        )
+    return "\n".join(lines)
