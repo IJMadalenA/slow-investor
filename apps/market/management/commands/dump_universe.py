@@ -29,17 +29,26 @@ OUTPUT_PATH = Path(__file__).resolve().parents[4] / "local_universe.txt"
 # algún día interesan.
 ELIGIBLE_EXCHANGES = {"nasdaq", "nyse"}
 
+# Convención NASDAQ Fifth-Character Identifier: en tickers de 5 letras, la
+# 5ª posición es calificador estructural (W=warrants, U=units, R=rights,
+# Q=quiebra; Y=ADRs). Como sufijo literal colisionaría con common stocks
+# legítimos (ROKU, BIDU, EBAY, ORLY, CARR...).
+STRUCTURAL_SUFFIXES = ("W", "U", "R", "Q", "Y")
+
 
 def _eligible(ticker: str, exchange: str) -> bool:
     """Solo Nasdaq/NYSE y tickers sin '-' ni '.' (fuera preferentes, warrants, duales).
 
-    F34.5: warrants tipo BCCQW se excluyen por sufijo W/WS; el guard de
-    longitud preserva tickers legítimos cortos (LOW, W).
+    F34.9: morralla estructural fuera por quinta posición (OPENW-style);
+    warrants de doble sufijo (BCCQWS) por la regla WS.
     """
     if exchange.strip().lower() not in ELIGIBLE_EXCHANGES:
         return False
     return not (
-        "-" in ticker or "." in ticker or (len(ticker) > 3 and ticker.endswith(("W", "WS")))
+        "-" in ticker
+        or "." in ticker
+        or (len(ticker) == 5 and ticker.endswith(STRUCTURAL_SUFFIXES))
+        or (len(ticker) > 3 and ticker.endswith("WS"))
     )
 
 
@@ -53,13 +62,15 @@ def build_local_universe(count: int, *, seed: int | None) -> tuple[list[str], in
     from apps.filings.models import Company
     from apps.filings.services.sec_tickers import fetch_entity_map
 
-    db_tickers = list(
-        Company.objects.exclude(cik="")
+    db_tickers = [
+        t
+        for t in Company.objects.exclude(cik="")
         .exclude(ticker__contains="-")
         .exclude(ticker__contains=".")
         .filter(Q(exchange__iexact="Nasdaq") | Q(exchange__iexact="NYSE"))
         .values_list("ticker", flat=True)
-    )
+        if _eligible(t, "Nasdaq")
+    ]
     rng = random.Random(seed)
     sample = rng.sample(db_tickers, min(count, len(db_tickers)))
     from_db = len(sample)

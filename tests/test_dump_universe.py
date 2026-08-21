@@ -18,13 +18,22 @@ def test_eligible_predicate() -> None:
     assert _eligible("KO", "NYSE")
     assert _eligible("LOW", "NYSE")  # Lowe's: termina en W pero es legítimo
     assert _eligible("W", "NYSE")  # Wayfair
+    assert _eligible("ROKU", "Nasdaq")  # F34.9: sufijo literal U no mata common stocks
+    assert _eligible("BIDU", "Nasdaq")
+    assert _eligible("ORLY", "Nasdaq")
+    assert _eligible("CARR", "NYSE")
     assert not _eligible("FOO", "OTC")
     assert not _eligible("FOO", "")
     assert not _eligible("FOO", "NYSE American")  # fuera del coto a propósito
     assert not _eligible("BRK-B", "NYSE")  # clases duales exóticas
     assert not _eligible("FOO.PR", "NYSE")  # preferentes
-    assert not _eligible("BCCQW", "Nasdaq")  # warrants (F34.5)
-    assert not _eligible("BCCQWS", "Nasdaq")
+    assert not _eligible("BCCQW", "Nasdaq")  # warrants (5ª posición)
+    assert not _eligible("OPENW", "Nasdaq")  # warrants
+    assert not _eligible("ABCQU", "NYSE")  # units
+    assert not _eligible("BCDER", "Nasdaq")  # rights
+    assert not _eligible("XYZQQ", "NYSE")  # quiebra
+    assert not _eligible("BCDEY", "Nasdaq")  # ADR/estructura
+    assert not _eligible("BCCQWS", "Nasdaq")  # doble sufijo WS
 
 
 @pytest.mark.django_db
@@ -60,6 +69,21 @@ def test_build_local_universe_excludes_otc_and_exotics(monkeypatch) -> None:
     tickers, from_db, from_map = build_local_universe(10, seed=1)
     assert tickers == []
     assert from_db == 0
+    assert from_map == 0
+
+
+@pytest.mark.django_db
+def test_build_local_universe_filters_structural_suffixes_from_db(monkeypatch) -> None:
+    """F34.9: la vía DB también purga morralla de quinta posición."""
+    from apps.filings.models import Company
+
+    monkeypatch.setattr("apps.filings.services.sec_tickers.fetch_entity_map", dict)
+    for ticker in ("OPENW", "ABCQU", "BCDEY"):
+        Company.objects.create(ticker=ticker, cik=f"000{ticker}", exchange="NYSE")
+    Company.objects.create(ticker="ROKU", cik="000ROKU", exchange="Nasdaq")
+    tickers, from_db, from_map = build_local_universe(10, seed=1)
+    assert tickers == ["ROKU"]
+    assert from_db == 1
     assert from_map == 0
 
 

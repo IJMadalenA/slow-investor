@@ -242,7 +242,13 @@ def _db_metrics(company: Any) -> dict[str, Any] | None:
     price_row = DailyPrice.objects.filter(company=company).order_by("-trade_date").first()
     shares = data.get("weighted_ave_diluted_shares_os") or data.get("weighted_ave_basic_shares_os")
     market_cap: float | None = None
-    if price_row is not None and isinstance(shares, (int, float)):
+    if (
+        price_row is not None
+        and price_row.close is not None
+        and float(price_row.close) > 0
+        and isinstance(shares, (int, float))
+        and float(shares) > 0
+    ):
         market_cap = float(price_row.close) * float(shares)
     growth: float | None = None
     if isinstance(revenue, (int, float)) and isinstance(prev_revenue, (int, float)):

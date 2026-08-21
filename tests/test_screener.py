@@ -308,6 +308,56 @@ def test_enrich_metrics_from_db(monkeypatch) -> None:
 
 
 @pytest.mark.django_db
+def test_enrich_metrics_null_close_and_zero_shares_do_not_crash() -> None:
+    """F34.9: fila de precio corrupta (close=None) o shares=0 → cap None, sin TypeError."""
+    from apps.filings.models import Company
+    from apps.fundamentals.models import Statement
+    from apps.market.models import DailyPrice
+
+    def seed(ticker: str, shares_value: int | None) -> Company:
+        company = Company.objects.create(ticker=ticker)
+        Statement.objects.create(
+            company=company,
+            statement_type="income",
+            period_end="2025-09-28",
+            fiscal_period="FY",
+            data={
+                "total_revenue": 1000,
+                "total_gross_profit": 400,
+                "weighted_ave_diluted_shares_os": shares_value,
+            },
+        )
+        Statement.objects.create(
+            company=company,
+            statement_type="balance",
+            period_end="2025-09-28",
+            fiscal_period="FY",
+            data={"total_liabilities": 500, "total_equity": 1000},
+        )
+        Statement.objects.create(
+            company=company,
+            statement_type="cash",
+            period_end="2025-09-28",
+            fiscal_period="FY",
+            data={
+                "net_cash_from_operating_activities": 120,
+                "purchase_of_plant_property_and_equipment": 20,
+            },
+        )
+        return company
+
+    broken = seed("ROTO", 100)
+    zero = seed("CERO", 0)
+    DailyPrice.objects.create(company=broken, trade_date="2025-09-28", close=None)
+    DailyPrice.objects.create(company=zero, trade_date="2025-09-28", close=50.0)
+
+    out = svc.enrich_metrics(["ROTO", "CERO"])
+    # Firewall F32.3: cap no verificable → la empresa desaparece del dict, sin TypeError.
+    assert "ROTO" not in out
+    assert "CERO" not in out
+
+
+@pytest.mark.django_db
 def test_enrich_metrics_firewall_drops_null_market_cap() -> None:
     """Sin precio local no hay cap verificable: la tabla lo omite (NTNX/RGEN)."""
     from apps.filings.models import Company
