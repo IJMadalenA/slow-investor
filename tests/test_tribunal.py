@@ -165,31 +165,23 @@ def test_confusion_matrix_synthetic() -> None:
 
 def test_load_prompts_reads_workflow_json() -> None:
     prompts = tvl.load_prompts()
-    for name in (
-        "Quant Analyst",
-        "Supply Auditor",
-        "Geopolitical Analyst",
-        "Devil's Advocate",
-        "CIO Verdict",
-    ):
-        assert prompts[name]["system"]
-        assert prompts[name]["text"]
-    assert "VERDICT:" in prompts["CIO Verdict"]["text"]
-    assert "STRONG_BUY" in prompts["CIO Verdict"]["system"]
+    for role in ("quant", "supply", "geo", "devil", "cio"):
+        assert prompts[role]["system"]
+        assert prompts[role]["text"]
+    assert "VERDICT:" in prompts["cio"]["text"]
+    assert "STRONG_BUY" in prompts["cio"]["system"]
 
 
 def test_sub_ticker_and_reports() -> None:
-    text = "ticker: {{ $('Validate Ticker').item.json.ticker }}"
-    assert tvl._sub_ticker(text, "AAPL") == "ticker: AAPL"
+    assert tvl._sub_ticker("ticker: {ticker}", "AAPL") == "ticker: AAPL"
     reports = tvl._sub_reports(
-        "q={{ $('Quant Analyst').item.json.output }} "
-        'd={{ $("Devil\'s Advocate").item.json.output }}',
+        "q={quant} s={supply} g={geo} d={devil}",
         "Q",
         "S",
         "G",
         "D",
     )
-    assert reports == "q=Q d=D"
+    assert reports == "q=Q s=S g=G d=D"
 
 
 def test_parse_cio_output() -> None:
@@ -363,53 +355,42 @@ class TestQuantDataBankingException:
 
 def test_prompts_contain_calibration_rules() -> None:
     prompts = tvl.load_prompts()
-    assert "RESTRICCIÓN SECTORIAL" in prompts["CIO Verdict"]["system"]
-    assert "prioridad ABSOLUTA" in prompts["CIO Verdict"]["system"]
-    assert "SYSTEM FLAG" in prompts["CIO Verdict"]["system"]
-    assert "DOGMATIC RULE 1" not in prompts["CIO Verdict"]["system"]
-    assert "VALUE TRAP AWARENESS" not in prompts["CIO Verdict"]["system"]
-    assert "EXCEPCIÓN BANCARIA" in prompts["Quant Analyst"]["system"]
-    assert "MISSING DATA TOLERANCE" in prompts["Quant Analyst"]["system"]
-    assert "BANKING INSTRUCTION" in prompts["Quant Analyst"]["system"]
-    assert "evaluate bank solvency exclusively" in prompts["Quant Analyst"]["system"]
-    assert "If Net Income is positive, explicitly conclude" in prompts["Quant Analyst"]["system"]
-    assert "Debt-to-Equity. Do not output ERROR" not in prompts["Quant Analyst"]["system"]
-    assert "responde EXACTAMENTE" not in prompts["Quant Analyst"]["system"]
-    assert (
-        "Proceed with your analysis using the remaining available"
-        in prompts["Quant Analyst"]["system"]
-    )
-    assert (
-        "STRICTLY FORBIDDEN from outputting the word 'ERROR'" in prompts["Quant Analyst"]["system"]
-    )
-    assert "NO NEWS IS GOOD NEWS" in prompts["Geopolitical Analyst"]["system"]
-    assert "DATA ANOMALY TOLERANCE" in prompts["CIO Verdict"]["system"]
-    assert "exact 6 verdicts" in prompts["CIO Verdict"]["system"]
-    assert "ÚNICA excepción" not in prompts["CIO Verdict"]["system"]
-    assert "ALERT" not in prompts["CIO Verdict"]["system"]
-    assert "ERROR" not in prompts["CIO Verdict"]["system"]
-    assert "ALERT" not in prompts["CIO Verdict"]["text"]
-    assert "ERROR" not in prompts["CIO Verdict"]["text"]
+    assert "RESTRICCIÓN SECTORIAL" in prompts["cio"]["system"]
+    assert "prioridad ABSOLUTA" in prompts["cio"]["system"]
+    assert "SYSTEM FLAG" in prompts["cio"]["system"]
+    assert "DOGMATIC RULE 1" not in prompts["cio"]["system"]
+    assert "VALUE TRAP AWARENESS" not in prompts["cio"]["system"]
+    assert "EXCEPCIÓN BANCARIA" in prompts["quant"]["system"]
+    assert "MISSING DATA TOLERANCE" in prompts["quant"]["system"]
+    assert "BANKING INSTRUCTION" in prompts["quant"]["system"]
+    assert "evaluate bank solvency exclusively" in prompts["quant"]["system"]
+    assert "If Net Income is positive, explicitly conclude" in prompts["quant"]["system"]
+    assert "Debt-to-Equity. Do not output ERROR" not in prompts["quant"]["system"]
+    assert "responde EXACTAMENTE" not in prompts["quant"]["system"]
+    assert "Proceed with your analysis using the remaining available" in prompts["quant"]["system"]
+    assert "STRICTLY FORBIDDEN from outputting the word 'ERROR'" in prompts["quant"]["system"]
+    assert "NO NEWS IS GOOD NEWS" in prompts["geo"]["system"]
+    assert "DATA ANOMALY TOLERANCE" in prompts["cio"]["system"]
+    assert "exact 6 verdicts" in prompts["cio"]["system"]
+    assert "ÚNICA excepción" not in prompts["cio"]["system"]
+    assert "ALERT" not in prompts["cio"]["system"]
+    assert "ERROR" not in prompts["cio"]["system"]
+    assert "ALERT" not in prompts["cio"]["text"]
+    assert "ERROR" not in prompts["cio"]["text"]
 
 
 def test_grounding_rule_in_all_agent_prompts() -> None:
     """F32.3: los 5 agentes deben citar SOLO métricas verificadas (anti-alucinación)."""
     prompts = tvl.load_prompts()
-    for name in (
-        "Quant Analyst",
-        "Supply Auditor",
-        "Geopolitical Analyst",
-        "Devil's Advocate",
-        "CIO Verdict",
-    ):
-        assert "CRITICAL GROUNDING RULE" in prompts[name]["system"], name
+    for role in ("quant", "supply", "geo", "devil", "cio"):
+        assert "CRITICAL GROUNDING RULE" in prompts[role]["system"], role
         assert (
             "forbidden from inventing, inferring, estimating, or calculating"
-            in prompts[name]["system"]
-        ), name
-        assert "only use the exact numbers" in prompts[name]["system"].lower(), name
-        assert "Never contradict the verified metrics" in prompts[name]["system"], name
-        assert "CRITICAL GROUNDING RULE" in tvl.FALLBACK_SYSTEMS[name], name
+            in prompts[role]["system"]
+        ), role
+        assert "only use the exact numbers" in prompts[role]["system"].lower(), role
+        assert "Never contradict the verified metrics" in prompts[role]["system"], role
+        assert "CRITICAL GROUNDING RULE" in tvl.FALLBACK_SYSTEMS[role], role
 
 
 @pytest.mark.parametrize(

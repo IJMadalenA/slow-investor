@@ -41,6 +41,13 @@ package = false
 DJANGO_SETTINGS_MODULE = "config.settings.test"
 pythonpath = ["."]
 python_files = ["test_*.py"]
+filterwarnings = [
+    # Ruido de deprecación de terceros (openbb → aiohttp/pydantic), no código propio.
+    # Revisar al subir openbb: si corrigen los validadores, quitar estos filtros.
+    "ignore:Inheritance class ClientSession from ClientSession is discouraged:DeprecationWarning",
+    "ignore:Using `@model_validator` with mode='after' on a classmethod is deprecated",
+    "ignore:Accessing the 'model_fields' attribute on the instance is deprecated",
+]
 
 [tool.ruff]
 line-length = 100

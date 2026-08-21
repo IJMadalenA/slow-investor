@@ -1,24 +1,23 @@
 """Réplica Python del Tribunal n8n (5 roles) para calibración offline.
 
-Los prompts se leen del workflow n8n_workflows/02_investment_committee.json
-(fuente de verdad única); los placeholders de n8n se sustituyen con datos
-reales de los servicios. Las herramientas MCP del flujo n8n se sustituyen
-por los servicios Python que hay detrás de ellas (mismos datos, sin red MCP).
+Los prompts se leen vía el adaptador apps/core/adapters/n8n_adapter.py
+(único módulo que conoce el esquema del export n8n) y llegan al dominio
+como roles + tokens canónicos; los tokens se sustituyen con datos reales
+de los servicios. Las herramientas MCP del flujo n8n se sustituyen por
+los servicios Python que hay detrás de ellas (mismos datos, sin red MCP).
 """
 
 from __future__ import annotations
 
 import json
-import logging
 import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from apps.core.adapters import n8n_adapter
 from apps.supply_chain.services.llm import complete_json
-
-logger = logging.getLogger(__name__)
 
 SIX_LEVELS = ("STRONG_BUY", "BUY", "SPECULATIVE_BUY", "WEAK_SELL", "SELL", "TOXIC")
 
@@ -35,10 +34,6 @@ ADJACENCY: dict[str, set[str]] = {
     "TOXIC": {"SELL", "TOXIC"},
 }
 
-PROMPTS_FILE = (
-    Path(__file__).resolve().parents[3] / "n8n_workflows" / "02_investment_committee.json"
-)
-
 # Fallbacks embebidos si el JSON no existe o no tiene el nodo. Mantener
 # sincronizados con el workflow n8n (check_n8n_sync vigila el flujo vivo).
 GROUNDING_RULE = (
@@ -50,7 +45,7 @@ GROUNDING_RULE = (
 )
 
 _BASE_FALLBACK_SYSTEMS: dict[str, str] = {
-    "Quant Analyst": (
+    "quant": (
         "Eres un analista cuantitativo institucional frío y despiadado. Revisa el "
         "Piotroski F-Score, el Altman Z-Score y la valuación. Tu único trabajo es "
         "dictaminar si la empresa es financieramente un búnker o si está al borde de "
@@ -71,13 +66,13 @@ _BASE_FALLBACK_SYSTEMS: dict[str, str] = {
         "You are STRICTLY FORBIDDEN from outputting the word 'ERROR' or refusing to "
         "evaluate. Make a probabilistic decision with the data you have."
     ),
-    "Supply Auditor": (
+    "supply": (
         "Eres un auditor paranoico. Revisa el análisis de la cadena de suministro y "
         "factores de riesgo. Tu único trabajo es encontrar el Punto Único de Fallo "
         "(SPOF) o confirmar si tienen un monopolio accidental. Si un dato falla, "
         "responde EXACTAMENTE 'ERROR: <detalle>' y nunca inventes datos."
     ),
-    "Geopolitical Analyst": (
+    "geo": (
         "Eres un analista geopolítico de inteligencia corporativa. Usa las noticias "
         "sobre la empresa. Tu único trabajo es filtrar el ruido y entregar un parte "
         "de guerra en bullet-points estables: 1. Catalizadores Positivos (nuevos "
@@ -90,14 +85,14 @@ _BASE_FALLBACK_SYSTEMS: dict[str, str] = {
         "state: 'No significant geopolitical or supply chain risks detected "
         "recently.'."
     ),
-    "Devil's Advocate": (
+    "devil": (
         "Eres un destructor de tesis de inversión. Se te pagan millones por encontrar "
         "el motivo oculto por el que perderemos dinero. Ataca las vulnerabilidades "
         "cruzadas utilizando el informe cuantitativo, el de cadena de suministro y el "
         "nuevo parte geopolítico de noticias. Sé cruel y busca el colapso. Si los "
         "informes contienen ERROR o están vacíos, señálalo y no inventes datos."
     ),
-    "CIO Verdict": (
+    "cio": (
         "Eres el Chief Investment Officer (CIO) de un fondo de inversión que busca "
         "riesgo asimétrico. Tu trabajo es emitir una sentencia final basada en los "
         "informes del Cuantitativo, el Auditor y el Geopolítico.\n\n"
@@ -145,42 +140,35 @@ FALLBACK_SYSTEMS: dict[str, str] = {
 }
 
 FALLBACK_TEXTS: dict[str, str] = {
-    "Quant Analyst": (
+    "quant": (
         "Evalúa el ticker {ticker} usando los datos cuantitativos adjuntos: obtén el "
         "Piotroski F-Score, el Altman Z-Score y la valuación. Dictamina con números "
         "si la empresa es financieramente un búnker o está al borde de la quiebra. "
         "No especules."
     ),
-    "Supply Auditor": (
+    "supply": (
         "Audita la cadena de suministro del ticker {ticker} usando el contexto del "
         "último 10-K adjunto. Reporta el Punto Único de Fallo (SPOF) o confirma si "
         "existe un monopolio accidental."
     ),
-    "Geopolitical Analyst": (
+    "geo": (
         "Analiza las últimas noticias de {ticker} adjuntas. Entrega tu parte de "
         "guerra en bullet-points: 1. Catalizadores Positivos (nuevos contratos, "
         "ganancias). 2. Riesgos Inminentes (aranceles, investigaciones, monopolios, "
         "demandas). Si no hay noticias relevantes, di 'Sin novedades críticas'."
     ),
-    "Devil's Advocate": (
+    "devil": (
         "Informe cuantitativo:\n{quant}\n\nAuditoría de suministro:\n{supply}\n\n"
         "Parte geopolítico:\n{geo}\n\nDestruye la tesis de inversión: ataca las "
         "vulnerabilidades cruzadas de los tres informes. Sé cruel y busca el colapso."
     ),
-    "CIO Verdict": (
+    "cio": (
         "Informe cuantitativo:\n{quant}\n\nAuditoría de suministro:\n{supply}\n\n"
         "Parte geopolítico:\n{geo}\n\nAtaque del abogado del diablo:\n{devil}\n\n"
         "Emite el veredicto final en la escala de 6 niveles. Responde EXACTAMENTE "
         "en dos líneas:\nVERDICT: [Nivel exacto]\nRATIONALE: [una frase letal]"
     ),
 }
-
-TICKER_PLACEHOLDER = "{{ $('Validate Ticker').item.json.ticker }}"
-QUANT_PLACEHOLDER = "{{ $('Quant Analyst').item.json.output }}"
-SUPPLY_PLACEHOLDER = "{{ $('Supply Auditor').item.json.output }}"
-GEO_PLACEHOLDER = "{{ $('Geopolitical Analyst').item.json.output }}"
-DEVIL_PLACEHOLDER_DQ = '{{ $("Devil\'s Advocate").item.json.output }}'
-DEVIL_PLACEHOLDER_SQ = "{{ $('Devil's Advocate').item.json.output }}"
 
 MAX_SECTION_CHARS = 120_000
 HEAD_CHARS = 100_000
@@ -220,49 +208,30 @@ class CalibrationStats:
 
 
 def load_prompts() -> dict[str, dict[str, str]]:
-    """Lee systemMessage y text por nodo del JSON del workflow 02.
-
-    Devuelve {nombre_nodo: {"system": str, "text": str}}. Fallback embebido
-    si el archivo o un nodo no existe.
-    """
+    """Prompts por rol de dominio: fallbacks embebidos + overlay del adaptador n8n."""
     prompts: dict[str, dict[str, str]] = {
-        name: {"system": sys, "text": text}
-        for name, sys in FALLBACK_SYSTEMS.items()
-        for text in [FALLBACK_TEXTS[name]]
+        role: {"system": FALLBACK_SYSTEMS[role], "text": FALLBACK_TEXTS[role]}
+        for role in FALLBACK_SYSTEMS
     }
-    if not PROMPTS_FILE.exists():
-        logger.warning("workflow JSON no encontrado: %s", PROMPTS_FILE)
-        return prompts
-    try:
-        wf = json.loads(PROMPTS_FILE.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        logger.exception("no se pudo leer el workflow JSON")
-        return prompts
-    for node in wf.get("nodes", []):
-        name = node.get("name")
-        if name not in prompts:
-            continue
-        params = node.get("parameters", {})
-        system = params.get("options", {}).get("systemMessage", "")
-        text = str(params.get("text", ""))
-        if system:
-            prompts[name]["system"] = system
-        if text:
-            prompts[name]["text"] = text.lstrip("=")
+    for role, clean in n8n_adapter.load_committee_prompts().items():
+        if clean["system"]:
+            prompts[role]["system"] = clean["system"]
+        if clean["text"]:
+            prompts[role]["text"] = clean["text"]
     return prompts
 
 
 def _sub_ticker(text: str, ticker: str) -> str:
-    return text.replace(TICKER_PLACEHOLDER, ticker)
+    return text.replace("{ticker}", ticker)
 
 
 def _sub_reports(text: str, quant: str, supply: str, geo: str, devil: str = "") -> str:
-    text = text.replace(QUANT_PLACEHOLDER, quant)
-    text = text.replace(SUPPLY_PLACEHOLDER, supply)
-    text = text.replace(GEO_PLACEHOLDER, geo)
-    text = text.replace(DEVIL_PLACEHOLDER_DQ, devil)
-    text = text.replace(DEVIL_PLACEHOLDER_SQ, devil)
-    return text
+    return (
+        text.replace("{quant}", quant)
+        .replace("{supply}", supply)
+        .replace("{geo}", geo)
+        .replace("{devil}", devil)
+    )
 
 
 def _json_out(user_text: str) -> str:
@@ -436,33 +405,33 @@ def run_quant(
     ticker: str, *, model: str | None = None, prompts: dict[str, dict[str, str]] | None = None
 ) -> str:
     p = prompts or load_prompts()
-    user = _sub_ticker(p["Quant Analyst"]["text"], ticker)
+    user = _sub_ticker(p["quant"]["text"], ticker)
     user = (
         _json_out(user) + "\n\nDATOS DE TUS HERRAMIENTAS MCP (verificados):\n" + _quant_data(ticker)
     )
-    return _run_role(p["Quant Analyst"]["system"], user, model=model)
+    return _run_role(p["quant"]["system"], user, model=model)
 
 
 def run_supply(
     ticker: str, *, model: str | None = None, prompts: dict[str, dict[str, str]] | None = None
 ) -> str:
     p = prompts or load_prompts()
-    user = _sub_ticker(p["Supply Auditor"]["text"], ticker)
+    user = _sub_ticker(p["supply"]["text"], ticker)
     user = (
         _json_out(user)
         + "\n\nCONTEXTO DEL 10-K (herramienta get_latest_10k_context):\n"
         + _supply_data(ticker)
     )
-    return _run_role(p["Supply Auditor"]["system"], user, model=model)
+    return _run_role(p["supply"]["system"], user, model=model)
 
 
 def run_geopolitical(
     ticker: str, *, model: str | None = None, prompts: dict[str, dict[str, str]] | None = None
 ) -> str:
     p = prompts or load_prompts()
-    user = _sub_ticker(p["Geopolitical Analyst"]["text"], ticker)
+    user = _sub_ticker(p["geo"]["text"], ticker)
     user = _json_out(user) + "\n\nNOTICIAS (herramienta search_company_news):\n" + _geo_data(ticker)
-    return _run_role(p["Geopolitical Analyst"]["system"], user, model=model)
+    return _run_role(p["geo"]["system"], user, model=model)
 
 
 ANALYST_WORKERS = 3
@@ -512,8 +481,8 @@ def run_devil(
 ) -> str:
     del ticker
     p = prompts or load_prompts()
-    user = _json_out(_sub_reports(p["Devil's Advocate"]["text"], quant, supply, geo))
-    return _run_role(p["Devil's Advocate"]["system"], user, model=model)
+    user = _json_out(_sub_reports(p["devil"]["text"], quant, supply, geo))
+    return _run_role(p["devil"]["system"], user, model=model)
 
 
 _VERDICT_RE = re.compile(r"VERDICT\s*:\s*([A-Z_]+)", re.IGNORECASE)
@@ -539,7 +508,7 @@ def run_cio(
     prompts: dict[str, dict[str, str]] | None = None,
 ) -> tuple[str, str]:
     p = prompts or load_prompts()
-    user = _json_out(_sub_reports(p["CIO Verdict"]["text"], quant, supply, geo, devil))
+    user = _json_out(_sub_reports(p["cio"]["text"], quant, supply, geo, devil))
     from apps.filings.models import Company
     from apps.fundamentals.services.sector_profile import cio_rule_for
 
@@ -547,7 +516,7 @@ def run_cio(
     sector_rule = cio_rule_for(company) if company is not None else ""
     if sector_rule:
         user += f"\n\nRESTRICCIÓN SECTORIAL DEL CIO: {sector_rule}"
-    output = _run_role(p["CIO Verdict"]["system"], user, model=model)
+    output = _run_role(p["cio"]["system"], user, model=model)
     return _parse_cio_output(output)
 
 

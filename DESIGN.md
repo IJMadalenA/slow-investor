@@ -51,6 +51,10 @@ reglas.
   calcular métricas propias; citan SOLO las del informe cuantitativo verificado
   y nunca pueden contradecirlas (ej. margen operativo positivo ≠ negativo).
   Vive en los system prompts (tribunal.py + JSON n8n), no en heurística Python.
+- Esquema n8n aislado (F34.7): solo `apps/core/adapters/n8n_adapter.py` conoce
+  el export (nodes/options/systemMessage/placeholders). El dominio consume
+  roles (`quant/supply/geo/devil/cio`) y tokens canónicos
+  (`{ticker}/{quant}/{supply}/{geo}/{devil}`).
 - DAG de ejecución (F34.6): quant/supply/geo corren en paralelo
   (ThreadPoolExecutor, I/O puro); devil y CIO seriales por dependencia de
   datos. Los workers abren conexión DB propia: los datos deben estar
