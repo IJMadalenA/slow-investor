@@ -17,23 +17,43 @@ from pathlib import Path
 from typing import IO, cast
 
 from django.core.management.base import BaseCommand, CommandError
+from django.db.models import Q
 from rich.console import Console
 
 logger = logging.getLogger(__name__)
 
 OUTPUT_PATH = Path(__file__).resolve().parents[4] / "local_universe.txt"
 
+# Coto de caza (F34.4): solo listados principales. ponytail: NYSE American y
+# NYSE Arca quedan fuera a propósito (ETFs/micro-caps); ampliar el set si
+# algún día interesan.
+ELIGIBLE_EXCHANGES = {"nasdaq", "nyse"}
+
+
+def _eligible(ticker: str, exchange: str) -> bool:
+    """Solo Nasdaq/NYSE y tickers sin '-' ni '.' (fuera preferentes, warrants, duales)."""
+    if exchange.strip().lower() not in ELIGIBLE_EXCHANGES:
+        return False
+    return "-" not in ticker and "." not in ticker
+
 
 def build_local_universe(count: int, *, seed: int | None) -> tuple[list[str], int, int]:
     """Muestra aleatoria de tickers. Devuelve (tickers, de_db, de_mapa).
 
-    Primero muestra de Company con cik; si faltan, completa con el mapa SEC
-    (fetch_entity_map, cacheado 7 días). Sin FMP en ningún eslabón.
+    Primero muestra de Company con cik (solo Nasdaq/NYSE, sin tickers
+    exóticos); si faltan, completa con el mapa SEC (fetch_entity_map,
+    cacheado 7 días) aplicando el mismo filtro. Sin FMP en ningún eslabón.
     """
     from apps.filings.models import Company
     from apps.filings.services.sec_tickers import fetch_entity_map
 
-    db_tickers = list(Company.objects.exclude(cik="").values_list("ticker", flat=True))
+    db_tickers = list(
+        Company.objects.exclude(cik="")
+        .exclude(ticker__contains="-")
+        .exclude(ticker__contains=".")
+        .filter(Q(exchange__iexact="Nasdaq") | Q(exchange__iexact="NYSE"))
+        .values_list("ticker", flat=True)
+    )
     rng = random.Random(seed)
     sample = rng.sample(db_tickers, min(count, len(db_tickers)))
     from_db = len(sample)
@@ -41,7 +61,11 @@ def build_local_universe(count: int, *, seed: int | None) -> tuple[list[str], in
     from_map = 0
     if deficit > 0:
         try:
-            sec_tickers = [t for t in fetch_entity_map() if t not in set(db_tickers)]
+            sec_tickers = [
+                t
+                for t, entry in fetch_entity_map().items()
+                if t not in set(db_tickers) and _eligible(t, entry.exchange)
+            ]
         except Exception:
             logger.warning("mapa SEC inaccesible: universo limitado a la DB local", exc_info=True)
             sec_tickers = []

@@ -9,7 +9,18 @@ import pytest
 from django.core.management import call_command
 from django.core.management.base import CommandError
 
-from apps.market.management.commands.dump_universe import build_local_universe
+from apps.market.management.commands.dump_universe import _eligible, build_local_universe
+
+
+def test_eligible_predicate() -> None:
+    assert _eligible("MSFT", "Nasdaq")
+    assert _eligible("MSFT", "NASDAQ")  # case-insensitive
+    assert _eligible("KO", "NYSE")
+    assert not _eligible("FOO", "OTC")
+    assert not _eligible("FOO", "")
+    assert not _eligible("FOO", "NYSE American")  # fuera del coto a propósito
+    assert not _eligible("BRK-B", "NYSE")  # clases duales exóticas
+    assert not _eligible("FOO.PR", "NYSE")  # preferentes
 
 
 @pytest.mark.django_db
@@ -17,7 +28,7 @@ def test_build_local_universe_samples_from_db() -> None:
     from apps.filings.models import Company
 
     for ticker in ("AAA", "BBB", "CCC", "DDD", "EEE"):
-        Company.objects.create(ticker=ticker, cik=f"000{ticker}")
+        Company.objects.create(ticker=ticker, cik=f"000{ticker}", exchange="NYSE")
     tickers, from_db, from_map = build_local_universe(3, seed=7)
     assert len(tickers) == 3
     assert from_db == 3
@@ -29,11 +40,49 @@ def test_build_local_universe_samples_from_db() -> None:
 
 
 @pytest.mark.django_db
+def test_build_local_universe_excludes_otc_and_exotics(monkeypatch) -> None:
+    from apps.filings.models import Company
+
+    monkeypatch.setattr("apps.filings.services.sec_tickers.fetch_entity_map", dict)
+    for ticker, exchange in (
+        ("OTC1", "OTC"),
+        ("OTC2", "NASDAQ OTC"),
+        ("EXOT", "NYSE American"),
+        ("BRK-B", "NYSE"),
+        ("FOO.PR", "NYSE"),
+        ("BLANK", ""),
+    ):
+        Company.objects.create(ticker=ticker, cik=f"000{ticker}", exchange=exchange)
+    tickers, from_db, from_map = build_local_universe(10, seed=1)
+    assert tickers == []
+    assert from_db == 0
+    assert from_map == 0
+
+
+@pytest.mark.django_db
+def test_build_local_universe_map_fallback_filters_otc(monkeypatch) -> None:
+    from apps.filings.services import sec_tickers as sec
+
+    monkeypatch.setattr(
+        "apps.filings.services.sec_tickers.fetch_entity_map",
+        lambda: {
+            "GOOD": sec.EntityEntry(name="Good Co", cik="0002", exchange="NYSE"),
+            "OTCX": sec.EntityEntry(name="OTC Co", cik="0003", exchange="OTC"),
+            "PREF-A": sec.EntityEntry(name="Pref Co", cik="0004", exchange="NYSE"),
+        },
+    )
+    tickers, from_db, from_map = build_local_universe(3, seed=7)
+    assert tickers == ["GOOD"]
+    assert from_db == 0
+    assert from_map == 1
+
+
+@pytest.mark.django_db
 def test_build_local_universe_falls_back_to_sec_map(monkeypatch) -> None:
     from apps.filings.models import Company
     from apps.filings.services import sec_tickers as sec
 
-    Company.objects.create(ticker="AAA", cik="0001")
+    Company.objects.create(ticker="AAA", cik="0001", exchange="NYSE")
     monkeypatch.setattr(
         "apps.filings.services.sec_tickers.fetch_entity_map",
         lambda: {
@@ -58,7 +107,7 @@ def test_dump_universe_command_writes_txt(tmp_path) -> None:
     from apps.filings.models import Company
 
     for ticker in ("AAA", "BBB", "CCC"):
-        Company.objects.create(ticker=ticker, cik=f"000{ticker}")
+        Company.objects.create(ticker=ticker, cik=f"000{ticker}", exchange="Nasdaq")
     out = tmp_path / "local.txt"
     call_command(
         "dump_universe", "--count", "2", "--seed", "7", "--output", str(out), stdout=StringIO()
@@ -73,7 +122,7 @@ def test_dump_universe_command_writes_json(tmp_path) -> None:
     from apps.filings.models import Company
 
     for ticker in ("AAA", "BBB", "CCC"):
-        Company.objects.create(ticker=ticker, cik=f"000{ticker}")
+        Company.objects.create(ticker=ticker, cik=f"000{ticker}", exchange="Nasdaq")
     out = tmp_path / "local.json"
     call_command(
         "dump_universe", "--count", "2", "--seed", "7", "--output", str(out), stdout=StringIO()
