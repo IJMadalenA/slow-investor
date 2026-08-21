@@ -15,3 +15,7 @@ opencode.json
 skills-lock.json
 .claude/
 local_universe*
+
+# Coverage (F34.8)
+.coverage
+htmlcov/

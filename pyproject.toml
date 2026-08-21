@@ -32,6 +32,7 @@ dev = [
     "respx>=0.22",
     "django-stubs>=5.2",
     "ipython",
+    "pytest-cov>=7.1.0",
 ]
 
 [tool.uv]
@@ -41,6 +42,7 @@ package = false
 DJANGO_SETTINGS_MODULE = "config.settings.test"
 pythonpath = ["."]
 python_files = ["test_*.py"]
+addopts = "--cov=apps --cov-report=term-missing --cov-report=html"
 filterwarnings = [
     # Ruido de deprecación de terceros (openbb → aiohttp/pydantic), no código propio.
     # Revisar al subir openbb: si corrigen los validadores, quitar estos filtros.
@@ -74,3 +76,19 @@ python-version = "3.12"
 
 [tool.ty.src]
 exclude = ["**/migrations", "nlp_engine"]
+
+[tool.coverage.run]
+omit = [
+    "manage.py",
+    "config/asgi.py",
+    "config/wsgi.py",
+    "config/urls.py",
+    "config/api.py",
+    "config/admin_views.py",
+    "config/settings/*",
+    "scripts/*",
+    "*/migrations/*",
+]
+
+[tool.coverage.html]
+directory = "htmlcov"
