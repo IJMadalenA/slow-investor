@@ -3,11 +3,11 @@
 Backlog técnico con estado: [DONE] cerrado, [NEXT] siguiente bloque, [OPEN] pendiente.
 Formato: What / Why / Pros / Cons / Context / Depends.
 
-## 1. Precios de mercado — [DONE] (T10 + cierre T11)
+## 1. Precios de mercado — [DONE] (T10 + cierre T11 + F34.5)
 
-- **What:** Endpoint de precios vía openbb-fmp con fallback openbb-cboe.
+- **What:** Endpoint de precios vía openbb con degradación por eslabones.
 - **Why:** SEC XBRL no trae precios; valuación y scoring los necesitan.
-- **Context:** Implementado en `apps/market` (DailyPrice, FMP free tier, fallback cboe para símbolos premium). yfinance desechado (inestable en entornos automatizados).
+- **Context:** Implementado en `apps/market` (DailyPrice). F34.5: cadena yfinance → tiingo → alpha_vantage → cboe (FMP purgado del eslabón de precios por 402/429 definitivo).
 
 ## 2. Empaquetado MCP server — [DONE] (Fase 14: FastMCP)
 

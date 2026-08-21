@@ -243,7 +243,7 @@ def test_api_valuation_404_without_price(client, company: Company) -> None:
     assert resp.status_code == 404
 
 
-# --- provider FMP + fallback cboe ---
+# --- cadena de proveedores (F34.5: yfinance primario, FMP purgado) ---
 
 
 def test_ensure_fmp_credentials_sets_secret() -> None:
@@ -271,77 +271,68 @@ def test_ensure_fmp_credentials_without_key_is_noop() -> None:
         assert obb.user.credentials.fmp_api_key is None  # ty: ignore[unresolved-attribute]
 
 
-def test_obb_fetch_falls_back_to_cboe_on_unauthorized(
+def test_obb_fetch_falls_back_to_cboe_on_yfinance_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from openbb import obb
-    from openbb_core.provider.utils.errors import UnauthorizedError
+    from openbb_core.provider.utils.errors import EmptyDataError
 
     calls: list[dict[str, object]] = []
 
     def fake_historical(symbol: str, start_date: object, end_date: object, provider: str) -> object:
         calls.append({"symbol": symbol, "provider": provider})
-        if provider == "fmp":
-            raise UnauthorizedError("402 Premium Query Parameter")
+        if provider == "yfinance":
+            raise EmptyDataError("Yahoo bloqueado")
         return type("R", (), {"results": [_item()]})()
 
     fake_router = type("R", (), {"historical": staticmethod(fake_historical)})()
     monkeypatch.setattr(type(obb.equity), "price", fake_router)  # ty: ignore[unresolved-attribute]
     monkeypatch.setattr(time, "sleep", lambda s: None)
-    with override_settings(
-        CACHES=LOCMEM, FMP_API_KEY="test-fmp-key", TIINGO_TOKEN="", ALPHA_VANTAGE_API_KEY=""
-    ):
-        monkeypatch.setattr(prices_svc, "_ensure_fmp_credentials", lambda: True)
+    with override_settings(CACHES=LOCMEM, TIINGO_TOKEN="", ALPHA_VANTAGE_API_KEY=""):
         monkeypatch.setattr(prices_svc, "_ensure_tiingo_credentials", lambda: False)
         monkeypatch.setattr(prices_svc, "_ensure_av_credentials", lambda: False)
         cache.clear()
         result = prices_svc._obb_fetch("FN", "2025-01-01", "2025-06-01")
-    assert [c["provider"] for c in calls] == ["fmp", "cboe"]
+    assert [c["provider"] for c in calls] == ["yfinance", "cboe"]
     assert result[0]["close"] == 200.0
 
 
-def test_obb_fetch_uses_tiingo_when_fmp_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_obb_fetch_uses_tiingo_when_yfinance_fails(monkeypatch: pytest.MonkeyPatch) -> None:
     from openbb import obb
-    from openbb_core.provider.utils.errors import UnauthorizedError
+    from openbb_core.provider.utils.errors import EmptyDataError
 
     calls: list[str] = []
 
     def fake_historical(symbol: str, start_date: object, end_date: object, provider: str) -> object:
         calls.append(provider)
-        if provider == "fmp":
-            raise UnauthorizedError("402")
+        if provider == "yfinance":
+            raise EmptyDataError("Yahoo bloqueado")
         return type("R", (), {"results": [_item()]})()
 
     fake_router = type("R", (), {"historical": staticmethod(fake_historical)})()
     monkeypatch.setattr(type(obb.equity), "price", fake_router)  # ty: ignore[unresolved-attribute]
     monkeypatch.setattr(time, "sleep", lambda s: None)
-    with override_settings(
-        CACHES=LOCMEM,
-        FMP_API_KEY="test-fmp-key",
-        TIINGO_TOKEN="test-token",
-        ALPHA_VANTAGE_API_KEY="",
-    ):
-        monkeypatch.setattr(prices_svc, "_ensure_fmp_credentials", lambda: True)
+    with override_settings(CACHES=LOCMEM, TIINGO_TOKEN="test-token", ALPHA_VANTAGE_API_KEY=""):
         monkeypatch.setattr(prices_svc, "_ensure_tiingo_credentials", lambda: True)
         monkeypatch.setattr(prices_svc, "_ensure_av_credentials", lambda: False)
         cache.clear()
         result = prices_svc._obb_fetch("FN", "2025-01-01", "2025-06-01")
-    assert calls == ["fmp", "tiingo"]
+    assert calls == ["yfinance", "tiingo"]
     assert result[0]["close"] == 200.0
 
 
-def test_obb_fetch_uses_alpha_vantage_when_fmp_and_tiingo_fail(
+def test_obb_fetch_uses_alpha_vantage_when_yfinance_and_tiingo_fail(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from openbb import obb
-    from openbb_core.provider.utils.errors import UnauthorizedError
+    from openbb_core.provider.utils.errors import EmptyDataError
 
     calls: list[str] = []
 
     def fake_historical(symbol: str, start_date: object, end_date: object, provider: str) -> object:
         calls.append(provider)
-        if provider in ("fmp", "tiingo"):
-            raise UnauthorizedError("blocked")
+        if provider in ("yfinance", "tiingo"):
+            raise EmptyDataError("bloqueado")
         return type("R", (), {"results": [_item()]})()
 
     fake_router = type("R", (), {"historical": staticmethod(fake_historical)})()
@@ -349,16 +340,14 @@ def test_obb_fetch_uses_alpha_vantage_when_fmp_and_tiingo_fail(
     monkeypatch.setattr(time, "sleep", lambda s: None)
     with override_settings(
         CACHES=LOCMEM,
-        FMP_API_KEY="test-fmp-key",
         TIINGO_TOKEN="test-token",
         ALPHA_VANTAGE_API_KEY="test-av-key",
     ):
-        monkeypatch.setattr(prices_svc, "_ensure_fmp_credentials", lambda: True)
         monkeypatch.setattr(prices_svc, "_ensure_tiingo_credentials", lambda: True)
         monkeypatch.setattr(prices_svc, "_ensure_av_credentials", lambda: True)
         cache.clear()
         result = prices_svc._obb_fetch("FN", "2025-01-01", "2025-06-01")
-    assert calls == ["fmp", "tiingo", "alpha_vantage"]
+    assert calls == ["yfinance", "tiingo", "alpha_vantage"]
     assert result[0]["close"] == 200.0
 
 
@@ -413,10 +402,8 @@ def test_api_ingest_prices_upstream_error_502(client, monkeypatch: pytest.Monkey
     assert "upstream de precios" in resp.json()["detail"]
 
 
-def test_obb_fetch_sleeps_before_fmp_request(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_obb_fetch_yfinance_has_no_delay(monkeypatch: pytest.MonkeyPatch) -> None:
     from openbb import obb
-
-    from apps.core.services.client import RATE_LIMIT_DELAYS
 
     sleeps: list[float] = []
 
@@ -426,35 +413,33 @@ def test_obb_fetch_sleeps_before_fmp_request(monkeypatch: pytest.MonkeyPatch) ->
     fake_router = type("R", (), {"historical": staticmethod(fake_historical)})()
     monkeypatch.setattr(type(obb.equity), "price", fake_router)  # ty: ignore[unresolved-attribute]
     monkeypatch.setattr(time, "sleep", lambda s: sleeps.append(s))
-    with override_settings(CACHES=LOCMEM, FMP_API_KEY="test-fmp-key"):
-        monkeypatch.setattr(prices_svc, "_ensure_fmp_credentials", lambda: True)
+    with override_settings(CACHES=LOCMEM, TIINGO_TOKEN="", ALPHA_VANTAGE_API_KEY=""):
         monkeypatch.setattr(prices_svc, "_ensure_tiingo_credentials", lambda: False)
         monkeypatch.setattr(prices_svc, "_ensure_av_credentials", lambda: False)
         cache.clear()
         prices_svc._obb_fetch("AAPL", "2025-01-01", "2025-06-01")
-    assert sleeps == [RATE_LIMIT_DELAYS["fmp"]]
+    assert sleeps == []
 
 
 def test_obb_fetch_delays_each_provider_link(monkeypatch: pytest.MonkeyPatch) -> None:
     from openbb import obb
-    from openbb_core.provider.utils.errors import UnauthorizedError
+    from openbb_core.provider.utils.errors import EmptyDataError
 
     from apps.core.services.client import RATE_LIMIT_DELAYS
 
     sleeps: list[float] = []
 
     def fake_historical(symbol: str, start_date: object, end_date: object, provider: str) -> object:
-        if provider == "fmp":
-            raise UnauthorizedError("402")
+        if provider == "yfinance":
+            raise EmptyDataError("Yahoo bloqueado")
         return type("R", (), {"results": [_item()]})()
 
     fake_router = type("R", (), {"historical": staticmethod(fake_historical)})()
     monkeypatch.setattr(type(obb.equity), "price", fake_router)  # ty: ignore[unresolved-attribute]
     monkeypatch.setattr(time, "sleep", lambda s: sleeps.append(s))
-    with override_settings(CACHES=LOCMEM, FMP_API_KEY="test-fmp-key", TIINGO_TOKEN="test-token"):
-        monkeypatch.setattr(prices_svc, "_ensure_fmp_credentials", lambda: True)
+    with override_settings(CACHES=LOCMEM, TIINGO_TOKEN="test-token", ALPHA_VANTAGE_API_KEY=""):
         monkeypatch.setattr(prices_svc, "_ensure_tiingo_credentials", lambda: True)
         monkeypatch.setattr(prices_svc, "_ensure_av_credentials", lambda: False)
         cache.clear()
         prices_svc._obb_fetch("FN", "2025-01-01", "2025-06-01")
-    assert sleeps == [RATE_LIMIT_DELAYS["fmp"], RATE_LIMIT_DELAYS["tiingo"]]
+    assert sleeps == [RATE_LIMIT_DELAYS["tiingo"]]

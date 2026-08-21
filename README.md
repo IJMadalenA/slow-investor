@@ -3,14 +3,14 @@
 Data engine de análisis fundamental y filings SEC para inversión Deep Value.
 
 Backend Django + Django-Ninja (solo REST, cero UI). Consumidores: n8n y agentes LLM locales.
-Datos: openbb (SEC EDGAR/XBRL sin key, FMP free tier con fallback CBOE). Postgres compartido (Teable inspecciona/edita).
+Datos: openbb (SEC EDGAR/XBRL sin key, FMP free tier para screener con fallback CBOE/Yahoo). Postgres compartido (Teable inspecciona/edita).
 Análisis de cadena de suministro: LLM vía OpenRouter (modelo oficial: deepseek/deepseek-v4-flash).
 
 ## Stack
 
 - Python 3.12, UV, Django 5.2 LTS, Django-Ninja
 - PostgreSQL 16 (compartido: backend define schema vía migraciones aditivas; Teable copropietario)
-- openbb 4.7: openbb-sec (filings/estados SEC, sin key), openbb-fmp (precios, free tier), openbb-cboe (fallback gratuito para símbolos premium)
+- openbb 4.7: openbb-sec (filings/estados SEC, sin key), openbb-yfinance (precios, sin key), openbb-cboe (fallback gratuito), openbb-fmp (screener)
 - LLM: OpenRouter (OpenAI-compatible), deepseek/deepseek-v4-flash único modelo oficial
 - Ruff (format+lint), Ty (tipado estricto), prek (hooks), pytest + pytest-django
 
@@ -19,7 +19,7 @@ Análisis de cadena de suministro: LLM vía OpenRouter (modelo oficial: deepseek
 ```bash
 uv sync                          # instala deps + dev
 uv run prek install -f           # hooks git (ruff format, ruff check, ty)
-cp .env.example .env             # OPENROUTER_API_KEY (LLM) y OPENBB_FMP_API_KEY (precios)
+cp .env.example .env             # OPENROUTER_API_KEY (LLM); FMP_API_KEY opcional (screener FMP)
 docker compose up -d --build     # web + db + teable + n8n + mcp
 docker compose run --rm web python manage.py migrate   # migraciones aditivas (explícito, no automático)
 ```
@@ -134,7 +134,7 @@ DATABASE_URL=postgres://slow_investor:slow_investor@localhost:5433/slow_investor
 ## Arquitectura
 
 ```
-n8n (cron/orquestación) ──HTTP──▶ web (Django+Ninja) ──▶ services (puros) ──▶ openbb ──▶ SEC EDGAR / FMP / CBOE
+n8n (cron/orquestación) ──HTTP──▶ web (Django+Ninja) ──▶ services (puros) ──▶ openbb ──▶ SEC EDGAR / Yahoo / CBOE
                                         │   │                                        (XBRL 10-K/10-Q, precios)
                                         │   └──▶ OpenRouter (deepseek-v4-flash) ── supply-chain analysis
                                         ▼

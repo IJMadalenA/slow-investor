@@ -16,11 +16,15 @@ def test_eligible_predicate() -> None:
     assert _eligible("MSFT", "Nasdaq")
     assert _eligible("MSFT", "NASDAQ")  # case-insensitive
     assert _eligible("KO", "NYSE")
+    assert _eligible("LOW", "NYSE")  # Lowe's: termina en W pero es legítimo
+    assert _eligible("W", "NYSE")  # Wayfair
     assert not _eligible("FOO", "OTC")
     assert not _eligible("FOO", "")
     assert not _eligible("FOO", "NYSE American")  # fuera del coto a propósito
     assert not _eligible("BRK-B", "NYSE")  # clases duales exóticas
     assert not _eligible("FOO.PR", "NYSE")  # preferentes
+    assert not _eligible("BCCQW", "Nasdaq")  # warrants (F34.5)
+    assert not _eligible("BCCQWS", "Nasdaq")
 
 
 @pytest.mark.django_db

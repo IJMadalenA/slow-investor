@@ -31,10 +31,16 @@ ELIGIBLE_EXCHANGES = {"nasdaq", "nyse"}
 
 
 def _eligible(ticker: str, exchange: str) -> bool:
-    """Solo Nasdaq/NYSE y tickers sin '-' ni '.' (fuera preferentes, warrants, duales)."""
+    """Solo Nasdaq/NYSE y tickers sin '-' ni '.' (fuera preferentes, warrants, duales).
+
+    F34.5: warrants tipo BCCQW se excluyen por sufijo W/WS; el guard de
+    longitud preserva tickers legítimos cortos (LOW, W).
+    """
     if exchange.strip().lower() not in ELIGIBLE_EXCHANGES:
         return False
-    return "-" not in ticker and "." not in ticker
+    return not (
+        "-" in ticker or "." in ticker or (len(ticker) > 3 and ticker.endswith(("W", "WS")))
+    )
 
 
 def build_local_universe(count: int, *, seed: int | None) -> tuple[list[str], int, int]:

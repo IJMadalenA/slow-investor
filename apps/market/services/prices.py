@@ -1,4 +1,9 @@
-"""Precios históricos vía openbb-fmp, con cache y persistencia idempotente."""
+"""Precios históricos vía openbb-yfinance, con cache y persistencia idempotente.
+
+F34.5: FMP fuera de la cadena de precios (402/429 definitivo). Yahoo Finance
+es el proveedor primario sin key; tiingo/alpha_vantage (con key) y cboe
+(keyless) son los eslabones de degradación.
+"""
 
 from __future__ import annotations
 
@@ -59,18 +64,10 @@ def _fetch_price_provider(symbol: str, start_date: str, end_date: str, provider:
 
 
 def _obb_fetch(symbol: str, start_date: str, end_date: str) -> Any:
-    """Cascada institucional fmp -> tiingo -> alpha_vantage -> cboe (4 eslabones)."""
-    providers: list[tuple[str, Callable[[], Any]]] = []
-    if _ensure_fmp_credentials():
-        providers.append(
-            (
-                "fmp",
-                with_delay(
-                    RATE_LIMIT_DELAYS["fmp"],
-                    lambda: _fetch_price_provider(symbol, start_date, end_date, "fmp"),
-                ),
-            )
-        )
+    """Cascada yfinance -> tiingo -> alpha_vantage -> cboe (4 eslabones, FMP purgado)."""
+    providers: list[tuple[str, Callable[[], Any]]] = [
+        ("yfinance", lambda: _fetch_price_provider(symbol, start_date, end_date, "yfinance")),
+    ]
     if _ensure_tiingo_credentials():
         providers.append(
             (

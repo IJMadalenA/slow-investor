@@ -44,7 +44,8 @@ reglas.
 - Restricciones sectoriales (sector_profile.py) tienen prioridad ABSOLUTA
   sobre reglas generales del CIO.
 - Datos: XBRL local para derivadas (CAGR, FCF); el LLM nunca calcula
-  contabilidad. Fundamentals: sec→fmp. Precios: fmp→tiingo→alpha_vantage→cboe.
+  contabilidad. Fundamentals: sec→fmp. Precios: yfinance→tiingo→alpha_vantage→cboe
+  (F34.5: FMP purgado de la cadena de precios por 402/429 definitivo).
 - Tiingo y Alpha Vantage solo sirven precios en openbb 4.7 (verificado).
 - Grounding rule (F32.3): los 5 agentes tienen prohibido inventar, inferir o
   calcular métricas propias; citan SOLO las del informe cuantitativo verificado
