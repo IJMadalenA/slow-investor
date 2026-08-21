@@ -30,6 +30,30 @@ def _ok(payload: dict) -> httpx.Response:
     return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(payload)}}]})
 
 
+def _role_router(cio_output: str = "VERDICT: HOLD\nRATIONALE: nada nuevo"):
+    """Respuesta LLM enrutada por rol (system message), no por orden de llegada.
+
+    El tribunal lanza quant/supply/geo en paralelo: el orden de las tres
+    primeras llamadas es indeterminado.
+    """
+    outputs = [
+        ("analista cuantitativo institucional", "informe cuantitativo completo y detallado"),
+        ("auditor paranoico", "auditoría de suministro completa con hallazgos"),
+        ("analista geopolítico", "sin novedades críticas en el panorama geopolítico"),
+        ("destructor de tesis", "ataque del diablo contra la tesis de inversión"),
+        ("Chief Investment Officer", cio_output),
+    ]
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        system = json.loads(request.content)["messages"][0]["content"]
+        for key, output in outputs:
+            if key in system:
+                return _ok({"output": output})
+        return httpx.Response(500, json={"error": f"rol desconocido: {system[:80]}"})
+
+    return respond
+
+
 @pytest.fixture
 def golden() -> list[dict]:
     return tvl.load_golden_set(GOLDEN_SET)
@@ -184,7 +208,8 @@ def test_parse_cio_output() -> None:
     OPENROUTER_BASE_URL="http://llm.test",
     OPENROUTER_MODEL="deepseek/deepseek-v4-flash",
 )
-def test_run_tribunal_happy(db, company, monkeypatch) -> None:
+@pytest.mark.django_db(transaction=True)
+def test_run_tribunal_happy(company, monkeypatch) -> None:
     from apps.fundamentals.services.scoring import ScoringSnapshot, scoring_snapshot
     from apps.market.services import valuation as valuation_svc
 
@@ -217,21 +242,65 @@ def test_run_tribunal_happy(db, company, monkeypatch) -> None:
     monkeypatch.setattr("apps.market.services.news.get_company_news", lambda ticker, name=None: [])
 
     with respx.mock(base_url="http://llm.test") as router:
-        route = router.post("/chat/completions").mock(
-            side_effect=[
-                _ok({"output": "informe cuantitativo completo y detallado"}),
-                _ok({"output": "auditoría de suministro completa con hallazgos"}),
-                _ok({"output": "sin novedades críticas en el panorama geopolítico"}),
-                _ok({"output": "ataque del diablo contra la tesis de inversión"}),
-                _ok({"output": "VERDICT: HOLD\nRATIONALE: nada nuevo"}),
-            ]
-        )
+        route = router.post("/chat/completions").mock(side_effect=_role_router())
         result = tvl.run_tribunal("msft")
 
     assert route.call_count == 5
     assert result.quant == "informe cuantitativo completo y detallado"
     assert result.verdict == "HOLD"
     assert result.rationale == "nada nuevo"
+
+
+@override_settings(
+    OPENROUTER_API_KEY="test-key",
+    OPENROUTER_BASE_URL="http://llm.test",
+    OPENROUTER_MODEL="deepseek/deepseek-v4-flash",
+)
+@pytest.mark.django_db(transaction=True)
+def test_run_tribunal_runs_independent_analysts_in_parallel(company, monkeypatch) -> None:
+    """Barrera de 3 partes: solo pasa si quant/supply/geo se solapan en el tiempo.
+
+    Ejecución serial → la barrera expira (10s) → BrokenBarrierError → FAIL.
+    """
+    import threading
+
+    monkeypatch.setattr("apps.fundamentals.services.scoring.scoring_snapshot", lambda c: None)
+    monkeypatch.setattr(
+        "apps.market.services.valuation.valuation_snapshot", lambda c: {"price": 200.0}
+    )
+    fake_context = FilingContext(
+        ticker="MSFT",
+        accession_number="acc",
+        form_type="10-K",
+        filing_date=date(2025, 6, 30),
+        primary_document="msft.htm",
+        sections={"business": "negocio real", "risk_factors": "riesgos reales"},
+        char_counts={},
+    )
+    monkeypatch.setattr(
+        "apps.filings.services.document.get_latest_annual_context", lambda ticker: fake_context
+    )
+    monkeypatch.setattr("apps.market.services.news.get_company_news", lambda ticker, name=None: [])
+
+    barrier: threading.Barrier = threading.Barrier(3, timeout=10)
+    counter = {"n": 0}
+    lock = threading.Lock()
+
+    def fake_complete(system: str, user: str, *, model: str | None) -> dict:
+        with lock:
+            counter["n"] += 1
+            is_analyst = counter["n"] <= 3
+        if is_analyst:
+            barrier.wait()
+            return {"output": "informe del analista suficientemente largo"}
+        if "Chief Investment Officer" in system:
+            return {"output": "VERDICT: SELL\nRATIONALE: cierre"}
+        return {"output": "síntesis cruzada suficientemente larga"}
+
+    monkeypatch.setattr(tvl, "complete_json", fake_complete)
+    result = tvl.run_tribunal("MSFT")
+    assert counter["n"] == 5
+    assert result.verdict == "SELL"
 
 
 def test_quant_data_unknown_ticker_raises(db) -> None:
@@ -374,7 +443,8 @@ def test_sanitize_report(report: str | None, role: str, expected: str) -> None:
     assert tvl._sanitize_report(report, role=role) == expected
 
 
-def test_run_tribunal_sanitizes_missing_reports(db, company, monkeypatch) -> None:
+@pytest.mark.django_db(transaction=True)
+def test_run_tribunal_sanitizes_missing_reports(company, monkeypatch) -> None:
     from apps.filings.models import Filing
     from apps.filings.services import document as doc_svc
     from apps.market.services import news as news_svc
@@ -420,7 +490,8 @@ def test_run_tribunal_sanitizes_missing_reports(db, company, monkeypatch) -> Non
     assert "ERROR" not in cio_user
 
 
-def test_run_tribunal_preserves_reports_mentioning_minor_errors(db, company, monkeypatch) -> None:
+@pytest.mark.django_db(transaction=True)
+def test_run_tribunal_preserves_reports_mentioning_minor_errors(company, monkeypatch) -> None:
     from apps.filings.models import Filing
     from apps.filings.services import document as doc_svc
     from apps.market.services import news as news_svc
@@ -554,7 +625,8 @@ class TestSystemFlagInjection:
         OPENROUTER_BASE_URL="http://llm.test",
         OPENROUTER_MODEL="deepseek/deepseek-v4-flash",
     )
-    def test_run_tribunal_appends_value_trap_flag(self, db, monkeypatch) -> None:
+    @pytest.mark.django_db(transaction=True)
+    def test_run_tribunal_appends_value_trap_flag(self, monkeypatch) -> None:
         from apps.fundamentals.models import Statement
 
         company = Company.objects.create(ticker="DINO", sic="9999")
@@ -595,15 +667,7 @@ class TestSystemFlagInjection:
         )
 
         with respx.mock(base_url="http://llm.test") as router:
-            router.post("/chat/completions").mock(
-                side_effect=[
-                    _ok({"output": "informe cuantitativo completo y detallado del analista"}),
-                    _ok({"output": "auditoría de suministro completa con hallazgos"}),
-                    _ok({"output": "sin novedades críticas en el panorama geopolítico"}),
-                    _ok({"output": "ataque del diablo contra la tesis de inversión"}),
-                    _ok({"output": "VERDICT: HOLD\nRATIONALE: nada nuevo"}),
-                ]
-            )
+            router.post("/chat/completions").mock(side_effect=_role_router())
             result = tvl.run_tribunal("dino")
 
         assert "SYSTEM FLAG: DECLINING VALUE TRAP" in result.quant
@@ -618,7 +682,8 @@ class TestStructuralIntelligenceInjection:
         OPENROUTER_BASE_URL="http://llm.test",
         OPENROUTER_MODEL="deepseek/deepseek-v4-flash",
     )
-    def test_run_tribunal_injects_cached_dependencies(self, db, monkeypatch) -> None:
+    @pytest.mark.django_db(transaction=True)
+    def test_run_tribunal_injects_cached_dependencies(self, monkeypatch) -> None:
         from datetime import date
 
         from apps.filings.models import Filing10K
@@ -663,13 +728,7 @@ class TestStructuralIntelligenceInjection:
 
         with respx.mock(base_url="http://llm.test") as router:
             router.post("/chat/completions").mock(
-                side_effect=[
-                    _ok({"output": "informe cuantitativo completo y detallado del analista"}),
-                    _ok({"output": "auditoría de suministro completa con hallazgos"}),
-                    _ok({"output": "sin novedades críticas en el panorama geopolítico"}),
-                    _ok({"output": "ataque del diablo contra la tesis de inversión"}),
-                    _ok({"output": "VERDICT: BUY\nRATIONALE: búnker con aviso"}),
-                ]
+                side_effect=_role_router("VERDICT: BUY\nRATIONALE: búnker con aviso")
             )
             result = tvl.run_tribunal("lmt")
 

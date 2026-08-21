@@ -51,6 +51,10 @@ reglas.
   calcular métricas propias; citan SOLO las del informe cuantitativo verificado
   y nunca pueden contradecirlas (ej. margen operativo positivo ≠ negativo).
   Vive en los system prompts (tribunal.py + JSON n8n), no en heurística Python.
+- DAG de ejecución (F34.6): quant/supply/geo corren en paralelo
+  (ThreadPoolExecutor, I/O puro); devil y CIO seriales por dependencia de
+  datos. Los workers abren conexión DB propia: los datos deben estar
+  commiteados antes de la fan-out.
 
 ## 3. Infraestructura NLP (F28)
 

@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -464,6 +465,42 @@ def run_geopolitical(
     return _run_role(p["Geopolitical Analyst"]["system"], user, model=model)
 
 
+ANALYST_WORKERS = 3
+
+
+def _run_analysts(
+    ticker: str, *, model: str | None, prompts: dict[str, dict[str, str]]
+) -> tuple[str, str, str]:
+    """Quant, Supply y Geo no dependen entre sí: I/O puro en paralelo.
+
+    Devil y CIO permanecen seriales porque consumen los informes previos
+    (DAG del tribunal). El executor espera a los tres aunque uno falle;
+    la primera excepción se re-lanza de forma determinística. Cada worker
+    abre conexión propia (los datos deben estar commiteados antes de la
+    fan-out) y la cierra al terminar.
+    """
+    from django.db import close_old_connections
+
+    def task(fn):
+        def wrapper():
+            close_old_connections()
+            try:
+                return fn(ticker, model=model, prompts=prompts)
+            finally:
+                close_old_connections()
+
+        return wrapper
+
+    with ThreadPoolExecutor(max_workers=ANALYST_WORKERS) as pool:
+        futures = (
+            pool.submit(task(run_quant)),
+            pool.submit(task(run_supply)),
+            pool.submit(task(run_geopolitical)),
+        )
+        quant, supply, geo = (future.result() for future in futures)
+    return quant, supply, geo
+
+
 def run_devil(
     ticker: str,
     quant: str,
@@ -517,7 +554,8 @@ def run_cio(
 def run_tribunal(ticker: str, *, model: str | None = None) -> TribunalResult:
     """Ejecuta los 5 roles del tribunal. Lanza TribunalError si faltan datos."""
     prompts = load_prompts()
-    quant = _sanitize_report(run_quant(ticker, model=model, prompts=prompts), role="quant")
+    quant_raw, supply_raw, geo_raw = _run_analysts(ticker, model=model, prompts=prompts)
+    quant = _sanitize_report(quant_raw, role="quant")
     from apps.filings.models import Company
     from apps.fundamentals.services.derivatives import sentiment_flags, system_flags
 
@@ -529,7 +567,7 @@ def run_tribunal(ticker: str, *, model: str | None = None) -> TribunalResult:
         latest = CompanySentiment.objects.filter(company=company).first()
         if latest is not None:
             quant += sentiment_flags(company, latest.sentiment_score)
-    supply = _sanitize_report(run_supply(ticker, model=model, prompts=prompts), role="supply")
+    supply = _sanitize_report(supply_raw, role="supply")
     if company is not None:
         from apps.filings.models import Filing10K
         from apps.supply_chain.services.risk_extractor import (
@@ -550,9 +588,7 @@ def run_tribunal(ticker: str, *, model: str | None = None) -> TribunalResult:
                     "veredicto STRONG_BUY debe justificarlo explícitamente en el "
                     "RATIONALE."
                 )
-    geo = _sanitize_report(
-        run_geopolitical(ticker, model=model, prompts=prompts), role="geopolitical"
-    )
+    geo = _sanitize_report(geo_raw, role="geopolitical")
     devil = _sanitize_report(
         run_devil(ticker, quant, supply, geo, model=model, prompts=prompts), role="devil"
     )
