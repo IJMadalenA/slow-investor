@@ -6,6 +6,7 @@ from datetime import date
 
 import pytest
 
+from apps.core.services.client import UpstreamError
 from apps.filings.models import Company, Filing, FilingDocument
 from apps.filings.services import document as doc_svc
 
@@ -294,3 +295,71 @@ def test_get_latest_annual_context_no_annual_forms(company: Company) -> None:
     )
     with pytest.raises(doc_svc.FilingNotFoundError):
         doc_svc.get_latest_annual_context("test")
+
+
+# --- F35.2: ramas híbridas 20-F, _http_get y fetch_document_text ---
+
+
+def test_extract_20f_hybrid_prefers_split_heading_business() -> None:
+    """Headings partidos ("Our"/"business") con cuerpo mayor que el slice del ToC."""
+    text = (
+        "Item 4. Information on the Company\n"
+        "slice corto de referencia\n"
+        "Part II\n"
+        "Our\n"
+        "business\n"
+        + ("contenido real del negocio anual " * 100)
+        + "\nFinancial\nperformance\ntail\n"
+    )
+    sections = doc_svc._extract_20f(text)
+    assert "contenido real del negocio anual" in sections["business"]
+    assert "slice corto" not in sections["business"]
+    # Sin marcador de cierre ("Financial"/"performance"): la sección llega hasta el final.
+    open_ended = doc_svc._extract_hybrid_business("intro\nOur\nbusiness\ncuerpo sin cierre")
+    assert open_ended == "Our\nbusiness\ncuerpo sin cierre"
+
+
+def test_extract_20f_risk_fallback_wins_when_primary_slice_short() -> None:
+    """Risk < MIN_SECTION_CHARS → el fallback "Overview of Risk Factors" gana."""
+    text = (
+        "Key information\n"
+        "corto\n"
+        "Item 5. Operating Review\n"
+        "Overview of Risk Factors\n" + ("riesgo real de suministro " * 200) + "\n"
+    )
+    sections = doc_svc._extract_20f(text)
+    assert len(sections["risk_factors"]) >= doc_svc.MIN_SECTION_CHARS
+    assert "riesgo real de suministro" in sections["risk_factors"]
+
+
+def test_http_get_success_and_upstream_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    class FakeResponse:
+        text = "<html>ok</html>"
+
+        def raise_for_status(self) -> None:
+            return None
+
+    monkeypatch.setattr(
+        doc_svc.requests, "get", lambda url, headers=None, timeout=None: FakeResponse()
+    )
+    assert doc_svc._http_get("https://sec.gov/x.htm") == "<html>ok</html>"
+
+    def boom(url, headers=None, timeout=None):
+        raise doc_svc.requests.RequestException("timeout")
+
+    monkeypatch.setattr(doc_svc.requests, "get", boom)
+    with pytest.raises(UpstreamError, match="SEC document fetch failed"):
+        doc_svc._http_get("https://sec.gov/x.htm")
+
+
+def test_fetch_document_text_sanitizes_via_fetcher(filing_10k: Filing) -> None:
+    raw = TEN_K_HTML
+    out = doc_svc.fetch_document_text(filing_10k, fetcher=lambda url: raw)
+    assert "We sell widgets." in out
+    assert "<" not in out
+
+
+def test_fetch_document_text_without_url_raises(filing_10k: Filing) -> None:
+    filing_10k.primary_document = ""
+    with pytest.raises(UpstreamError, match="sin URL de documento"):
+        doc_svc.fetch_document_text(filing_10k)

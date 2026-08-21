@@ -48,7 +48,7 @@ def _cash_flow(**overrides: float) -> dict[str, float]:
     return data
 
 
-def _item(date_str: str = "2025-06-01", **overrides: float) -> dict[str, object]:
+def _item(date_str: str = "2025-06-01", **overrides: float | None) -> dict[str, object]:
     item: dict[str, object] = {
         "date": date_str,
         "open": 195.0,
@@ -152,6 +152,20 @@ def test_ingest_prices_skips_invalid_dates(company: Company) -> None:
     items = [_item("2025-06-01"), _item("nope")]
     created, _ = prices_svc.ingest_prices("aapl", fetcher=lambda: items)
     assert created == 1
+
+
+def test_ingest_prices_rejects_corrupt_closes(company: Company) -> None:
+    """F35.2: close ausente/cero/negativo no persiste (defensa en frontera)."""
+    cache.clear()
+    items = [
+        _item("2025-06-01"),
+        _item("2025-06-02", close=None),
+        _item("2025-06-03", close=0),
+        _item("2025-06-04", close=-5.0),
+    ]
+    created, _ = prices_svc.ingest_prices("aapl", fetcher=lambda: items)
+    assert created == 1
+    assert DailyPrice.objects.filter(company=company).count() == 1
 
 
 def test_latest_price(company: Company) -> None:
@@ -269,6 +283,56 @@ def test_ensure_fmp_credentials_without_key_is_noop() -> None:
         obb.user.credentials.fmp_api_key = None  # ty: ignore[unresolved-attribute]
         assert _ensure_fmp_credentials() is False
         assert obb.user.credentials.fmp_api_key is None  # ty: ignore[unresolved-attribute]
+
+
+def test_ensure_tiingo_credentials_sets_secret() -> None:
+    from openbb import obb
+
+    from apps.market.services.prices import _ensure_tiingo_credentials
+
+    with override_settings(TIINGO_TOKEN="test-tiingo-token"):
+        obb.user.credentials.tiingo_token = None  # ty: ignore[unresolved-attribute]
+        assert _ensure_tiingo_credentials() is True
+        creds = obb.user.credentials  # ty: ignore[unresolved-attribute]
+        assert creds.tiingo_token is not None
+        assert creds.tiingo_token.get_secret_value() == "test-tiingo-token"
+        obb.user.credentials.tiingo_token = None  # ty: ignore[unresolved-attribute]
+
+
+def test_ensure_tiingo_credentials_without_token_is_noop() -> None:
+    from openbb import obb
+
+    from apps.market.services.prices import _ensure_tiingo_credentials
+
+    with override_settings(TIINGO_TOKEN=""):
+        obb.user.credentials.tiingo_token = None  # ty: ignore[unresolved-attribute]
+        assert _ensure_tiingo_credentials() is False
+        assert obb.user.credentials.tiingo_token is None  # ty: ignore[unresolved-attribute]
+
+
+def test_ensure_av_credentials_sets_secret() -> None:
+    from openbb import obb
+
+    from apps.market.services.prices import _ensure_av_credentials
+
+    with override_settings(ALPHA_VANTAGE_API_KEY="test-av-key"):
+        obb.user.credentials.alpha_vantage_api_key = None  # ty: ignore[unresolved-attribute]
+        assert _ensure_av_credentials() is True
+        creds = obb.user.credentials  # ty: ignore[unresolved-attribute]
+        assert creds.alpha_vantage_api_key is not None
+        assert creds.alpha_vantage_api_key.get_secret_value() == "test-av-key"
+        obb.user.credentials.alpha_vantage_api_key = None  # ty: ignore[unresolved-attribute]
+
+
+def test_ensure_av_credentials_without_key_is_noop() -> None:
+    from openbb import obb
+
+    from apps.market.services.prices import _ensure_av_credentials
+
+    with override_settings(ALPHA_VANTAGE_API_KEY=""):
+        obb.user.credentials.alpha_vantage_api_key = None  # ty: ignore[unresolved-attribute]
+        assert _ensure_av_credentials() is False
+        assert obb.user.credentials.alpha_vantage_api_key is None  # ty: ignore[unresolved-attribute]
 
 
 def test_obb_fetch_falls_back_to_cboe_on_yfinance_failure(

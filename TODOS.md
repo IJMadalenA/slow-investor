@@ -75,9 +75,9 @@ Formato: What / Why / Pros / Cons / Context / Depends.
 - [ ] **Observabilidad del Orquestador:** Reemplazar los fallos silenciosos (como los 85 descartes de FMP) por trazas explícitas y estructuradas. Implementar un logger en `hunt.py` y `pipeline.py` que registre cada paso del embudo (ej. `[INFO] TICKER - Superó Screener`, `[WARN] TICKER - Descartado: FCF Yield < 10%`, `[ERROR] TICKER - Ingesta fallida`).
 - [ ] **Trazabilidad de Errores:** Asegurar que las ramas de error emitan advertencias claras sin colgar el batch, permitiendo un debugging forense rápido si la ingesta de la SEC o de yfinance se rompe.
 
-### Fase 35.2: Cobertura de Código Implacable (Target: 100% en Core)
+### Fase 35.2: Cobertura de Código Implacable (Target: 100% en Core) — [DONE] (F35.2)
 
-- [ ] **Blindaje de `pipeline.py` (Actual 24%):** Escribir tests de integración y unitarios para `ensure_data`. Mockear explícitamente las llamadas a red de OpenBB y la BD para testear los 6 pasos de la ingesta, garantizando que el flujo idempotente funciona tanto en el camino feliz (*happy path*) como en caídas de red.
-- [ ] **Cobertura de la CLI de Calibración (Actual 0%):** Escribir tests para `calibrate_tribunal.py`, asegurando que la matriz de confusión y el parche ideológico se evalúan correctamente.
-- [ ] **Cierre de ramas de error:** Atacar las 18 líneas sin cobertura en `apps/filings/services/document.py` (ramas de error en extracción híbrida del 10-K) y las 14 líneas en `apps/market/services/prices.py`. Todo escenario de fallo de I/O debe estar cubierto por un test que demuestre que el sistema no colapsa.
-- [ ] **Garantía Anti-Spaghetti:** Los tests deben actuar como documentación viva del comportamiento esperado. Tolerancia cero a mocks genéricos; usar fixtures que simulen respuestas XBRL y JSON corruptas para validar la resiliencia de nuestros parsers.
+- [x] **Blindaje de `pipeline.py` (24% → 100%):** Escribir tests de integración y unitarios para `ensure_data`. Mockear explícitamente las llamadas a red de OpenBB y la BD para testear los 6 pasos de la ingesta, garantizando que el flujo idempotente funciona tanto en el camino feliz (*happy path*) como en caídas de red.
+- [x] **Cobertura de la CLI de Calibración (0% → 100%):** Escribir tests para `calibrate_tribunal.py`, asegurando que la matriz de confusión y el parche ideológico se evalúan correctamente.
+- [x] **Cierre de ramas de error:** `document.py` y `prices.py` al 100%; defensa en frontera añadida en `ingest_prices` (filas con close ausente/cero/negativo no persisten). Todo escenario de fallo de I/O cubierto por un test.
+- [x] **Garantía Anti-Spaghetti:** Los tests deben actuar como documentación viva del comportamiento esperado. Tolerancia cero a mocks genéricos; usar fixtures que simulen respuestas XBRL y JSON corruptas para validar la resiliencia de nuestros parsers.

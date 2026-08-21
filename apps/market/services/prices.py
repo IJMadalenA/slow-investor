@@ -141,6 +141,10 @@ def ingest_prices(
         trade_date = parse_trade_date(item)
         if trade_date is None:
             continue
+        close = item.get("close")
+        # F35.2: defensa en frontera — filas corruptas del proveedor no entran a DB.
+        if not isinstance(close, (int, float)) or float(close) <= 0:
+            continue
         _, was_created = DailyPrice.objects.update_or_create(
             company=company,
             trade_date=trade_date,
