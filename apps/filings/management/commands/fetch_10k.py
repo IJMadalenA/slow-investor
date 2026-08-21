@@ -14,8 +14,8 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
+from apps.core.services import pipeline
 from apps.filings.services.edgar_parser import extract_10k
-from apps.supply_chain.management.commands.calibrate_tribunal import ensure_data
 
 _NOISY_LOGGERS = (
     "httpx",
@@ -80,7 +80,7 @@ class Command(BaseCommand):
         console = Console(file=cast(IO[str], self.stdout))
         symbol = options["ticker"].upper().strip()
 
-        errors = ensure_data(symbol)
+        errors = pipeline.ensure_data(symbol)
         if errors:
             raise CommandError(f"ingesta incompleta para {symbol}: {errors[0]}")
 

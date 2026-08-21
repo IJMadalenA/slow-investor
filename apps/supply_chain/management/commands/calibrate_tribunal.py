@@ -13,6 +13,7 @@ from pathlib import Path
 
 from django.core.management.base import BaseCommand
 
+from apps.core.services import pipeline
 from apps.supply_chain.services.tribunal import (
     SIX_LEVELS,
     compare_verdict,
@@ -24,34 +25,6 @@ from apps.supply_chain.services.tribunal import (
 logger = logging.getLogger(__name__)
 
 GOLDEN_SET_PATH = Path(__file__).resolve().parents[4] / "tests" / "fixtures" / "golden_set.json"
-
-
-def ensure_data(ticker: str) -> list[str]:
-    """Ingesta idempotente de filings, statements anuales, precios y 10-K.
-
-    Devuelve la lista de errores (vacía = OK). Nunca lanza.
-    """
-    errors: list[str] = []
-    from apps.filings.services.document import get_latest_annual_context
-    from apps.filings.services.ingestion import ingest_company
-    from apps.fundamentals.services.statements import ingest_statements
-    from apps.market.services.prices import ingest_prices
-
-    steps = [
-        ("filings", lambda: ingest_company(ticker)),
-        ("financials annual", lambda: ingest_statements(ticker, "income", period="annual")),
-        ("financials annual", lambda: ingest_statements(ticker, "balance", period="annual")),
-        ("financials annual", lambda: ingest_statements(ticker, "cash", period="annual")),
-        ("prices", lambda: ingest_prices(ticker)),
-        ("10-K context", lambda: get_latest_annual_context(ticker)),
-    ]
-    for label, step in steps:
-        try:
-            step()
-        except Exception as exc:
-            logger.warning("[%s] %s falló: %s", ticker, label, exc)
-            errors.append(f"{label}: {exc}")
-    return errors
 
 
 class Command(BaseCommand):
@@ -84,7 +57,7 @@ class Command(BaseCommand):
         skipped = []
         for entry in tickers:
             symbol = entry["ticker"]
-            errors = ensure_data(symbol)
+            errors = pipeline.ensure_data(symbol)
             if errors:
                 skipped.append({"ticker": symbol, "reason": "; ".join(errors)})
                 self.stdout.write(f"SKIP {symbol}: {errors[0]}")

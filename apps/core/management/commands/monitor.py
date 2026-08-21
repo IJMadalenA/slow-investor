@@ -21,8 +21,8 @@ from rich.console import Console
 from rich.table import Table
 from rich.text import Text
 
+from apps.core.services import pipeline
 from apps.core.utils.logs import restore_log_levels, silence_transport_logs
-from apps.supply_chain.management.commands.calibrate_tribunal import ensure_data
 from apps.supply_chain.services.tribunal import run_tribunal
 
 WATCHLIST_PATH = Path(__file__).resolve().parents[4] / "tests" / "fixtures" / "watchlist.json"
@@ -85,7 +85,7 @@ class Command(BaseCommand):
         rows = []
         for symbol in _load_watchlist():
             console.print(Text(f"Evaluando {symbol}...", style="bold"))
-            errors = ensure_data(symbol)
+            errors = pipeline.ensure_data(symbol)
             if errors:
                 rows.append([symbol, "SKIP", "—", f"ingesta: {errors[0][:40]}"])
                 console.print(Text(f"  SKIP {symbol}: {errors[0][:80]}", style="dim"))

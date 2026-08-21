@@ -70,7 +70,7 @@ def _fake_tribunal(verdict: str) -> TribunalResult:
 def test_monitor_alerts_on_sell(monkeypatch) -> None:
     Company.objects.create(ticker="AAPL", name="Apple Inc.")
     monkeypatch.setattr("apps.core.management.commands.monitor._load_watchlist", lambda: ["AAPL"])
-    monkeypatch.setattr("apps.core.management.commands.monitor.ensure_data", lambda t: [])
+    monkeypatch.setattr("apps.core.services.pipeline.ensure_data", lambda t: [])
     monkeypatch.setattr(
         "apps.core.management.commands.monitor.run_tribunal",
         lambda t, model=None: _fake_tribunal("TOXIC"),
@@ -98,7 +98,7 @@ def test_monitor_alerts_on_extreme_sentiment_divergence(monkeypatch) -> None:
         company=company, sentiment_score=-0.6, polarity=Polarity.BEARISH, headline_count=8
     )
     monkeypatch.setattr("apps.core.management.commands.monitor._load_watchlist", lambda: ["O"])
-    monkeypatch.setattr("apps.core.management.commands.monitor.ensure_data", lambda t: [])
+    monkeypatch.setattr("apps.core.services.pipeline.ensure_data", lambda t: [])
     monkeypatch.setattr(
         "apps.core.management.commands.monitor.run_tribunal",
         lambda t, model=None: _fake_tribunal("BUY"),
@@ -126,7 +126,7 @@ def test_monitor_silent_on_buy_without_extreme_sentiment(monkeypatch) -> None:
         company=company, sentiment_score=0.1, polarity=Polarity.NEUTRAL, headline_count=5
     )
     monkeypatch.setattr("apps.core.management.commands.monitor._load_watchlist", lambda: ["MSFT"])
-    monkeypatch.setattr("apps.core.management.commands.monitor.ensure_data", lambda t: [])
+    monkeypatch.setattr("apps.core.services.pipeline.ensure_data", lambda t: [])
     monkeypatch.setattr(
         "apps.core.management.commands.monitor.run_tribunal",
         lambda t, model=None: _fake_tribunal("BUY"),

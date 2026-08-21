@@ -55,6 +55,11 @@ reglas.
   (ThreadPoolExecutor, I/O puro); devil y CIO seriales por dependencia de
   datos. Los workers abren conexión DB propia: los datos deben estar
   commiteados antes de la fan-out.
+- Capa de servicios canónica (F34.6): `ensure_data` vive en
+  `apps/core/services/pipeline.py` y el ranking del descubrimiento en
+  `apps/core/services/ranking.py`. Los comandos Django son transporte tonto:
+  orquestan, pintan con rich, no contienen reglas de negocio. Los tests
+  parchean la ruta del servicio, nunca la del comando.
 
 ## 3. Infraestructura NLP (F28)
 

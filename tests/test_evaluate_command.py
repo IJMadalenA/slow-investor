@@ -18,7 +18,7 @@ def test_evaluate_command_full_report(monkeypatch) -> None:
     CompanySentiment.objects.create(
         company=company, sentiment_score=-0.42, polarity=Polarity.BEARISH, headline_count=7
     )
-    monkeypatch.setattr("apps.core.management.commands.evaluate.ensure_data", lambda ticker: [])
+    monkeypatch.setattr("apps.core.services.pipeline.ensure_data", lambda ticker: [])
     monkeypatch.setattr(
         "apps.core.management.commands.evaluate.run_tribunal",
         lambda ticker, model=None: TribunalResult(
@@ -63,7 +63,7 @@ def test_evaluate_command_full_report(monkeypatch) -> None:
 @pytest.mark.django_db
 def test_evaluate_command_without_sentiment(monkeypatch) -> None:
     Company.objects.create(ticker="AAPL", name="Apple Inc.")
-    monkeypatch.setattr("apps.core.management.commands.evaluate.ensure_data", lambda ticker: [])
+    monkeypatch.setattr("apps.core.services.pipeline.ensure_data", lambda ticker: [])
     monkeypatch.setattr(
         "apps.core.management.commands.evaluate.run_tribunal",
         lambda ticker, model=None: TribunalResult(
@@ -102,7 +102,7 @@ def test_evaluate_command_ingestion_failure(monkeypatch) -> None:
     from django.core.management.base import CommandError
 
     monkeypatch.setattr(
-        "apps.core.management.commands.evaluate.ensure_data",
+        "apps.core.services.pipeline.ensure_data",
         lambda ticker: ["financials annual: UpstreamError"],
     )
     with pytest.raises(CommandError, match="ingesta incompleta"):
@@ -171,7 +171,7 @@ def test_evaluate_command_shows_dependency_panel(monkeypatch) -> None:
             legal_risks=[LegalRisk(description="False Claims Act", severity="high")],
         ).model_dump(),
     )
-    monkeypatch.setattr("apps.core.management.commands.evaluate.ensure_data", lambda t: [])
+    monkeypatch.setattr("apps.core.services.pipeline.ensure_data", lambda t: [])
     monkeypatch.setattr(
         "apps.core.management.commands.evaluate.run_tribunal",
         lambda ticker, model=None: TribunalResult(

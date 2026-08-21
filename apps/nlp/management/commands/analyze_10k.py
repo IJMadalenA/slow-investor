@@ -15,9 +15,9 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
+from apps.core.services import pipeline
 from apps.filings.services.edgar_parser import extract_10k
 from apps.nlp.services.tenk_analysis import section_risk_scores
-from apps.supply_chain.management.commands.calibrate_tribunal import ensure_data
 from apps.supply_chain.services.risk_extractor import extract_dependencies
 
 SECTION_LABELS = {
@@ -88,7 +88,7 @@ class Command(BaseCommand):
         console = Console(file=cast(IO[str], self.stdout))
         symbol = options["ticker"].upper().strip()
 
-        errors = ensure_data(symbol)
+        errors = pipeline.ensure_data(symbol)
         if errors:
             raise CommandError(f"ingesta incompleta para {symbol}: {errors[0]}")
         record = extract_10k(symbol)

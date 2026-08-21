@@ -8,7 +8,7 @@ from io import StringIO
 import pytest
 from django.core.management import call_command
 
-from apps.core.management.commands import hunt
+from apps.core.services import ranking
 from apps.core.utils.universe import read_tickers
 from apps.supply_chain.services.tribunal import TribunalResult
 
@@ -21,13 +21,13 @@ def test_rank_survivors_buys_first_then_fcf_desc() -> None:
         {"symbol": "D", "verdict": "UNPARSEABLE", "fcfYieldTTM": 0.99},
         {"symbol": "E", "verdict": "SKIP", "fcfYieldTTM": 0.99},
     ]
-    ranked = hunt.rank_survivors(rows)
+    ranked = ranking.rank_survivors(rows)
     assert [r["symbol"] for r in ranked] == ["C", "B", "A", "D", "E"]
     assert ranked[0]["fcfYieldTTM"] == 0.12
 
 
 def test_rank_survivors_empty() -> None:
-    assert hunt.rank_survivors([]) == []
+    assert ranking.rank_survivors([]) == []
 
 
 def test_hunt_command_ranks_and_reports(monkeypatch) -> None:
@@ -57,7 +57,7 @@ def test_hunt_command_ranks_and_reports(monkeypatch) -> None:
             rationale=f"ratio de {symbol}",
         )
 
-    monkeypatch.setattr("apps.core.management.commands.hunt.ensure_data", lambda t: [])
+    monkeypatch.setattr("apps.core.services.pipeline.ensure_data", lambda t: [])
     monkeypatch.setattr("apps.core.management.commands.hunt.run_tribunal", fake_tribunal)
     monkeypatch.setattr("apps.market.services.screener.screen_market", lambda limit=100: survivors)
     out = StringIO()
@@ -75,9 +75,7 @@ def test_hunt_command_skips_broken_tickers(monkeypatch) -> None:
         "apps.market.services.screener.screen_market",
         lambda limit=100: [{"symbol": "ROTO", "fcfYieldTTM": 0.5}],
     )
-    monkeypatch.setattr(
-        "apps.core.management.commands.hunt.ensure_data", lambda t: ["filings: boom"]
-    )
+    monkeypatch.setattr("apps.core.services.pipeline.ensure_data", lambda t: ["filings: boom"])
 
     def boom(symbol, *, model=None):
         raise AssertionError("el tribunal no debe ejecutarse si la ingesta falla")
@@ -95,7 +93,7 @@ def test_hunt_command_tribunal_error_does_not_abort(monkeypatch) -> None:
         "apps.market.services.screener.screen_market",
         lambda limit=100: [{"symbol": "FALLO", "fcfYieldTTM": 0.5}],
     )
-    monkeypatch.setattr("apps.core.management.commands.hunt.ensure_data", lambda t: [])
+    monkeypatch.setattr("apps.core.services.pipeline.ensure_data", lambda t: [])
 
     def boom(symbol, *, model=None):
         raise RuntimeError("LLM caído")

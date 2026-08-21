@@ -18,31 +18,11 @@ from rich.console import Console
 from rich.table import Table
 from rich.text import Text
 
+from apps.core.services import pipeline, ranking
 from apps.core.utils.logs import restore_log_levels, silence_transport_logs
-from apps.supply_chain.management.commands.calibrate_tribunal import ensure_data
-from apps.supply_chain.services.tribunal import SIX_LEVELS, run_tribunal
-
-VERDICT_RANK = {level: index for index, level in enumerate(SIX_LEVELS)}
-
-# Eval T11: deepseek-v4-flash, 6 tickers, $0.024 → ~$0.004/tribunal completo.
-COST_PER_TICKER = 0.004
+from apps.supply_chain.services.tribunal import run_tribunal
 
 TABLE_COLUMNS = ("TICKER", "VERDICT", "FCF Yield", "Gross Margin", "Debt/Equity", "RATIONALE")
-
-
-def rank_survivors(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Ordena el ranking: compra primero (escala oficial) y dentro, FCF yield desc.
-
-    SKIP/ERROR/veredictos no parseables caen al final.
-    """
-
-    def sort_key(row: dict[str, Any]) -> tuple[int, float]:
-        verdict = str(row.get("verdict") or "")
-        rank = VERDICT_RANK.get(verdict, len(SIX_LEVELS))
-        fcf = row.get("fcfYieldTTM")
-        return (rank, -(float(fcf) if isinstance(fcf, (int, float)) else 0.0))
-
-    return sorted(rows, key=sort_key)
 
 
 class Command(BaseCommand):
@@ -91,7 +71,7 @@ class Command(BaseCommand):
             if not symbol:
                 continue
             console.print(Text(f"Tribunal deliberando {symbol}...", style="bold"))
-            errors = ensure_data(symbol)
+            errors = pipeline.ensure_data(symbol)
             if errors:
                 results.append({**row, "verdict": "SKIP", "rationale": errors[0][:60]})
                 console.print(Text(f"  SKIP {symbol}: {errors[0][:80]}", style="dim"))
@@ -107,7 +87,7 @@ class Command(BaseCommand):
         table = Table(title="CAZA (F34): ranking del Tribunal", show_lines=True)
         for col in TABLE_COLUMNS:
             table.add_column(col, justify="right" if col != "RATIONALE" else "left")
-        for r in rank_survivors(results):
+        for r in ranking.rank_survivors(results):
             table.add_row(
                 str(r.get("symbol") or ""),
                 str(r.get("verdict") or "—"),
@@ -120,5 +100,5 @@ class Command(BaseCommand):
         evaluated = [r for r in results if r["verdict"] not in ("SKIP", "ERROR")]
         console.print(
             f"Tribunales completos: {len(evaluated)}/{len(results)} | "
-            f"coste LLM estimado: ${len(evaluated) * COST_PER_TICKER:.2f}"
+            f"coste LLM estimado: ${len(evaluated) * ranking.COST_PER_TICKER:.2f}"
         )

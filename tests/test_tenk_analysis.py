@@ -68,7 +68,7 @@ def test_analyze_10k_command_output(monkeypatch) -> None:
         item_3_legal="legal",
         item_7_mda="mda",
     )
-    monkeypatch.setattr("apps.nlp.management.commands.analyze_10k.ensure_data", lambda t: [])
+    monkeypatch.setattr("apps.core.services.pipeline.ensure_data", lambda t: [])
     monkeypatch.setattr(
         "apps.nlp.management.commands.analyze_10k.extract_10k",
         lambda t: Filing10K.objects.get(company__ticker="LMT"),

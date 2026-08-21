@@ -19,8 +19,8 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
+from apps.core.services import pipeline
 from apps.core.utils.logs import restore_log_levels, silence_transport_logs
-from apps.supply_chain.management.commands.calibrate_tribunal import ensure_data
 from apps.supply_chain.services.tribunal import expand_rationale, run_tribunal
 
 VERDICT_COLORS = {
@@ -126,7 +126,7 @@ class Command(BaseCommand):
         console = Console(file=cast(IO[str], self.stdout))
         symbol = options["ticker"].upper().strip()
 
-        errors = ensure_data(symbol)
+        errors = pipeline.ensure_data(symbol)
         if errors:
             raise CommandError(f"ingesta incompleta para {symbol}: {errors[0]}")
 

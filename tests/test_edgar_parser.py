@@ -64,7 +64,7 @@ def test_extract_10k_upsert_idempotent(monkeypatch) -> None:
 @pytest.mark.django_db
 def test_fetch_10k_command_prints_counts_and_preview(monkeypatch) -> None:
     company = Company.objects.create(ticker="LMT")
-    monkeypatch.setattr("apps.filings.management.commands.fetch_10k.ensure_data", lambda t: [])
+    monkeypatch.setattr("apps.core.services.pipeline.ensure_data", lambda t: [])
     monkeypatch.setattr(
         "apps.filings.management.commands.fetch_10k.extract_10k",
         lambda t: Filing10K.objects.create(
