@@ -34,7 +34,14 @@ def ensure_data(ticker: str) -> list[str]:
     for label, step in steps:
         try:
             step()
+            logger.info("%s - Ingesta OK: %s", ticker, label)
         except Exception as exc:
-            logger.warning("[%s] %s falló: %s", ticker, label, exc)
+            logger.error("%s - Ingesta fallida en %s: %s", ticker, label, exc)
             errors.append(f"{label}: {exc}")
+    if errors:
+        logger.warning(
+            "%s - Ingesta incompleta (%d/%d pasos OK)", ticker, len(steps) - len(errors), len(steps)
+        )
+    else:
+        logger.info("%s - Ingesta completa (%d/%d pasos)", ticker, len(steps), len(steps))
     return errors

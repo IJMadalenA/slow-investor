@@ -101,7 +101,7 @@ def _fcf_yield(metrics: dict[str, Any], price: float | None) -> float | None:
     return None
 
 
-def _passes_firewall(metrics: dict[str, Any]) -> bool:
+def _passes_firewall(metrics: dict[str, Any], symbol: str = "") -> bool:
     """Cortafuegos matemático (F32.3): mata falsos positivos de ingesta corrupta.
 
     NTNX/RGEN: la ingesta SEC falló y produjo métricas imposibles (market cap
@@ -110,28 +110,35 @@ def _passes_firewall(metrics: dict[str, Any]) -> bool:
     """
     market_cap = metrics.get("marketCapTTM")
     if market_cap is None or float(market_cap) <= 0:
+        logger.warning("%s - Descartado: market cap no verificable", symbol)
         return False
     debt = metrics.get("debtToEquityTTM")
-    return not (debt is not None and float(debt) < 0)
+    if debt is not None and float(debt) < 0:
+        logger.warning("%s - Descartado: Debt/Equity negativo", symbol)
+        return False
+    return True
 
 
-def _passes_filters(metrics: dict[str, Any], price: float | None) -> bool:
-    if not _passes_firewall(metrics):
+def _passes_filters(metrics: dict[str, Any], price: float | None, symbol: str = "") -> bool:
+    if not _passes_firewall(metrics, symbol):
         return False
     fcf_yield = _fcf_yield(metrics, price)
+    if fcf_yield is None or fcf_yield <= FCF_YIELD_MIN:
+        logger.warning("%s - Descartado: FCF Yield insuficiente (%s)", symbol, fcf_yield)
+        return False
     debt = metrics.get("debtToEquityTTM")
+    if debt is None or float(debt) >= DEBT_EQUITY_MAX:
+        logger.warning("%s - Descartado: Debt/Equity alto (%s)", symbol, debt)
+        return False
     growth = metrics.get("revenueGrowthTTMYoy")
+    if growth is None or float(growth) <= GROWTH_MIN:
+        logger.warning("%s - Descartado: crecimiento insuficiente (%s)", symbol, growth)
+        return False
     gross = metrics.get("grossProfitMarginTTM")
-    return (
-        fcf_yield is not None
-        and fcf_yield > FCF_YIELD_MIN
-        and debt is not None
-        and float(debt) < DEBT_EQUITY_MAX
-        and growth is not None
-        and float(growth) > GROWTH_MIN
-        and gross is not None
-        and float(gross) > GROSS_MARGIN_MIN
-    )
+    if gross is None or float(gross) <= GROSS_MARGIN_MIN:
+        logger.warning("%s - Descartado: margen bruto bajo (%s)", symbol, gross)
+        return False
+    return True
 
 
 def screen_market(*, limit: int = 100) -> list[dict[str, Any]]:
@@ -155,7 +162,7 @@ def screen_market(*, limit: int = 100) -> list[dict[str, Any]]:
         time.sleep(RATE_LIMIT_DELAYS["fmp"])
         metrics = _get_metrics(symbol)
         if metrics and _passes_filters(
-            {**metrics, "marketCapTTM": row.get("marketCap")}, row.get("price")
+            {**metrics, "marketCapTTM": row.get("marketCap")}, row.get("price"), symbol
         ):
             survivors.append({**row, **metrics})
     return survivors
@@ -185,7 +192,7 @@ def screen_from_universe(tickers: list[str]) -> list[dict[str, Any]]:
             continue
         time.sleep(0.2)  # cortesía SEC
         metrics = _db_metrics(result.company)
-        if metrics and _passes_filters(metrics, None):
+        if metrics and _passes_filters(metrics, None, symbol):
             survivors.append({"symbol": symbol, **metrics})
     return survivors
 
@@ -199,7 +206,7 @@ def enrich_metrics(tickers: list[str]) -> dict[str, dict[str, Any]]:
         company = Company.objects.filter(ticker=symbol).first()
         if company is not None:
             metrics = _db_metrics(company)
-            if metrics is not None and _passes_firewall(metrics):
+            if metrics is not None and _passes_firewall(metrics, symbol):
                 out[symbol] = metrics
     return out
 

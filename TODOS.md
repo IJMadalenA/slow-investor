@@ -70,10 +70,10 @@ Formato: What / Why / Pros / Cons / Context / Depends.
 
 ## 12. Fase 35: Observabilidad y Blindaje de Código (Próxima Iteración) — [NEXT]
 
-### Fase 35.1: Telemetría y Logging Explícito
+### Fase 35.1: Telemetría y Logging Explícito — [DONE] (F35.1)
 
-- [ ] **Observabilidad del Orquestador:** Reemplazar los fallos silenciosos (como los 85 descartes de FMP) por trazas explícitas y estructuradas. Implementar un logger en `hunt.py` y `pipeline.py` que registre cada paso del embudo (ej. `[INFO] TICKER - Superó Screener`, `[WARN] TICKER - Descartado: FCF Yield < 10%`, `[ERROR] TICKER - Ingesta fallida`).
-- [ ] **Trazabilidad de Errores:** Asegurar que las ramas de error emitan advertencias claras sin colgar el batch, permitiendo un debugging forense rápido si la ingesta de la SEC o de yfinance se rompe.
+- [x] **Observabilidad del Orquestador:** Reemplazar los fallos silenciosos (como los 85 descartes de FMP) por trazas explícitas y estructuradas. Implementar un logger en `hunt.py` y `pipeline.py` que registre cada paso del embudo (ej. `[INFO] TICKER - Superó Screener`, `[WARN] TICKER - Descartado: FCF Yield < 10%`, `[ERROR] TICKER - Ingesta fallida`).
+- [x] **Trazabilidad de Errores:** Asegurar que las ramas de error emitan advertencias claras sin colgar el batch, permitiendo un debugging forense rápido si la ingesta de la SEC o de yfinance se rompe.
 
 ### Fase 35.2: Cobertura de Código Implacable (Target: 100% en Core) — [DONE] (F35.2)
 

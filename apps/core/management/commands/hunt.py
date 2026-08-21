@@ -11,6 +11,7 @@ Ejemplos:
 
 from __future__ import annotations
 
+import logging
 from typing import IO, Any, cast
 
 from django.core.management.base import BaseCommand, CommandError
@@ -21,6 +22,8 @@ from rich.text import Text
 from apps.core.services import pipeline, ranking
 from apps.core.utils.logs import restore_log_levels, silence_transport_logs
 from apps.supply_chain.services.tribunal import run_tribunal
+
+logger = logging.getLogger(__name__)
 
 TABLE_COLUMNS = ("TICKER", "VERDICT", "FCF Yield", "Gross Margin", "Debt/Equity", "RATIONALE")
 
@@ -70,18 +73,22 @@ class Command(BaseCommand):
             symbol = str(row.get("symbol") or "")
             if not symbol:
                 continue
+            logger.info("%s - Superó Screener", symbol)
             console.print(Text(f"Tribunal deliberando {symbol}...", style="bold"))
             errors = pipeline.ensure_data(symbol)
             if errors:
                 results.append({**row, "verdict": "SKIP", "rationale": errors[0][:60]})
+                logger.warning("%s - SKIP: %s", symbol, errors[0])
                 console.print(Text(f"  SKIP {symbol}: {errors[0][:80]}", style="dim"))
                 continue
             try:
                 result = run_tribunal(symbol, model=options["model"])
             except Exception as exc:
                 results.append({**row, "verdict": "ERROR", "rationale": str(exc)[:60]})
+                logger.error("%s - Tribunal falló: %s", symbol, exc)
                 console.print(Text(f"  ERROR {symbol}: {str(exc)[:80]}", style="red"))
                 continue
+            logger.info("%s - Veredicto: %s", symbol, result.verdict)
             results.append({**row, "verdict": result.verdict, "rationale": result.rationale})
 
         table = Table(title="CAZA (F34): ranking del Tribunal", show_lines=True)

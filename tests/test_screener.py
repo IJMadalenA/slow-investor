@@ -56,6 +56,35 @@ def test_passes_firewall() -> None:
     assert not svc._passes_firewall({"marketCapTTM": 1e9, "debtToEquityTTM": -0.5})
 
 
+def test_discard_reasons_are_logged(funnel_logs) -> None:
+    """F35.1: cada descarte emite WARN con ticker y primera razón que falla."""
+    ok = {
+        "marketCapTTM": 1e9,
+        "debtToEquityTTM": 0.5,
+        "revenueGrowthTTMYoy": 0.2,
+        "grossProfitMarginTTM": 0.4,
+        "fcfYieldTTM": 0.1,
+    }
+    assert svc._passes_filters(ok, 50.0, "GOOD")
+    assert not any("Descartado" in r.message for r in funnel_logs.records)
+
+    svc._passes_firewall({"marketCapTTM": None}, "ROTO")
+    svc._passes_firewall({"marketCapTTM": 1e9, "debtToEquityTTM": -1.0}, "ZOMBIE")
+    svc._passes_filters({**ok, "fcfYieldTTM": 0.05}, 50.0, "POOR")
+    svc._passes_filters({**ok, "debtToEquityTTM": 9.9}, 50.0, "DEBT")
+    svc._passes_filters({**ok, "revenueGrowthTTMYoy": -0.5}, 50.0, "DINO")
+    svc._passes_filters({**ok, "grossProfitMarginTTM": 0.01}, 50.0, "THIN")
+
+    messages = [r.message for r in funnel_logs.records if "Descartado" in r.message]
+    assert "ROTO - Descartado: market cap no verificable" in messages
+    assert "ZOMBIE - Descartado: Debt/Equity negativo" in messages
+    assert any(m.startswith("POOR - Descartado: FCF Yield insuficiente") for m in messages)
+    assert any(m.startswith("DEBT - Descartado: Debt/Equity alto") for m in messages)
+    assert any(m.startswith("DINO - Descartado: crecimiento insuficiente") for m in messages)
+    assert any(m.startswith("THIN - Descartado: margen bruto bajo") for m in messages)
+    assert all(r.levelname == "WARNING" for r in funnel_logs.records if "Descartado" in r.message)
+
+
 @override_settings(FMP_API_KEY="test-fmp-key")
 @respx.mock
 def test_screen_market_degrades_to_post_filter(monkeypatch) -> None:

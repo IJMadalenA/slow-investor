@@ -30,7 +30,7 @@ def test_rank_survivors_empty() -> None:
     assert ranking.rank_survivors([]) == []
 
 
-def test_hunt_command_ranks_and_reports(monkeypatch) -> None:
+def test_hunt_command_ranks_and_reports(monkeypatch, funnel_logs) -> None:
     survivors = [
         {
             "symbol": "GOOD",
@@ -68,9 +68,15 @@ def test_hunt_command_ranks_and_reports(monkeypatch) -> None:
     assert "Tribunales completos: 2/2" in text
     # MEH (BUY) debe rankear antes que GOOD (SELL): el rationale es único por fila
     assert text.index("ratio de MEH") < text.index("ratio de GOOD")
+    # F35.1: telemetría del embudo en el log
+    messages = [r.message for r in funnel_logs.records]
+    assert "GOOD - Superó Screener" in messages
+    assert "MEH - Superó Screener" in messages
+    assert "GOOD - Veredicto: SELL" in messages
+    assert "MEH - Veredicto: BUY" in messages
 
 
-def test_hunt_command_skips_broken_tickers(monkeypatch) -> None:
+def test_hunt_command_skips_broken_tickers(monkeypatch, funnel_logs) -> None:
     monkeypatch.setattr(
         "apps.market.services.screener.screen_market",
         lambda limit=100: [{"symbol": "ROTO", "fcfYieldTTM": 0.5}],
@@ -86,6 +92,10 @@ def test_hunt_command_skips_broken_tickers(monkeypatch) -> None:
     text = out.getvalue()
     assert "SKIP" in text
     assert "Tribunales completos: 0/1" in text
+    skip_records = [r for r in funnel_logs.records if "- SKIP:" in r.message]
+    assert any(
+        r.levelname == "WARNING" and r.message.startswith("ROTO - SKIP:") for r in skip_records
+    )
 
 
 def test_hunt_command_tribunal_error_does_not_abort(monkeypatch) -> None:

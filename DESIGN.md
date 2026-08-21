@@ -59,6 +59,12 @@ reglas.
   (ThreadPoolExecutor, I/O puro); devil y CIO seriales por dependencia de
   datos. Los workers abren conexión DB propia: los datos deben estar
   commiteados antes de la fan-out.
+- Telemetría del embudo (F35.1): LOGGING en base.py emite
+  `[LEVEL] TICKER - evento` por stderr para el namespace `apps` (INFO).
+  Screener registra la razón de cada descarte (WARN), pipeline traza cada
+  paso de ingesta (INFO OK / ERROR fallo), hunt marca Superó Screener,
+  Veredicto, SKIP y ERROR. La tabla rich queda para humanos; el log es la
+  pista forense.
 - Capa de servicios canónica (F34.6): `ensure_data` vive en
   `apps/core/services/pipeline.py` y el ranking del descubrimiento en
   `apps/core/services/ranking.py`. Los comandos Django son transporte tonto:

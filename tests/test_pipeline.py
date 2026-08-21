@@ -28,7 +28,7 @@ def ingest_calls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return calls
 
 
-def test_ensure_data_happy_path_runs_all_steps_in_order(ingest_calls) -> None:
+def test_ensure_data_happy_path_runs_all_steps_in_order(ingest_calls, funnel_logs) -> None:
     errors = ensure_data("msft")
     assert errors == []
     assert ingest_calls == [
@@ -39,9 +39,13 @@ def test_ensure_data_happy_path_runs_all_steps_in_order(ingest_calls) -> None:
         "prices",
         "10-K",
     ]
+    messages = [r.message for r in funnel_logs.records if r.message.startswith("msft")]
+    assert "msft - Ingesta OK: filings" in messages
+    assert "msft - Ingesta completa (6/6 pasos)" in messages
+    assert all(r.levelname == "INFO" for r in funnel_logs.records)
 
 
-def test_ensure_data_partial_failure_collects_error_and_continues(monkeypatch) -> None:
+def test_ensure_data_partial_failure_collects_error_and_continues(monkeypatch, funnel_logs) -> None:
     executed: list[str] = []
 
     def ok(label: str):
@@ -72,6 +76,11 @@ def test_ensure_data_partial_failure_collects_error_and_continues(monkeypatch) -
         "statements:cash",
         "10-K",
     ]
+    messages = [r.message for r in funnel_logs.records if r.message.startswith("ROTO")]
+    assert "ROTO - Ingesta fallida en prices: yfinance caído" in messages
+    assert "ROTO - Ingesta incompleta (5/6 pasos OK)" in messages
+    failed = [r for r in funnel_logs.records if "Ingesta fallida" in r.message]
+    assert all(r.levelname == "ERROR" for r in failed)
 
 
 def test_ensure_data_total_failure_lists_all_labels(monkeypatch) -> None:
