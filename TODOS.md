@@ -67,3 +67,17 @@ Formato: What / Why / Pros / Cons / Context / Depends.
 - **What:** Batida cuantitativa del mercado: FMP stock screener directo + degradación 402/429, universo S&P 400/600, cortafuegos matemático contra ingesta corrupta.
 - **Why:** Alimentar el pipeline con candidatos deep value sin fricción manual.
 - **Context:** `apps/market/services/screener.py` (screen_market, screen_from_universe, enrich_metrics) + `fetch_universe` (Wikipedia). F32.3: `_passes_firewall` descarta cap nulo/negativo o D/E negativo (NTNX/RGEN) y grounding rule anti-alucinación en los 5 agentes del tribunal (Python + JSON n8n vivo).
+
+## 12. Fase 35: Observabilidad y Blindaje de Código (Próxima Iteración) — [NEXT]
+
+### Fase 35.1: Telemetría y Logging Explícito
+
+- [ ] **Observabilidad del Orquestador:** Reemplazar los fallos silenciosos (como los 85 descartes de FMP) por trazas explícitas y estructuradas. Implementar un logger en `hunt.py` y `pipeline.py` que registre cada paso del embudo (ej. `[INFO] TICKER - Superó Screener`, `[WARN] TICKER - Descartado: FCF Yield < 10%`, `[ERROR] TICKER - Ingesta fallida`).
+- [ ] **Trazabilidad de Errores:** Asegurar que las ramas de error emitan advertencias claras sin colgar el batch, permitiendo un debugging forense rápido si la ingesta de la SEC o de yfinance se rompe.
+
+### Fase 35.2: Cobertura de Código Implacable (Target: 100% en Core)
+
+- [ ] **Blindaje de `pipeline.py` (Actual 24%):** Escribir tests de integración y unitarios para `ensure_data`. Mockear explícitamente las llamadas a red de OpenBB y la BD para testear los 6 pasos de la ingesta, garantizando que el flujo idempotente funciona tanto en el camino feliz (*happy path*) como en caídas de red.
+- [ ] **Cobertura de la CLI de Calibración (Actual 0%):** Escribir tests para `calibrate_tribunal.py`, asegurando que la matriz de confusión y el parche ideológico se evalúan correctamente.
+- [ ] **Cierre de ramas de error:** Atacar las 18 líneas sin cobertura en `apps/filings/services/document.py` (ramas de error en extracción híbrida del 10-K) y las 14 líneas en `apps/market/services/prices.py`. Todo escenario de fallo de I/O debe estar cubierto por un test que demuestre que el sistema no colapsa.
+- [ ] **Garantía Anti-Spaghetti:** Los tests deben actuar como documentación viva del comportamiento esperado. Tolerancia cero a mocks genéricos; usar fixtures que simulen respuestas XBRL y JSON corruptas para validar la resiliencia de nuestros parsers.
