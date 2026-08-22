@@ -71,3 +71,24 @@ class RiskMention(TimeStampedUUIDModel):
                 fields=["extraction", "summary"], name="uniq_risk_extraction_summary"
             )
         ]
+
+
+class TribunalVerdict(TimeStampedUUIDModel):
+    """Un veredicto del Tribunal con sus informes. Cada corrida crea fila nueva."""
+
+    company = models.ForeignKey(
+        "filings.Company", on_delete=models.CASCADE, related_name="tribunal_verdicts"
+    )
+    source = models.CharField(max_length=16)  # hunt | monitor | evaluate | calibrate
+    verdict = models.CharField(max_length=32)  # escala oficial o UNPARSEABLE
+    rationale = models.TextField()
+    quant_report = models.TextField(blank=True)
+    supply_report = models.TextField(blank=True)
+    geopolitical_report = models.TextField(blank=True)
+    devil_report = models.TextField(blank=True)
+    model = models.CharField(max_length=64, blank=True)
+    estimated_cost = models.DecimalField(max_digits=10, decimal_places=4, default=0)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["company", "-created_at"])]

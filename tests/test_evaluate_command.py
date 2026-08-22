@@ -58,6 +58,9 @@ def test_evaluate_command_full_report(monkeypatch) -> None:
     assert "dinosaurio rentable con deuda creciente" in text
     assert "ANÁLISIS DETALLADO" in text
     assert "Analyst paragraphs with verified data and trends." in text
+    from apps.supply_chain.models import TribunalVerdict
+
+    assert TribunalVerdict.objects.filter(source="evaluate", company__ticker="MSFT").exists()
 
 
 @pytest.mark.django_db

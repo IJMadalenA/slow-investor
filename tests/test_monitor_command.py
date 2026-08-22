@@ -84,6 +84,40 @@ def test_monitor_alerts_on_sell(monkeypatch) -> None:
     assert route.called
     assert "Alertas entregadas: 1" in text
     assert "veredicto TOXIC" in text
+    from apps.supply_chain.models import TribunalVerdict
+
+    assert TribunalVerdict.objects.get(source="monitor", company__ticker="AAPL").verdict == "TOXIC"
+
+
+@pytest.mark.django_db
+@override_settings(
+    TELEGRAM_BOT_TOKEN="test-token",
+    TELEGRAM_CHAT_ID="12345",
+)
+@respx.mock
+def test_monitor_alerts_on_verdict_change(monkeypatch) -> None:
+    """Fase 36 paso 5: cambio de veredicto vs historial dispara alerta sin ser SELL."""
+    from apps.supply_chain.models import TribunalVerdict
+
+    company = Company.objects.create(ticker="AAPL", name="Apple Inc.")
+    TribunalVerdict.objects.create(
+        company=company, source="hunt", verdict="SELL", rationale="antes"
+    )
+    monkeypatch.setattr("apps.core.management.commands.monitor._load_watchlist", lambda: ["AAPL"])
+    monkeypatch.setattr("apps.core.services.pipeline.ensure_data", lambda t: [])
+    monkeypatch.setattr(
+        "apps.core.management.commands.monitor.run_tribunal",
+        lambda t, model=None: _fake_tribunal("SPECULATIVE_BUY"),
+    )
+    route = respx.post("https://api.telegram.org/bottest-token/sendMessage").mock(
+        return_value=httpx.Response(200, json={"ok": True})
+    )
+    out = StringIO()
+    call_command("monitor", stdout=out)
+    text = out.getvalue()
+    payload = route.calls[0].request.content.decode()
+    assert "cambio de veredicto: SELL → SPECULATIVE_BUY" in text
+    assert "cambio de veredicto" in payload
 
 
 @pytest.mark.django_db

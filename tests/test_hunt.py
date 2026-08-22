@@ -30,6 +30,7 @@ def test_rank_survivors_empty() -> None:
     assert ranking.rank_survivors([]) == []
 
 
+@pytest.mark.django_db
 def test_hunt_command_ranks_and_reports(monkeypatch, funnel_logs) -> None:
     survivors = [
         {
@@ -74,6 +75,12 @@ def test_hunt_command_ranks_and_reports(monkeypatch, funnel_logs) -> None:
     assert "MEH - Superó Screener" in messages
     assert "GOOD - Veredicto: SELL" in messages
     assert "MEH - Veredicto: BUY" in messages
+    # Fase 36: los veredictos quedan en memoria del Tribunal
+    from apps.supply_chain.models import TribunalVerdict
+
+    stored = TribunalVerdict.objects.filter(source="hunt").order_by("verdict")
+    assert {r.verdict for r in stored} == {"BUY", "SELL"}
+    assert all(r.company.ticker in {"GOOD", "MEH"} for r in stored)
 
 
 def test_hunt_command_skips_broken_tickers(monkeypatch, funnel_logs) -> None:

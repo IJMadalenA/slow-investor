@@ -23,6 +23,7 @@ from rich.text import Text
 
 from apps.core.services import pipeline
 from apps.core.utils.logs import restore_log_levels, silence_transport_logs
+from apps.supply_chain.services import verdict_store
 from apps.supply_chain.services.tribunal import run_tribunal
 
 WATCHLIST_PATH = Path(__file__).resolve().parents[4] / "tests" / "fixtures" / "watchlist.json"
@@ -102,11 +103,16 @@ class Command(BaseCommand):
             score = sentiment.sentiment_score if sentiment else None
             polarity = sentiment.polarity if sentiment else "—"
 
-            reason = ""
+            reasons: list[str] = []
+            previous = verdict_store.latest_verdict(symbol)
+            if previous is not None and previous.verdict != result.verdict:
+                reasons.append(f"cambio de veredicto: {previous.verdict} → {result.verdict}")
             if result.verdict in SELL_LEVELS:
-                reason = f"veredicto {result.verdict}"
-            elif score is not None and score <= SENTIMENT_PANIC:
-                reason = "divergencia de sentimiento extremo"
+                reasons.append(f"veredicto {result.verdict}")
+            if score is not None and score <= SENTIMENT_PANIC:
+                reasons.append("divergencia de sentimiento extremo")
+            verdict_store.record_verdict(result, source="monitor")
+            reason = "; ".join(reasons)
             if reason:
                 text = _alert_text(
                     symbol, name, result.verdict, result.rationale, score, polarity, reason

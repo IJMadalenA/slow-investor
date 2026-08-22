@@ -21,6 +21,7 @@ from rich.text import Text
 
 from apps.core.services import pipeline
 from apps.core.utils.logs import restore_log_levels, silence_transport_logs
+from apps.supply_chain.services import verdict_store
 from apps.supply_chain.services.tribunal import expand_rationale, run_tribunal
 
 VERDICT_COLORS = {
@@ -211,6 +212,7 @@ class Command(BaseCommand):
             result = run_tribunal(symbol, model=options["model"])
 
         color = VERDICT_COLORS.get(result.verdict, "white")
+        verdict_store.record_verdict(result, source="evaluate")
         console.print(
             Panel(
                 Text(result.verdict, style=f"bold {color}", justify="center"),

@@ -14,6 +14,7 @@ from pathlib import Path
 from django.core.management.base import BaseCommand
 
 from apps.core.services import pipeline
+from apps.supply_chain.services import verdict_store
 from apps.supply_chain.services.tribunal import (
     SIX_LEVELS,
     compare_verdict,
@@ -68,6 +69,7 @@ class Command(BaseCommand):
                 skipped.append({"ticker": symbol, "reason": str(exc)})
                 self.stdout.write(f"SKIP {symbol}: {exc}")
                 continue
+            verdict_store.record_verdict(result, source="calibrate")
             cmp = compare_verdict(result.verdict, entry["expected"])
             rows.append(
                 {

@@ -21,6 +21,7 @@ from rich.text import Text
 
 from apps.core.services import pipeline, ranking
 from apps.core.utils.logs import restore_log_levels, silence_transport_logs
+from apps.supply_chain.services import verdict_store
 from apps.supply_chain.services.tribunal import run_tribunal
 
 logger = logging.getLogger(__name__)
@@ -89,6 +90,7 @@ class Command(BaseCommand):
                 console.print(Text(f"  ERROR {symbol}: {str(exc)[:80]}", style="red"))
                 continue
             logger.info("%s - Veredicto: %s", symbol, result.verdict)
+            verdict_store.record_verdict(result, source="hunt")
             results.append({**row, "verdict": result.verdict, "rationale": result.rationale})
 
         table = Table(title="CAZA (F34): ranking del Tribunal", show_lines=True)
