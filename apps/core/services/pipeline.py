@@ -28,7 +28,10 @@ def ensure_data(ticker: str) -> list[str]:
     errors: list[str] = []
     from apps.filings.services.document import get_latest_annual_context
     from apps.filings.services.ingestion import ingest_company
-    from apps.fundamentals.services.statements import ingest_statements
+    from apps.fundamentals.services.statements import (
+        CorruptStatementError,
+        ingest_statements,
+    )
     from apps.market.services.prices import ingest_prices
 
     steps = [
@@ -41,10 +44,15 @@ def ensure_data(ticker: str) -> list[str]:
     ]
     from apps.filings.services.block_ledger import SEC_LABELS, classify_and_record
 
+    corrupt = 0
     for label, step in steps:
         try:
             step()
             logger.info("%s - Ingesta OK: %s", symbol, label)
+        except CorruptStatementError as exc:
+            logger.error("%s - Ingesta fallida en %s: %s", symbol, label, exc)
+            errors.append(f"{label}: {exc}")
+            corrupt += 1
         except Exception as exc:
             logger.error("%s - Ingesta fallida en %s: %s", symbol, label, exc)
             errors.append(f"{label}: {exc}")
@@ -56,4 +64,16 @@ def ensure_data(ticker: str) -> list[str]:
         )
     else:
         logger.info("%s - Ingesta completa (%d/%d pasos)", symbol, len(steps), len(steps))
+    try:
+        from apps.core.models import IngestionRun
+
+        IngestionRun.objects.create(
+            ticker=symbol,
+            ok_steps=len(steps) - len(errors),
+            total_steps=len(steps),
+            corrupt_rejections=corrupt,
+            errors="\n".join(errors),
+        )
+    except Exception as exc:
+        logger.error("%s - Telemetría de corrida no registrada: %s", symbol, exc)
     return errors

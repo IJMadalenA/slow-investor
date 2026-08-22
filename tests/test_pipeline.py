@@ -44,6 +44,12 @@ def test_ensure_data_happy_path_runs_all_steps_in_order(ingest_calls, funnel_log
     assert "MSFT - Ingesta OK: filings" in messages
     assert "MSFT - Ingesta completa (6/6 pasos)" in messages
     assert all(r.levelname == "INFO" for r in funnel_logs.records)
+    # Fase 37.3: telemetría de corrida persistida
+    from apps.core.models import IngestionRun
+
+    run = IngestionRun.objects.get(ticker="MSFT")
+    assert run.ok_steps == 6
+    assert run.corrupt_rejections == 0
 
 
 @pytest.mark.django_db
@@ -83,6 +89,11 @@ def test_ensure_data_partial_failure_collects_error_and_continues(monkeypatch, f
     assert "ROTO - Ingesta incompleta (5/6 pasos OK)" in messages
     failed = [r for r in funnel_logs.records if "Ingesta fallida" in r.message]
     assert all(r.levelname == "ERROR" for r in failed)
+    from apps.core.models import IngestionRun
+
+    run = IngestionRun.objects.get(ticker="ROTO")
+    assert run.ok_steps == 5
+    assert "financials annual" not in run.errors or "prices" in run.errors
 
 
 @pytest.mark.django_db
@@ -105,3 +116,26 @@ def test_ensure_data_total_failure_lists_all_labels(monkeypatch) -> None:
         "prices",
         "10-K context",
     ]
+
+
+@pytest.mark.django_db
+def test_ensure_data_counts_corrupt_rejections(monkeypatch) -> None:
+    """Fase 37.3: CorruptStatementError se cuenta en la telemetría y NO bloquea ledger."""
+    from apps.core.models import IngestionRun
+    from apps.core.services.pipeline import ensure_data
+    from apps.filings.models import IngestionBlock
+    from apps.fundamentals.services.statements import CorruptStatementError
+
+    def buda_income(ticker, stype, *, period="annual"):
+        raise CorruptStatementError(f"{ticker} income: shares implausibles (14000)")
+
+    monkeypatch.setattr("apps.filings.services.ingestion.ingest_company", lambda t: None)
+    monkeypatch.setattr("apps.fundamentals.services.statements.ingest_statements", buda_income)
+    monkeypatch.setattr("apps.market.services.prices.ingest_prices", lambda t, **k: None)
+    monkeypatch.setattr("apps.filings.services.document.get_latest_annual_context", lambda t: None)
+
+    errors = ensure_data("BUDA")
+    assert sum("shares implausibles" in e for e in errors) == 3  # income+balance+cash
+    run = IngestionRun.objects.get(ticker="BUDA")
+    assert run.corrupt_rejections == 3
+    assert not IngestionBlock.objects.filter(ticker="BUDA").exists()

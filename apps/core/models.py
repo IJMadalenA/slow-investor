@@ -12,3 +12,20 @@ class TimeStampedUUIDModel(models.Model):
 
     class Meta:
         abstract = True
+
+
+class IngestionRun(TimeStampedUUIDModel):
+    """Resumen de una corrida de ensure_data (Fase 37.3: telemetría del embudo).
+
+    Una fila por llamada: volúmenes exactos de éxito/fallo sin APM externo.
+    """
+
+    ticker = models.CharField(max_length=16)
+    ok_steps = models.PositiveSmallIntegerField()
+    total_steps = models.PositiveSmallIntegerField()
+    corrupt_rejections = models.PositiveSmallIntegerField(default=0)
+    errors = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        verbose_name_plural = "ingestion runs"
