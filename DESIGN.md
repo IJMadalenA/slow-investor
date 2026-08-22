@@ -65,6 +65,10 @@ reglas.
   paso de ingesta (INFO OK / ERROR fallo), hunt marca Superó Screener,
   Veredicto, SKIP y ERROR. La tabla rich queda para humanos; el log es la
   pista forense.
+- Panel de salud de ingesta (Fase 37.3): `IngestionRun` registra cada
+  corrida de ensure_data; `GET /health/ingestion` agrega ledger estructural
+  + ventanas 24h/7d con ORM puro. Sin APM externo hasta que los números
+  exijan lo contrario.
 - Memoria del Tribunal (Fase 36): toda salida real de run_tribunal se
   persiste (TribunalVerdict: source + veredicto + rationale + 4 informes +
   coste). SKIP/ERROR no se registran. La escritura vive SOLO en

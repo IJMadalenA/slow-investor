@@ -88,7 +88,7 @@ Formato: What / Why / Pros / Cons / Context / Depends.
 - **Why:** Sin historial no hay auditoría de recomendaciones, ni tracking de deriva, ni cartera construible desde descubrimientos.
 - **Context:** Modelo `TribunalVerdict` (source hunt/monitor/evaluate/calibrate + 4 informes + coste estimado), servicio único `verdict_store.py` (nunca tumba una corrida completada), cableado en los 4 comandos, deriva en monitor ("cambio de veredicto: X → Y" en alertas Telegram) y API `GET /companies/{ticker}/verdicts[.latest]`.
 
-## 14. Fase 37: Robustez de Ingesta — [NEXT]
+## 14. Fase 37: Robustez de Ingesta — [DONE] (F37.1 + F37.2 + F37.3)
 
 - **What:** Asentar la base: reducir el ~25% de información perdida en la frontera de ingesta (SEC + precios), medido en la batida real de 200 tickers.
 - **Why:** Cada fallo silencioso es una empresa potencialmente invertible que el descubrimiento jamás evalúa. Escalar sobre un embudo que pierde 1 de cada 4 es construir sobre arena.
@@ -102,5 +102,6 @@ Formato: What / Why / Pros / Cons / Context / Depends.
 - [x] **Ledger de excomunión**: modelo `IngestionBlock` (ticker único + reason SEC_VACIO/VALIDATION_FAILED/NOT_FOUND + detalle). `ensure_data` hace short-circuit SIN red para tickers bloqueados y registra el defecto cuando un fallo SEC se clasifica como estructural. Los transitorios (rate-limit, timeout) NUNCA se bloquean.
 - [x] **Filtro BUDA**: `ingest_statements` rechaza statements con shares presentes pero < 100,000 (`CorruptStatementError`) — unidades mal escaladas. PROHIBIDO auto-escalar. Shares ausentes (caso ONON) pasan: decide el firewall de cap aguas abajo.
 
-### Fase 37.3: Panel de Salud de Ingesta
-- [ ] Comando o endpoint con % de éxito por fuente (SEC/tiingo/cboe/yfinance) y desglose de causas de fallo. El radar para auditar proveedores.
+### Fase 37.3: Panel de Salud de Ingesta — [DONE]
+- [x] **Telemetría materializada**: modelo `IngestionRun` (una fila por corrida de ensure_data: ticker, pasos OK/total, intercepciones BUDA, errores) — volúmenes exactos de éxito/fallo sin APM externo.
+- [x] **Endpoint `GET /api/v1/health/ingestion`**: ledger por razón + ventanas 24h/7d (corridas, exitosas, fallidas, intercepciones BUDA, statements creados). Agregaciones ORM nativas (`Count/Sum/Q`); sin índices nuevos (~24k filas, milisegundos). Lógica en `ingestion_telemetry.py`, endpoint delega.
