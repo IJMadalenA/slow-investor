@@ -65,6 +65,12 @@ reglas.
   paso de ingesta (INFO OK / ERROR fallo), hunt marca Superó Screener,
   Veredicto, SKIP y ERROR. La tabla rich queda para humanos; el log es la
   pista forense.
+- Guardas de magnitud en el firewall (F34.10, hallazgo de la batida real):
+  además de los controles de signo, `marketCapTTM < $5M` o
+  `fcfYieldTTM > 50%` = datos corruptos (shares mal escalados en XBRL,
+  caso BUDA: cap de $125K produjo un STRONG_BUY falso con FCF yield
+  2319%). Sin datos verificables no hay inversión — tampoco con datos
+  verificables absurdos.
 - Capa de servicios canónica (F34.6): `ensure_data` vive en
   `apps/core/services/pipeline.py` y el ranking del descubrimiento en
   `apps/core/services/ranking.py`. Los comandos Django son transporte tonto:

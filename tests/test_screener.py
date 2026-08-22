@@ -85,6 +85,23 @@ def test_discard_reasons_are_logged(funnel_logs) -> None:
     assert all(r.levelname == "WARNING" for r in funnel_logs.records if "Descartado" in r.message)
 
 
+def test_firewall_rejects_impossible_magnitudes(funnel_logs) -> None:
+    """F34.10: shares mal escalados (BUDA, 14,000 vs ~14M) no generan falsos STRONG_BUY."""
+    assert not svc._passes_firewall({"marketCapTTM": 125_000, "debtToEquityTTM": 0.33}, "BUDA")
+    assert not svc._passes_firewall(
+        {"marketCapTTM": 1e9, "debtToEquityTTM": 0.33, "fcfYieldTTM": 23.19}, "BUBBLE"
+    )
+    # Fronteras exactas: en el límite pasan.
+    assert svc._passes_firewall({"marketCapTTM": svc.MARKET_CAP_MIN}, "OKCAP")
+    assert svc._passes_firewall({"marketCapTTM": 1e9, "fcfYieldTTM": svc.FCF_YIELD_MAX}, "OKYIELD")
+
+    messages = [r.message for r in funnel_logs.records]
+    assert "BUDA - Descartado: market cap imposible (125000)" in messages
+    assert any(m.startswith("BUBBLE - Descartado: FCF Yield imposible") for m in messages)
+    warnings = [r for r in funnel_logs.records if "imposible" in r.message]
+    assert all(r.levelname == "WARNING" for r in warnings)
+
+
 @override_settings(FMP_API_KEY="test-fmp-key")
 @respx.mock
 def test_screen_market_degrades_to_post_filter(monkeypatch) -> None:
@@ -248,43 +265,44 @@ def test_screen_from_universe_applies_filters(monkeypatch) -> None:
         )
         DailyPrice.objects.create(company=company, trade_date="2025-09-28", close=price)
 
-    # GOOD: fcf yield = (120-20)/(50*10) = 0.2 ✓, D/E 0.5 ✓, growth 25% ✓, gross 40% ✓
+    # GOOD: fcf yield = (120M-20M)/(50M*10) = 0.2 ✓, D/E 0.5 ✓, growth 25% ✓, gross 40% ✓
+    # (F34.10: dinero y shares escalados x1e6 para superar el suelo de cap)
     _seed(
         "GOOD",
-        revenue=1000,
-        prev=800,
-        gross=400,
-        liab=500,
-        equity=1000,
-        ocf=120,
-        capex=20,
-        shares=50,
+        revenue=1_000_000_000,
+        prev=800_000_000,
+        gross=400_000_000,
+        liab=500_000_000,
+        equity=1_000_000_000,
+        ocf=120_000_000,
+        capex=20_000_000,
+        shares=50_000_000,
         price=10,
     )
     # MEH: fcf yield bajo, D/E alto, sin crecimiento, margen bajo
     _seed(
         "MEH",
-        revenue=1000,
-        prev=1000,
-        gross=200,
-        liab=1800,
-        equity=1000,
-        ocf=10,
-        capex=20,
-        shares=50,
+        revenue=1_000_000_000,
+        prev=1_000_000_000,
+        gross=200_000_000,
+        liab=1_800_000_000,
+        equity=1_000_000_000,
+        ocf=10_000_000,
+        capex=20_000_000,
+        shares=50_000_000,
         price=10,
     )
     # ZOMBIE: equity negativa → D/E < 0; métricas buenas pero la ingesta es basura
     _seed(
         "ZOMBIE",
-        revenue=1000,
-        prev=800,
-        gross=400,
-        liab=500,
-        equity=-1000,
-        ocf=120,
-        capex=20,
-        shares=50,
+        revenue=1_000_000_000,
+        prev=800_000_000,
+        gross=400_000_000,
+        liab=500_000_000,
+        equity=-1_000_000_000,
+        ocf=120_000_000,
+        capex=20_000_000,
+        shares=50_000_000,
         price=10,
     )
 
@@ -306,9 +324,9 @@ def test_enrich_metrics_from_db(monkeypatch) -> None:
         period_end="2025-09-28",
         fiscal_period="FY",
         data={
-            "total_revenue": 1000,
-            "total_gross_profit": 400,
-            "weighted_ave_diluted_shares_os": 100,
+            "total_revenue": 1_000_000_000,
+            "total_gross_profit": 400_000_000,
+            "weighted_ave_diluted_shares_os": 100_000_000,
         },
     )
     Statement.objects.create(
@@ -316,7 +334,7 @@ def test_enrich_metrics_from_db(monkeypatch) -> None:
         statement_type="balance",
         period_end="2025-09-28",
         fiscal_period="FY",
-        data={"total_liabilities": 500, "total_equity": 1000},
+        data={"total_liabilities": 500_000_000, "total_equity": 1_000_000_000},
     )
     Statement.objects.create(
         company=company,
@@ -324,16 +342,16 @@ def test_enrich_metrics_from_db(monkeypatch) -> None:
         period_end="2025-09-28",
         fiscal_period="FY",
         data={
-            "net_cash_from_operating_activities": 120,
-            "purchase_of_plant_property_and_equipment": 20,
+            "net_cash_from_operating_activities": 120_000_000,
+            "purchase_of_plant_property_and_equipment": 20_000_000,
         },
     )
     DailyPrice.objects.create(company=company, trade_date="2025-09-28", close=150.0)
     out = svc.enrich_metrics(["AAPL"])
     assert out["AAPL"]["grossProfitMarginTTM"] == pytest.approx(0.4)
     assert out["AAPL"]["debtToEquityTTM"] == pytest.approx(0.5)
-    assert out["AAPL"]["marketCapTTM"] == pytest.approx(15000.0)
-    assert out["AAPL"]["fcfYieldTTM"] == pytest.approx(100 / 15000.0, abs=1e-6)
+    assert out["AAPL"]["marketCapTTM"] == pytest.approx(15_000_000_000.0)
+    assert out["AAPL"]["fcfYieldTTM"] == pytest.approx(100_000_000 / 15_000_000_000.0, abs=1e-6)
 
 
 @pytest.mark.django_db

@@ -35,6 +35,13 @@ DEBT_EQUITY_MAX = 1.0
 GROWTH_MIN = 0.10
 GROSS_MARGIN_MIN = 0.30
 
+# F34.10: guardas de sanidad de magnitud. BUDA declaró shares en miles
+# (14,000 reales ~14M) → cap $125K y FCF yield 2319% pasaron todos los
+# controles de signo. Ninguna Nasdaq/NYSE viva cotiza bajo $5M y ningún
+# negocio real rinde >50% en FCF yield: por debajo/arriba es basura.
+MARKET_CAP_MIN = 5_000_000
+FCF_YIELD_MAX = 0.50
+
 BASE_QUERY: dict[str, Any] = {
     "marketCapMoreThan": 300_000_000,
     "exchange": "NYSE,NASDAQ",
@@ -112,9 +119,16 @@ def _passes_firewall(metrics: dict[str, Any], symbol: str = "") -> bool:
     if market_cap is None or float(market_cap) <= 0:
         logger.warning("%s - Descartado: market cap no verificable", symbol)
         return False
+    if float(market_cap) < MARKET_CAP_MIN:
+        logger.warning("%s - Descartado: market cap imposible (%.0f)", symbol, float(market_cap))
+        return False
     debt = metrics.get("debtToEquityTTM")
     if debt is not None and float(debt) < 0:
         logger.warning("%s - Descartado: Debt/Equity negativo", symbol)
+        return False
+    fcf_yield = metrics.get("fcfYieldTTM")
+    if fcf_yield is not None and float(fcf_yield) > FCF_YIELD_MAX:
+        logger.warning("%s - Descartado: FCF Yield imposible (%s)", symbol, fcf_yield)
         return False
     return True
 
