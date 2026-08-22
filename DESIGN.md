@@ -65,6 +65,10 @@ reglas.
   paso de ingesta (INFO OK / ERROR fallo), hunt marca Superó Screener,
   Veredicto, SKIP y ERROR. La tabla rich queda para humanos; el log es la
   pista forense.
+- Memoria del Tribunal (Fase 36): toda salida real de run_tribunal se
+  persiste (TribunalVerdict: source + veredicto + rationale + 4 informes +
+  coste). SKIP/ERROR no se registran. La escritura vive SOLO en
+  verdict_store.py; un fallo de DB nunca tumba una corrida completada.
 - Guardas de magnitud en el firewall (F34.10, hallazgo de la batida real):
   además de los controles de signo, `marketCapTTM < $5M` o
   `fcfYieldTTM > 50%` = datos corruptos (shares mal escalados en XBRL,

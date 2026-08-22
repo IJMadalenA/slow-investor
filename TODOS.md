@@ -81,3 +81,9 @@ Formato: What / Why / Pros / Cons / Context / Depends.
 - [x] **Cobertura de la CLI de Calibración (0% → 100%):** Escribir tests para `calibrate_tribunal.py`, asegurando que la matriz de confusión y el parche ideológico se evalúan correctamente.
 - [x] **Cierre de ramas de error:** `document.py` y `prices.py` al 100%; defensa en frontera añadida en `ingest_prices` (filas con close ausente/cero/negativo no persisten). Todo escenario de fallo de I/O cubierto por un test.
 - [x] **Garantía Anti-Spaghetti:** Los tests deben actuar como documentación viva del comportamiento esperado. Tolerancia cero a mocks genéricos; usar fixtures que simulen respuestas XBRL y JSON corruptas para validar la resiliencia de nuestros parsers.
+
+## 13. Memoria del Tribunal — [DONE] (Fase 36)
+
+- **What:** Persistir cada veredicto del Tribunal con sus informes para auditoría, deriva y API.
+- **Why:** Sin historial no hay auditoría de recomendaciones, ni tracking de deriva, ni cartera construible desde descubrimientos.
+- **Context:** Modelo `TribunalVerdict` (source hunt/monitor/evaluate/calibrate + 4 informes + coste estimado), servicio único `verdict_store.py` (nunca tumba una corrida completada), cableado en los 4 comandos, deriva en monitor ("cambio de veredicto: X → Y" en alertas Telegram) y API `GET /companies/{ticker}/verdicts[.latest]`.
