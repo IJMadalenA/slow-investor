@@ -190,22 +190,30 @@ def screen_from_universe(tickers: list[str]) -> list[dict[str, Any]]:
     ingieren statements anuales + precios y se computan los 4 filtros en local
     (FCF = OCF - capex; D/E, crecimiento YoY y margen bruto desde XBRL).
     """
+    from apps.core.services.pipeline import run_ingest_steps
+    from apps.filings.models import Company
     from apps.filings.services.ingestion import ingest_company
     from apps.fundamentals.services.statements import ingest_statements
     from apps.market.services.prices import ingest_prices
 
     survivors: list[dict[str, Any]] = []
     for symbol in tickers:
-        try:
-            result = ingest_company(symbol)
-            for statement_type in ("income", "balance", "cash"):
-                ingest_statements(symbol, statement_type, period="annual")
-            ingest_prices(symbol)
-        except Exception as exc:
-            logger.warning("ingesta fallida para %s: %s", symbol, exc)
+        steps = [
+            ("filings", lambda s=symbol: ingest_company(s)),
+            ("financials annual", lambda s=symbol: ingest_statements(s, "income", period="annual")),
+            (
+                "financials annual",
+                lambda s=symbol: ingest_statements(s, "balance", period="annual"),
+            ),
+            ("financials annual", lambda s=symbol: ingest_statements(s, "cash", period="annual")),
+            ("prices", lambda s=symbol: ingest_prices(s)),
+        ]
+        errors = run_ingest_steps(symbol, steps)
+        if errors:
             continue
         time.sleep(0.2)  # cortesía SEC
-        metrics = _db_metrics(result.company)
+        company_row = Company.objects.filter(ticker=symbol).first()
+        metrics = _db_metrics(company_row) if company_row is not None else None
         if metrics and _passes_filters(metrics, None, symbol):
             survivors.append({"symbol": symbol, **metrics})
     return survivors

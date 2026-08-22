@@ -104,4 +104,4 @@ Formato: What / Why / Pros / Cons / Context / Depends.
 
 ### Fase 37.3: Panel de Salud de Ingesta — [DONE]
 - [x] **Telemetría materializada**: modelo `IngestionRun` (una fila por corrida de ensure_data: ticker, pasos OK/total, intercepciones BUDA, errores) — volúmenes exactos de éxito/fallo sin APM externo.
-- [x] **Endpoint `GET /api/v1/health/ingestion`**: ledger por razón + ventanas 24h/7d (corridas, exitosas, fallidas, intercepciones BUDA, statements creados). Agregaciones ORM nativas (`Count/Sum/Q`); sin índices nuevos (~24k filas, milisegundos). Lógica en `ingestion_telemetry.py`, endpoint delega.
+- [x] **Cobertura completa del embudo (37.3-bis)**: `screen_from_universe` usa el runner compartido `run_ingest_steps` — sus 5 pasos por ticker también escriben IngestionRun, alimentan el ledger de bloqueos y cuentan intercepciones BUDA. Cero duplicación: ensure_data refactorizado sobre el mismo runner.: ledger por razón + ventanas 24h/7d (corridas, exitosas, fallidas, intercepciones BUDA, statements creados). Agregaciones ORM nativas (`Count/Sum/Q`); sin índices nuevos (~24k filas, milisegundos). Lógica en `ingestion_telemetry.py`, endpoint delega.

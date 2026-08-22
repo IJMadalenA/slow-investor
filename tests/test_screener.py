@@ -312,6 +312,31 @@ def test_screen_from_universe_applies_filters(monkeypatch) -> None:
 
 
 @pytest.mark.django_db
+def test_screen_from_universe_telemetry_and_block(monkeypatch) -> None:
+    """Fase 37: la fase screener también alimenta corridas y ledger de bloqueos."""
+    from openbb_core.provider.utils.errors import EmptyDataError
+
+    from apps.core.models import IngestionRun
+    from apps.core.services.client import UpstreamError
+    from apps.filings.models import IngestionBlock
+
+    def sec_vacio(*args, **kwargs):
+        raise UpstreamError("fetch failed after 3 attempts") from EmptyDataError("[Empty]")
+
+    monkeypatch.setattr("apps.filings.services.ingestion.ingest_company", sec_vacio)
+    monkeypatch.setattr("apps.fundamentals.services.statements.ingest_statements", sec_vacio)
+    monkeypatch.setattr("apps.market.services.prices.ingest_prices", sec_vacio)
+    # Los demás pasos de FONDO no deben ejecutarse si filings falla? Sí se ejecutan:
+    # el runner no corta en cadena; con SEC vacío los statements también fallarán igual.
+    rows = svc.screen_from_universe(["GBAB"])
+    assert rows == []
+    assert IngestionBlock.objects.filter(ticker="GBAB", reason="SEC_VACIO").exists()
+    run = IngestionRun.objects.get(ticker="GBAB")
+    assert run.total_steps == 5
+    assert run.ok_steps == 0
+
+
+@pytest.mark.django_db
 def test_enrich_metrics_from_db(monkeypatch) -> None:
     from apps.filings.models import Company
     from apps.fundamentals.models import Statement
