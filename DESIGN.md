@@ -65,6 +65,10 @@ reglas.
   paso de ingesta (INFO OK / ERROR fallo), hunt marca Superó Screener,
   Veredicto, SKIP y ERROR. La tabla rich queda para humanos; el log es la
   pista forense.
+- MCP v0.2 (Fase 38): la puerta de subagentes expone memoria (veredictos),
+  salud (panel F37.3) y deliberación (evaluate_ticker, source="mcp", docstring
+  con latencia/coste). Hunt NO se expone: descubrimiento masivo queda interno.
+  Auth Bearer opcional por env; sin env, LAN abierta.
 - Panel de salud de ingesta (Fase 37.3): `IngestionRun` registra cada
   corrida de ensure_data; `GET /health/ingestion` agrega ledger estructural
   + ventanas 24h/7d con ORM puro. Sin APM externo hasta que los números

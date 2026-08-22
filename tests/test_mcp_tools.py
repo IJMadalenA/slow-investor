@@ -210,3 +210,136 @@ class TestAltmanFinancialWarning:
         assert result.ratios["debt_to_equity"] is None
         assert result.ratios["current_ratio"] is None
         assert result.ratios["net_margin"] == pytest.approx(0.1)
+
+
+class TestFase38MemoryAndHealth:
+    """F38.1: memoria del Tribunal y salud del embudo expuestos como tools."""
+
+    def _verdict(self, ticker="AAPL", verdict="BUY"):
+        from apps.supply_chain.services.tribunal import TribunalResult
+
+        return TribunalResult(
+            ticker=ticker,
+            quant="q",
+            supply="s",
+            geopolitical="g",
+            devil="d",
+            verdict=verdict,
+            rationale=f"sentencia {verdict}",
+            model="deepseek/deepseek-v4-flash",
+        )
+
+    @pytest.mark.django_db
+    def test_get_latest_verdict_routes_to_store(self, company) -> None:
+        from apps.supply_chain.services import verdict_store
+
+        verdict_store.record_verdict(self._verdict(), source="mcp")
+        out = mcp_server.get_latest_verdict("aapl")
+        assert out.verdict == "BUY"
+        assert out.source == "mcp"
+
+    @pytest.mark.django_db
+    def test_get_latest_verdict_unknown_raises(self, db) -> None:
+        with pytest.raises(ValueError, match="sin veredictos"):
+            mcp_server.get_latest_verdict("NOPE")
+
+    @pytest.mark.django_db
+    def test_get_verdict_history_clamps_limit(self, company, monkeypatch) -> None:
+        from apps.supply_chain.services import verdict_store
+
+        seen = {}
+        real = verdict_store.verdict_history
+
+        def spy(ticker, *, limit=20):
+            seen["limit"] = limit
+            return real(ticker, limit=limit)
+
+        monkeypatch.setattr("apps.supply_chain.services.verdict_store.verdict_history", spy)
+        verdict_store.record_verdict(self._verdict(), source="mcp")
+        rows = mcp_server.get_verdict_history("AAPL", limit=9999)
+        assert seen["limit"] == 100
+        assert len(rows) == 1
+
+    @pytest.mark.django_db
+    def test_get_ingestion_health_returns_payload(self) -> None:
+        out = mcp_server.get_ingestion_health()
+        assert out.blocks_total == 0
+        assert out.last_24h.runs == 0
+
+
+class TestEvaluateTicker:
+    """F38.2: deliberación costosa con contrato exacto."""
+
+    def _build(self):
+        from apps.supply_chain.services.tribunal import TribunalResult
+
+        return TribunalResult(
+            ticker="MSFT",
+            quant="q",
+            supply="s",
+            geopolitical="g",
+            devil="d",
+            verdict="STRONG_BUY",
+            rationale="búnker",
+            model="deepseek/deepseek-v4-flash",
+        )
+
+    @pytest.mark.django_db
+    def test_evaluate_happy_path_persists_as_mcp_source(self, company, monkeypatch) -> None:
+        captured = {}
+
+        def fake_record(result, *, source):
+            captured["source"] = source
+            captured["verdict"] = result.verdict
+
+            class Row:
+                company = company
+                verdict = result.verdict
+
+            return Row()
+
+        monkeypatch.setattr("apps.core.services.pipeline.ensure_data", lambda t: [])
+        monkeypatch.setattr("mcp_server.run_tribunal", lambda t, model=None: self._build())
+        monkeypatch.setattr("mcp_server.verdict_store.record_verdict", fake_record)
+        out = mcp_server.evaluate_ticker("msft")
+        assert out.verdict == "STRONG_BUY"
+        assert out.persisted is True
+        assert captured["source"] == "mcp"
+
+    @pytest.mark.django_db
+    def test_evaluate_blocked_ticker_fails_without_llm(self, company, monkeypatch) -> None:
+        from apps.filings.models import IngestionBlock
+
+        IngestionBlock.objects.create(ticker="QQQ", reason="NOT_FOUND")
+
+        def boom(*a, **k):
+            raise AssertionError("no debe tocar el LLM")
+
+        monkeypatch.setattr("mcp_server.run_tribunal", boom)
+        with pytest.raises(ValueError, match="bloqueo estructural"):
+            mcp_server.evaluate_ticker("qqq")
+
+    @pytest.mark.django_db
+    def test_evaluate_tribunal_error_translates(self, company, monkeypatch) -> None:
+        from apps.supply_chain.services.llm import LLMError as TLLMError
+        from apps.supply_chain.services.tribunal import TribunalError
+
+        monkeypatch.setattr("apps.core.services.pipeline.ensure_data", lambda t: [])
+
+        def boom(t, model=None):
+            raise TribunalError("LLM call failed") from TLLMError("x")
+
+        monkeypatch.setattr("mcp_server.run_tribunal", boom)
+        with pytest.raises(ValueError, match="tribunal falló"):
+            mcp_server.evaluate_ticker("MSFT")
+
+
+class TestStaticTokenVerifier:
+    """F38.3: bearer token opcional."""
+
+    def test_match_and_mismatch(self) -> None:
+        verifier = mcp_server._StaticTokenVerifier("secreto")
+        ok = asyncio.run(verifier.verify_token("secreto"))
+        assert ok is not None
+        assert ok.token == "secreto"
+        assert asyncio.run(verifier.verify_token("otro")) is None

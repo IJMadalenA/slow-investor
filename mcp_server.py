@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import os
 import re
+import secrets
 from datetime import date
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings.development")
@@ -18,8 +19,11 @@ import django
 django.setup()
 
 from fastmcp import FastMCP
+from fastmcp.server.auth import AccessToken, TokenVerifier
 from pydantic import BaseModel
 
+from apps.core.api import HealthIngestionOut
+from apps.core.services import ingestion_telemetry, pipeline
 from apps.filings.api import FilingContextOut
 from apps.filings.models import Company
 from apps.filings.services import document as document_svc
@@ -39,21 +43,41 @@ from apps.market.services.news import get_company_news
 from apps.market.services.valuation import valuation_snapshot
 from apps.portfolio.schemas import PositionOut
 from apps.portfolio.services.positions import active_positions
+from apps.supply_chain.api import VerdictOut
+from apps.supply_chain.services import verdict_store
 from apps.supply_chain.services.extract import (
     LLMError,
     SupplyChainResult,
     analyze_company,
 )
+from apps.supply_chain.services.llm import LLMError as TribunalLLMError
+from apps.supply_chain.services.tribunal import TribunalError, run_tribunal
 
 mcp = FastMCP(
     name="slow-investor",
-    version="0.1.0",
+    version="0.2.0",
     instructions=(
         "Data engine Deep Value: fundamentales SEC (XBRL), ratios, scoring "
-        "determinista (Piotroski/Altman), valuación y análisis de cadena de "
-        "suministro con veredicto estratégico."
+        "determinista (Piotroski/Altman), valuación, cadena de suministro con "
+        "veredicto estratégico y Tribunal de inversión (5 roles LLM) con "
+        "memoria auditable. Incluye radar geopolítico y salud del embudo de "
+        "ingesta. Las herramientas de deliberación son costosas: lee primero, "
+        "delibera después."
     ),
 )
+
+
+class _StaticTokenVerifier(TokenVerifier):
+    """Bearer token estático opcional (F38.3): activa MCP_AUTH_TOKEN."""
+
+    def __init__(self, expected: str) -> None:
+        super().__init__()
+        self._expected = expected
+
+    async def verify_token(self, token: str) -> AccessToken | None:
+        if secrets.compare_digest(token, self._expected):
+            return AccessToken(token=token, client_id="slow-investor-client", scopes=[])
+        return None
 
 
 class PiotroskiOut(BaseModel):
@@ -204,12 +228,97 @@ def search_company_news(ticker: str, company_name: str | None = None) -> list[di
     return get_company_news(symbol, company_name or company.name or symbol)
 
 
+# --- Fase 38: memoria del Tribunal, salud y deliberación ---
+
+
+@mcp.tool()
+def get_latest_verdict(ticker: str) -> VerdictOut:
+    """Último veredicto del Tribunal para un ticker, con rationale.
+    Error si la empresa nunca fue evaluada."""
+    row = verdict_store.latest_verdict(ticker)
+    if row is None:
+        raise ValueError(f"sin veredictos registrados para {ticker.strip().upper()}")
+    return VerdictOut(
+        ticker=row.company.ticker,
+        verdict=row.verdict,
+        rationale=row.rationale,
+        model=row.model,
+        source=row.source,
+        estimated_cost=float(row.estimated_cost),
+        created_at=row.created_at,
+    )
+
+
+@mcp.tool()
+def get_verdict_history(ticker: str, limit: int = 20) -> list[VerdictOut]:
+    """Historial de veredictos del Tribunal (más reciente primero).
+    Muestra la deriva del comité a lo largo del tiempo."""
+    rows = verdict_store.verdict_history(ticker, limit=min(max(limit, 1), 100))
+    if not rows:
+        raise ValueError(f"sin veredictos registrados para {ticker.strip().upper()}")
+    return [
+        VerdictOut(
+            ticker=row.company.ticker,
+            verdict=row.verdict,
+            rationale=row.rationale,
+            model=row.model,
+            source=row.source,
+            estimated_cost=float(row.estimated_cost),
+            created_at=row.created_at,
+        )
+        for row in rows
+    ]
+
+
+@mcp.tool()
+def get_ingestion_health() -> HealthIngestionOut:
+    """Salud del embudo de ingesta: bloqueos estructurales por razón y
+    métricas de corridas 24h/7d (exitosas/fallidas, intercepciones BUDA)."""
+    return HealthIngestionOut(**ingestion_telemetry.build_report())
+
+
+class EvaluateOut(BaseModel):
+    ticker: str
+    verdict: str
+    rationale: str
+    model: str
+    persisted: bool
+
+
+@mcp.tool()
+def evaluate_ticker(ticker: str, model: str | None = None) -> EvaluateOut:
+    """⚠️ ACCIÓN COSTOSA — Tribunal completo (5 roles LLM) sobre un ticker:
+    ingesta de datos + deliberación paralela + persistencia del veredicto.
+    LATENCIA: 1-5 minutos. COSTE: ~$0.004 por llamada en OpenRouter.
+    Si el ticker tiene defecto estructural conocido o la ingesta falla,
+    error sin gastar LLM."""
+    errors = pipeline.ensure_data(ticker)
+    if errors:
+        raise ValueError(f"ingesta incompleta para {ticker.upper()}: {errors[0]}")
+    try:
+        result = run_tribunal(ticker, model=model)
+    except (TribunalError, TribunalLLMError) as exc:
+        raise ValueError(f"tribunal falló: {exc}") from exc
+    row = verdict_store.record_verdict(result, source="mcp")
+    return EvaluateOut(
+        ticker=result.ticker,
+        verdict=result.verdict,
+        rationale=result.rationale,
+        model=result.model or "",
+        persisted=row is not None,
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Servidor MCP slow-investor")
     parser.add_argument("--transport", default="stdio", choices=["stdio", "sse"])
     parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=8002)
     args = parser.parse_args()
+    token = os.environ.get("MCP_AUTH_TOKEN")
+    if token and args.transport == "sse":
+        mcp.auth = _StaticTokenVerifier(token)
+        print(f"MCP: bearer auth activo en SSE ({args.host}:{args.port})")
     if args.transport == "sse":
         mcp.run(transport="sse", host=args.host, port=args.port)
     else:

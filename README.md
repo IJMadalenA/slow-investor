@@ -97,6 +97,29 @@ python manage.py evaluate --ticker MSFT           # francontirador: tribunal + e
 `fetch_sec_tickers` usa `company_tickers_exchange.json` de la SEC (gratis, sin key)
 y solo rellena campos vacíos: no pisa metadatos enriquecidos por FMP.
 
+## MCP (FastMCP :8002, stdio/SSE)
+
+12 tools para subagentes LLM — wrappers finos sobre los services:
+
+| Tool | Qué da |
+|---|---|
+| `get_ratios(ticker)` | Ratios del último anual (liquidez, márgenes, ROE/ROA, FCF) |
+| `get_piotroski_f_score(ticker)` | F-Score 0-9 vs año anterior |
+| `get_altman_z_score(ticker)` | Z-Score + zona (safe/grey/distress); N/A bancos |
+| `get_valuation(ticker)` | P/E, P/B, P/S, EV/EBITDA, dividend yield |
+| `get_latest_10k_context(ticker)` | Item 1 + 1A del 10-K limpio para LLM |
+| `analyze_supply_chain(ticker)` | Análisis LLM: proveedores/clientes/riesgos |
+| `get_portfolio_positions(ticker?)` | Posiciones activas (solo lectura) |
+| `search_company_news(ticker)` | Radar SearXNG (hasta 7 noticias) |
+| `get_latest_verdict(ticker)` | Último veredicto del Tribunal + rationale |
+| `get_verdict_history(ticker)` | Historial auditable (deriva del comité) |
+| `get_ingestion_health()` | Ledger estructural + corridas 24h/7d |
+| `evaluate_ticker(ticker)` | ⚠️ Tribunal completo: 1-5 min, ~$0.004 |
+
+Auth opcional SSE: `MCP_AUTH_TOKEN=<token>` en `.env` → exige
+`Authorization: Bearer <token>`. Sin variable, LAN abierta como siempre.
+Cliente stdio local no requiere token.
+
 ## Skills Deterministas (scoring)
 
 Matemática pura, cero IA. `GET /api/v1/companies/{ticker}/scoring` devuelve sobre el último

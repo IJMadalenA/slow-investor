@@ -9,7 +9,7 @@ Formato: What / Why / Pros / Cons / Context / Depends.
 - **Why:** SEC XBRL no trae precios; valuación y scoring los necesitan.
 - **Context:** Implementado en `apps/market` (DailyPrice). F34.5: cadena yfinance → tiingo → alpha_vantage → cboe (FMP purgado del eslabón de precios por 402/429 definitivo).
 
-## 2. Empaquetado MCP server — [DONE] (Fase 14: FastMCP)
+## 2. Empaquetado MCP server — [DONE] (Fase 14 + F38 v0.2)
 
 - **What:** Servidor MCP (fastmcp) que expone cada service como tool para agentes LLM locales.
 - **Why:** Misión del proyecto: data engine consumible por subagentes.
@@ -105,3 +105,8 @@ Formato: What / Why / Pros / Cons / Context / Depends.
 ### Fase 37.3: Panel de Salud de Ingesta — [DONE]
 - [x] **Telemetría materializada**: modelo `IngestionRun` (una fila por corrida de ensure_data: ticker, pasos OK/total, intercepciones BUDA, errores) — volúmenes exactos de éxito/fallo sin APM externo.
 - [x] **Cobertura completa del embudo (37.3-bis)**: `screen_from_universe` usa el runner compartido `run_ingest_steps` — sus 5 pasos por ticker también escriben IngestionRun, alimentan el ledger de bloqueos y cuentan intercepciones BUDA. Cero duplicación: ensure_data refactorizado sobre el mismo runner.: ledger por razón + ventanas 24h/7d (corridas, exitosas, fallidas, intercepciones BUDA, statements creados). Agregaciones ORM nativas (`Count/Sum/Q`); sin índices nuevos (~24k filas, milisegundos). Lógica en `ingestion_telemetry.py`, endpoint delega.
+
+## 15. SlowInvestor MCP v0.2 — [DONE] (Fase 38)
+
+- **What:** Puerta MCP completa para subagentes: memoria del Tribunal, salud del embudo y deliberación costosa bajo contrato explícito.
+- **Context:** +4 tools (get_latest_verdict, get_verdict_history, get_ingestion_health, evaluate_ticker con source="mcp"); auth Bearer opcional en SSE vía `MCP_AUTH_TOKEN`; hunt queda CLI-interno (decisión de producto). Server v0.2.0, instructions ampliadas.
