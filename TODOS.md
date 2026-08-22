@@ -68,7 +68,7 @@ Formato: What / Why / Pros / Cons / Context / Depends.
 - **Why:** Alimentar el pipeline con candidatos deep value sin fricción manual.
 - **Context:** `apps/market/services/screener.py` (screen_market, screen_from_universe, enrich_metrics) + `fetch_universe` (Wikipedia). F32.3: `_passes_firewall` descarta cap nulo/negativo o D/E negativo (NTNX/RGEN) y grounding rule anti-alucinación en los 5 agentes del tribunal (Python + JSON n8n vivo).
 
-## 12. Fase 35: Observabilidad y Blindaje de Código (Próxima Iteración) — [NEXT]
+## 12. Fase 35: Observabilidad y Blindaje de Código — [DONE] (F35.1 + F35.2)
 
 ### Fase 35.1: Telemetría y Logging Explícito — [DONE] (F35.1)
 
@@ -87,3 +87,20 @@ Formato: What / Why / Pros / Cons / Context / Depends.
 - **What:** Persistir cada veredicto del Tribunal con sus informes para auditoría, deriva y API.
 - **Why:** Sin historial no hay auditoría de recomendaciones, ni tracking de deriva, ni cartera construible desde descubrimientos.
 - **Context:** Modelo `TribunalVerdict` (source hunt/monitor/evaluate/calibrate + 4 informes + coste estimado), servicio único `verdict_store.py` (nunca tumba una corrida completada), cableado en los 4 comandos, deriva en monitor ("cambio de veredicto: X → Y" en alertas Telegram) y API `GET /companies/{ticker}/verdicts[.latest]`.
+
+## 14. Fase 37: Robustez de Ingesta — [NEXT]
+
+- **What:** Asentar la base: reducir el ~25% de información perdida en la frontera de ingesta (SEC + precios), medido en la batida real de 200 tickers.
+- **Why:** Cada fallo silencioso es una empresa potencialmente invertible que el descubrimiento jamás evalúa. Escalar sobre un embudo que pierde 1 de cada 4 es construir sobre arena.
+- **Evidence (batida 200):** 27 fallos de ingesta SEC tras 3 reintentos · 22 caps no verificables · ~76 FCF None · ONON "possibly delisted" siendo NYSE vivo · BUDA shares mal escalados (14,000 vs ~14M).
+
+### Fase 37.1: Autopsia técnica (diagnóstico antes que cura)
+- [ ] Clasificar causa raíz de los 27 fallos SEC: rate-limit vs ticker inexistente vs parser vs transitorio. Probes en vivo contra openbb-sec con clasificación tipada.
+- [ ] Reproducir y diagnosticar el caso ONON: qué eslabón de la cascada yfinance→tiingo→av→cboe falló y por qué para un NYSE legítimo.
+
+### Fase 37.2: Filtro en origen (doctrina BUDA)
+- [ ] Detección de shares mal escalados en `ingest_statements`: si el dato es ambiguo o implausible, marcar sospechoso y rechazar en frontera. PROHIBIDO auto-correr unidades: adivinar corrompe la verdad objetiva.
+- [ ] Las guardas viven junto al dato (Statement/DailyPrice), no solo en el consumidor del screener.
+
+### Fase 37.3: Panel de Salud de Ingesta
+- [ ] Comando o endpoint con % de éxito por fuente (SEC/tiingo/cboe/yfinance) y desglose de causas de fallo. El radar para auditar proveedores.
