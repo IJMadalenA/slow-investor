@@ -281,3 +281,53 @@ class TestFMPRequestDelay:
         monkeypatch.setattr(svc.time, "sleep", lambda s: sleeps.append(s))
         svc._fetch_from_provider("ORCL", "income", "sec", period="annual")
         assert sleeps == []
+
+
+class TestBudaSharesGuard:
+    """Fase 37.2: shares mal escalados abortan la ingesta, sin auto-escalar."""
+
+    def test_ingest_statements_rejects_implausible_shares(self, db) -> None:
+        buda = Company.objects.create(ticker="BUDA")
+        items = [
+            {
+                "period_ending": "2025-09-27",
+                "total_revenue": 2_900_000.0,
+                "net_income": 500_000.0,
+                "weighted_ave_diluted_shares_os": 14_000,
+                "fiscal_period": "FY",
+            }
+        ]
+        with pytest.raises(svc.CorruptStatementError, match="shares implausibles"):
+            svc.ingest_statements("buda", "income", fetcher=lambda: items)
+        assert not Statement.objects.filter(company=buda).exists()
+
+    def test_ingest_statements_accepts_plausible_shares(self, db) -> None:
+        okco = Company.objects.create(ticker="OKCO")
+        items = [
+            {
+                "period_ending": "2025-09-27",
+                "total_revenue": 3_000_000_000.0,
+                "net_income": 500_000_000.0,
+                "weighted_ave_diluted_shares_os": 160_000_000,
+                "fiscal_period": "FY",
+            }
+        ]
+        created, _ = svc.ingest_statements("okco", "income", fetcher=lambda: items)
+        assert created == 1
+        row = Statement.objects.get(company=okco)
+        assert row.data["weighted_ave_diluted_shares_os"] == 160_000_000
+
+    def test_missing_shares_do_not_trigger_guard(self, db) -> None:
+        """Caso ONON: IFRS sin shares → ingesta normal; el firewall de cap decide aguas abajo."""
+        Company.objects.create(ticker="ONON")
+        items = [
+            {
+                "period_ending": "2025-12-31",
+                "total_revenue": 3_014_000_000.0,
+                "net_income": 400_000_000.0,
+                "weighted_ave_diluted_shares_os": None,
+                "fiscal_period": "FY",
+            }
+        ]
+        created, _ = svc.ingest_statements("onon", "income", fetcher=lambda: items)
+        assert created == 1

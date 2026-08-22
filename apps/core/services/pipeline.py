@@ -15,8 +15,16 @@ logger = logging.getLogger(__name__)
 def ensure_data(ticker: str) -> list[str]:
     """Ingesta idempotente de filings, statements anuales, precios y 10-K.
 
-    Devuelve la lista de errores (vacía = OK). Nunca lanza.
+    Devuelve la lista de errores (vacía = OK). Nunca lanza. Un ticker con
+    defecto estructural conocido (Fase 37.2) hace short-circuit sin red.
     """
+    symbol = ticker.upper().strip()
+    from apps.filings.services.block_ledger import blocked_reason
+
+    structural = blocked_reason(symbol)
+    if structural:
+        logger.warning("%s - SKIP: defecto estructural (%s)", symbol, structural)
+        return [f"bloqueo estructural: {structural}"]
     errors: list[str] = []
     from apps.filings.services.document import get_latest_annual_context
     from apps.filings.services.ingestion import ingest_company
@@ -24,24 +32,28 @@ def ensure_data(ticker: str) -> list[str]:
     from apps.market.services.prices import ingest_prices
 
     steps = [
-        ("filings", lambda: ingest_company(ticker)),
-        ("financials annual", lambda: ingest_statements(ticker, "income", period="annual")),
-        ("financials annual", lambda: ingest_statements(ticker, "balance", period="annual")),
-        ("financials annual", lambda: ingest_statements(ticker, "cash", period="annual")),
-        ("prices", lambda: ingest_prices(ticker)),
-        ("10-K context", lambda: get_latest_annual_context(ticker)),
+        ("filings", lambda: ingest_company(symbol)),
+        ("financials annual", lambda: ingest_statements(symbol, "income", period="annual")),
+        ("financials annual", lambda: ingest_statements(symbol, "balance", period="annual")),
+        ("financials annual", lambda: ingest_statements(symbol, "cash", period="annual")),
+        ("prices", lambda: ingest_prices(symbol)),
+        ("10-K context", lambda: get_latest_annual_context(symbol)),
     ]
+    from apps.filings.services.block_ledger import SEC_LABELS, classify_and_record
+
     for label, step in steps:
         try:
             step()
-            logger.info("%s - Ingesta OK: %s", ticker, label)
+            logger.info("%s - Ingesta OK: %s", symbol, label)
         except Exception as exc:
-            logger.error("%s - Ingesta fallida en %s: %s", ticker, label, exc)
+            logger.error("%s - Ingesta fallida en %s: %s", symbol, label, exc)
             errors.append(f"{label}: {exc}")
+            if label in SEC_LABELS:
+                classify_and_record(symbol, label, exc)
     if errors:
         logger.warning(
-            "%s - Ingesta incompleta (%d/%d pasos OK)", ticker, len(steps) - len(errors), len(steps)
+            "%s - Ingesta incompleta (%d/%d pasos OK)", symbol, len(steps) - len(errors), len(steps)
         )
     else:
-        logger.info("%s - Ingesta completa (%d/%d pasos)", ticker, len(steps), len(steps))
+        logger.info("%s - Ingesta completa (%d/%d pasos)", symbol, len(steps), len(steps))
     return errors

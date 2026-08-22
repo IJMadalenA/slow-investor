@@ -90,3 +90,20 @@ class Filing10K(TimeStampedUUIDModel):
 
     def __str__(self) -> str:
         return f"{self.company.ticker} 10-K {self.accession_number}"
+
+
+class IngestionBlock(TimeStampedUUIDModel):
+    """Defecto estructural de ingesta (Fase 37.2): entidad no evaluable.
+
+    SEC_VACIO / VALIDATION_FAILED / NOT_FOUND son permanentes (fondos, SPACs,
+    IFRS, ETFs): reintentar es quemar red contra lo que nunca tendrá datos.
+    Un ticker bloqueado hace short-circuit en ensure_data sin tocar red.
+    Fallos transitorios (rate-limit, timeouts) NUNCA se bloquean.
+    """
+
+    ticker = models.CharField(max_length=16, unique=True)
+    reason = models.CharField(max_length=32)
+    detail = models.TextField(blank=True)
+
+    def __str__(self) -> str:
+        return f"{self.ticker}: {self.reason}"

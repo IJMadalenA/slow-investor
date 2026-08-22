@@ -24,6 +24,25 @@ logger = logging.getLogger(__name__)
 
 STATEMENT_TYPES = ("income", "balance", "cash")
 
+# Fase 37.2 (doctrina BUDA): shares declarados por debajo de este suelo son
+# unidades corruptas (reportados en miles/millones). Se rechaza la ingesta
+# COMPLETA del statement: prohibido auto-escalar o adivinar multiplicadores.
+MIN_PLAUSIBLE_SHARES = 100_000
+
+
+class CorruptStatementError(Exception):
+    """Statement con métricas estructuralmente imposibles (shares mal escalados)."""
+
+
+def _implausible_shares(item: dict[str, Any]) -> float | None:
+    """Devuelve el valor corrupto si las shares presentes son implausibles."""
+    for field in ("weighted_ave_diluted_shares_os", "weighted_ave_basic_shares_os"):
+        value = item.get(field)
+        if isinstance(value, (int, float)) and 0 < float(value) < MIN_PLAUSIBLE_SHARES:
+            return float(value)
+    return None
+
+
 _CRITICAL_FIELDS: dict[str, tuple[str, ...]] = {
     "income": ("total_revenue", "net_income"),
     "balance": ("total_assets", "total_liabilities"),
@@ -161,6 +180,12 @@ def ingest_statements(
         period_end = parse_period_end(item)
         if period_end is None:
             continue
+        corrupt = _implausible_shares(item)
+        if corrupt is not None:
+            raise CorruptStatementError(
+                f"{symbol} {statement_type}: shares implausibles ({corrupt:.0f}) — "
+                "unidades mal escaladas; ingesta abortada"
+            )
         _, was_created = Statement.objects.get_or_create(
             company=company,
             period_end=period_end,

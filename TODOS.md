@@ -94,13 +94,13 @@ Formato: What / Why / Pros / Cons / Context / Depends.
 - **Why:** Cada fallo silencioso es una empresa potencialmente invertible que el descubrimiento jamás evalúa. Escalar sobre un embudo que pierde 1 de cada 4 es construir sobre arena.
 - **Evidence (batida 200):** 27 fallos de ingesta SEC tras 3 reintentos · 22 caps no verificables · ~76 FCF None · ONON "possibly delisted" siendo NYSE vivo · BUDA shares mal escalados (14,000 vs ~14M).
 
-### Fase 37.1: Autopsia técnica (diagnóstico antes que cura)
-- [ ] Clasificar causa raíz de los 27 fallos SEC: rate-limit vs ticker inexistente vs parser vs transitorio. Probes en vivo contra openbb-sec con clasificación tipada.
-- [ ] Reproducir y diagnosticar el caso ONON: qué eslabón de la cascada yfinance→tiingo→av→cboe falló y por qué para un NYSE legítimo.
+### Fase 37.1: Autopsia técnica — [DONE]
+- [x] **27 fallos SEC clasificados con probes en vivo: cero rate-limits, cero transitorios, cero bugs.** SEC_VACIO ×19 (fondos cerrados, SPACs, trusts), validación SecIncomeStatement ×5 (IFRS: DB, SSYS, RGC...), NOT_FOUND ×3 (EMO, MTR, QQQ-ETF). El 100% son entidades estructuralmente no evaluables por un screener de operadoras.
+- [x] **Caso ONON resuelto: la cascada de precios es inocente** (252 filas en DB vía tiingo). El descarte vino del income statement IFRS 20-F: los tres campos de shares en None → cap imposible → firewall descarta correctamente. Limitación conocida del pipeline actual; alternativa futura (decisión de producto): marketCap de FMP profile como último recurso.
 
-### Fase 37.2: Filtro en origen (doctrina BUDA)
-- [ ] Detección de shares mal escalados en `ingest_statements`: si el dato es ambiguo o implausible, marcar sospechoso y rechazar en frontera. PROHIBIDO auto-correr unidades: adivinar corrompe la verdad objetiva.
-- [ ] Las guardas viven junto al dato (Statement/DailyPrice), no solo en el consumidor del screener.
+### Fase 37.2: Blindaje Estructural — [EN EJECUCIÓN]
+- [x] **Ledger de excomunión**: modelo `IngestionBlock` (ticker único + reason SEC_VACIO/VALIDATION_FAILED/NOT_FOUND + detalle). `ensure_data` hace short-circuit SIN red para tickers bloqueados y registra el defecto cuando un fallo SEC se clasifica como estructural. Los transitorios (rate-limit, timeout) NUNCA se bloquean.
+- [x] **Filtro BUDA**: `ingest_statements` rechaza statements con shares presentes pero < 100,000 (`CorruptStatementError`) — unidades mal escaladas. PROHIBIDO auto-escalar. Shares ausentes (caso ONON) pasan: decide el firewall de cap aguas abajo.
 
 ### Fase 37.3: Panel de Salud de Ingesta
 - [ ] Comando o endpoint con % de éxito por fuente (SEC/tiingo/cboe/yfinance) y desglose de causas de fallo. El radar para auditar proveedores.

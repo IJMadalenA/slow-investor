@@ -28,6 +28,7 @@ def ingest_calls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return calls
 
 
+@pytest.mark.django_db
 def test_ensure_data_happy_path_runs_all_steps_in_order(ingest_calls, funnel_logs) -> None:
     errors = ensure_data("msft")
     assert errors == []
@@ -39,12 +40,13 @@ def test_ensure_data_happy_path_runs_all_steps_in_order(ingest_calls, funnel_log
         "prices",
         "10-K",
     ]
-    messages = [r.message for r in funnel_logs.records if r.message.startswith("msft")]
-    assert "msft - Ingesta OK: filings" in messages
-    assert "msft - Ingesta completa (6/6 pasos)" in messages
+    messages = [r.message for r in funnel_logs.records if r.message.startswith("MSFT")]
+    assert "MSFT - Ingesta OK: filings" in messages
+    assert "MSFT - Ingesta completa (6/6 pasos)" in messages
     assert all(r.levelname == "INFO" for r in funnel_logs.records)
 
 
+@pytest.mark.django_db
 def test_ensure_data_partial_failure_collects_error_and_continues(monkeypatch, funnel_logs) -> None:
     executed: list[str] = []
 
@@ -83,6 +85,7 @@ def test_ensure_data_partial_failure_collects_error_and_continues(monkeypatch, f
     assert all(r.levelname == "ERROR" for r in failed)
 
 
+@pytest.mark.django_db
 def test_ensure_data_total_failure_lists_all_labels(monkeypatch) -> None:
     def boom(*args, **kwargs):
         raise RuntimeError("red caída")
