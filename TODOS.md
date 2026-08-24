@@ -161,9 +161,12 @@ precio objetivo fusionadas: es un mismo cálculo). Orden por ROI.
 - **Evidence:** tests DB-seeded (racha limpia, recorte que corta, hueco que rompe continuidad, año parcial excluido), ingesta idempotente con fetcher fake (cero red), endpoint 404/200, parser tolerante a fecha/monto basura.
 - **Upgrade path:** cascada de proveedores (tiingo distributions con key) si yfinance falla en producción; modificador determinista en proposal si outcome tracking valida correlación racha↔hits.
 
-### Fase 46: Briefing compuesto — [OPEN]
-- **What:** Tool MCP `get_company_brief(ticker)`: ratios + scoring + valuation + fair value + veredicto + hit-rate + noticias + propuesta en una respuesta.
-- **Why:** El subagente Quant hoy encadena 5-7 llamadas; una sola tool reduce fricción y tokens.
+### Fase 46: Briefing compuesto — [DONE]
+- **What:** Tool MCP `get_company_brief(ticker, days=90)`: ratios + scoring + valuation + fair value + último veredicto (rationale recortado) + hit-rate del nivel + propuesta de sizing + insiders + dividendos + noticias, en UNA respuesta.
+- **Why:** El subagente Quant encadenaba 5-9 llamadas para armar contexto; una sola tool reduce fricción de protocolo y tokens.
+- **Context:** `apps/core/services/brief.py` (app orquestadora, patrón pipeline). Contrato: solo lectura sobre DB existente — sin ingesta y sin LLM; la frescura es del flujo previo. Aislamiento por sección con `_safe()`: un fallo parcial devuelve {"error": ...} en su bloque y nunca tumba el briefing; solo ticker desconocido lanza. Economía de tokens: rationale ≤300 chars (íntegro vía get_latest_verdict). Deuda pagada: helper compartido `latest_annual_statements()` extraído a statements.py y agregado `insider_summary()` a insider.py — el tool MCP get_insider_activity delega ahora (4ª copia del ensamblado evitada). Superficies: tool MCP + `GET /companies/{ticker}/brief?days=90` (response=dict: decisión consciente, tipar el compuesto duplicaría 8 sub-schemas; precedentes /scorecard y /score).
+- **Evidence:** tests de brief completo (12 secciones), rationale recortado con ellipsis, degradaciones aisladas (sin veredictos/statements/precios/SearXNG caído), endpoint 200/404.
+- **Nota:** ty cazó un import roto (`apps.core.services.outcomes` inexistente — build_scorecard vive en supply_chain) que los tests no habían ejercitado aún.
 
 ### Fase 47: Informe semanal n8n — [OPEN]
 - **What:** Workflow lunes 08:00: batida incremental + top supervivientes + scorecard + drift → resumen Telegram.

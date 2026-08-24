@@ -171,6 +171,45 @@ def parse_form4(xml_bytes: bytes) -> list[dict[str, Any]]:
     return transactions
 
 
+def insider_summary(ticker: str, days: int = LOOKBACK_DAYS) -> dict[str, Any]:
+    """Agregado de compras P recientes + últimas transacciones (F44/F46).
+
+    Ticker desconocido → agregado en cero con error marcado (nunca lanza).
+    """
+    symbol = ticker.strip().upper()
+    company = Company.objects.filter(ticker=symbol).first()
+    if company is None:
+        return {
+            "ticker": symbol,
+            "purchases_count": 0,
+            "total_value_usd": 0.0,
+            "recent": [],
+            "error": f"empresa no ingerida: {symbol}",
+        }
+    since = timezone.now().date() - timedelta(days=max(days, 1))
+    rows = InsiderTransaction.objects.filter(company=company, transaction_date__gte=since).order_by(
+        "-transaction_date"
+    )
+    agg = rows.aggregate(count=Count("id"), value=Sum("total_value"))
+    recent = [
+        {
+            "transaction_date": str(row.transaction_date),
+            "reporter": row.reporter_name,
+            "role": row.reporter_role,
+            "shares": row.shares,
+            "price_per_share": row.price_per_share,
+            "total_value": row.total_value,
+        }
+        for row in rows[:3]
+    ]
+    return {
+        "ticker": symbol,
+        "purchases_count": agg["count"] or 0,
+        "total_value_usd": float(agg["value"] or 0),
+        "recent": recent,
+    }
+
+
 def conviction_note(ticker: str, days: int = LOOKBACK_DAYS) -> str:
     """Línea CONVICCIÓN INTERNA para el contexto del Quant (F44). Vacía sin ticker."""
     company = Company.objects.filter(ticker=ticker.strip().upper()).first()

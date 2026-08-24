@@ -10,7 +10,7 @@ import argparse
 import os
 import re
 import secrets
-from datetime import date, timedelta
+from datetime import date
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings.development")
 
@@ -25,9 +25,8 @@ from pydantic import BaseModel
 from apps.core.api import HealthIngestionOut
 from apps.core.services import ingestion_telemetry, pipeline
 from apps.filings.api import FilingContextOut
-from apps.filings.models import Company, InsiderTransaction
+from apps.filings.models import Company
 from apps.market.models import DividendPayment
-from django.db.models import Count, Sum
 from apps.filings.services import document as document_svc
 from apps.fundamentals.api import RatiosOut
 from apps.fundamentals.models import Statement
@@ -324,33 +323,13 @@ def get_insider_activity(ticker: str, days: int = 90) -> dict:
     de directivos en los últimos N días. Devuelve agregado (compras, valor
     total, desglose por cargo) + últimas transacciones. Sin registros →
     agregado en cero (no es error)."""
-    from apps.filings.services.insider import conviction_note
+    from apps.filings.services.insider import conviction_note, insider_summary
 
     company = _company(ticker)
-    since = date.today() - timedelta(days=max(days, 1))
-    rows = InsiderTransaction.objects.filter(company=company, transaction_date__gte=since).order_by(
-        "-transaction_date"
-    )
-    agg = rows.aggregate(count=Count("id"), value=Sum("total_value"))
-    recent = [
-        {
-            "transaction_date": str(row.transaction_date),
-            "reporter": row.reporter_name,
-            "role": row.reporter_role,
-            "shares": row.shares,
-            "price_per_share": row.price_per_share,
-            "total_value": row.total_value,
-        }
-        for row in rows[:10]
-    ]
-    return {
-        "ticker": company.ticker,
-        "days": days,
-        "purchases_count": agg["count"] or 0,
-        "total_value_usd": float(agg["value"] or 0),
-        "recent": recent,
-        "quant_note": conviction_note(company.ticker, days=days),
-    }
+    summary = insider_summary(company.ticker, days=days)
+    summary["days"] = days
+    summary["quant_note"] = conviction_note(company.ticker, days=days)
+    return summary
 
 
 @mcp.tool()
@@ -368,6 +347,19 @@ def get_dividend_profile(ticker: str) -> dict:
     ]
     profile["quant_note"] = dividends_svc.dividend_note(company.ticker)
     return profile
+
+
+@mcp.tool()
+def get_company_brief(ticker: str, days: int = 90) -> dict:
+    """⭐ Briefing compuesto (Fase 46): TODO el contexto del Quant en una
+    llamada — ratios, scoring, valuation, fair value, último veredicto,
+    hit-rate histórico, propuesta de sizing, insiders, dividendos y noticias.
+    Solo lectura sobre datos ya ingestados: sin LLM y sin red (salvo
+    noticias). Rationale recortado; el íntegro vía get_latest_verdict.
+    Secciones degradadas llevan {"error": ...} en su bloque."""
+    from apps.core.services.brief import company_brief
+
+    return company_brief(ticker, days=days)
 
 
 class EvaluateOut(BaseModel):

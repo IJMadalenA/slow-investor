@@ -53,6 +53,7 @@ GET  /api/v1/companies/{ticker}/supply-chain
 GET  /api/v1/companies/{ticker}/scoring                        # Piotroski F-Score + Altman Z-Score
 GET  /api/v1/companies/{ticker}/insiders?days=90               # compras open-market Form 4 (código P, F44)
 GET  /api/v1/companies/{ticker}/dividends                      # racha, payout y pagos (F45)
+GET  /api/v1/companies/{ticker}/brief                          # ⭐ briefing compuesto: todo el contexto (F46)
 POST /api/v1/nlp/headlines                                    # sentimiento de titulares (EMA + volumen)
 GET  /api/v1/portfolio/positions                               # posiciones ACTIVAS (solo lectura)
 GET  /api/v1/portfolio/positions/{ticker}                      # lotes activos de un ticker
@@ -129,6 +130,7 @@ y solo rellena campos vacíos: no pisa metadatos enriquecidos por FMP.
 | `get_position_proposal(ticker)` | Sizing determinista: caps 5/3/1.5% + guardas (Fase 40) |
 | `get_insider_activity(ticker, days?)` | Compras Form 4 de insiders + nota para el Quant (Fase 44) |
 | `get_dividend_profile(ticker)` | Racha, payout y etiqueta aristócrata (Fase 45) |
+| `get_company_brief(ticker, days?)` | ⭐ TODO el contexto del Quant en una llamada (Fase 46) |
 
 Auth opcional SSE: `MCP_AUTH_TOKEN=<token>` en `.env` → exige
 `Authorization: Bearer <token>`. Sin variable, LAN abierta como siempre.

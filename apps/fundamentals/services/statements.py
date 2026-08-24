@@ -214,3 +214,21 @@ def common_periods(statements: Any) -> list[Any]:
         and statements.filter(period_end=p, statement_type="balance").exists()
         and statements.filter(period_end=p, statement_type="cash").exists()
     )
+
+
+def latest_annual_statements(
+    company_id: Any,
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None, dict[str, Any] | None]:
+    """Data dicts del último periodo anual común (income, balance, cash).
+
+    (None, None, None) si no hay ningún periodo con los 3 statements.
+    """
+    statements = Statement.objects.filter(company_id=company_id, fiscal_period="FY")
+    common = common_periods(statements)
+    if not common:
+        return None, None, None
+    period_end = common[-1]
+    income = statements.get(period_end=period_end, statement_type="income")
+    balance = statements.get(period_end=period_end, statement_type="balance")
+    cash = statements.get(period_end=period_end, statement_type="cash")
+    return income.data, balance.data, cash.data
