@@ -68,6 +68,7 @@ class Command(BaseCommand):
 
         if universe_file:
             tickers = read_tickers(universe_file)
+            universe_size = len(tickers)
             console.print(f"Universo local: {len(tickers)} tickers de {universe_file}")
             rows = screen_from_universe(tickers)
         else:
@@ -75,6 +76,7 @@ class Command(BaseCommand):
                 rows = screen_market(limit=limit)
             except svc.ScreenerUnavailableError as exc:
                 raise CommandError(str(exc)) from exc
+            universe_size = limit
         if not rows:
             console.print(
                 "[yellow]Sin supervivientes: relaja filtros o revisa el tier de FMP.[/yellow]"
@@ -106,4 +108,4 @@ class Command(BaseCommand):
                 _fmt_pct(metrics.get("revenueGrowthTTMYoy")),
             )
         console.print(table)
-        console.print(f"Universo: {limit} → Supervivientes: {len(rows)}")
+        console.print(f"Universo: {universe_size} → Supervivientes: {len(rows)}")

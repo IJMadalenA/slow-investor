@@ -500,6 +500,7 @@ def test_screen_market_command_universe_file(tmp_path, monkeypatch) -> None:
     assert "Universo local: 2 tickers" in text
     assert "JOYAS OCULTAS" in text
     assert "AAPL" in text
+    assert "Universo: 2 → Supervivientes: 1" in text
 
 
 DEI_URL = (
