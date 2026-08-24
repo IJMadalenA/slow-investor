@@ -55,6 +55,7 @@ POST /api/v1/nlp/headlines                                    # sentimiento de t
 GET  /api/v1/portfolio/positions                               # posiciones ACTIVAS (solo lectura)
 GET  /api/v1/portfolio/positions/{ticker}                      # lotes activos de un ticker
 GET  /api/v1/tribunal/scorecard                                # precisión del Tribunal: hit-rate y alpha
+POST /api/v1/tribunal/score                                    # outcome diario + alerta misses Telegram (F43)
 GET  /api/docs
 ```
 
@@ -95,7 +96,7 @@ python manage.py fetch_universe                   # S&P 400 + 600 desde Wikipedi
 python manage.py dump_universe                    # 100 tickers aleatorios del universo SEC local → local_universe.txt
 python manage.py monitor                          # Portfolio Monitor: tribunal watchlist + Telegram
 python manage.py evaluate --ticker MSFT           # francontirador: tribunal + expansión de rationale
-python manage.py score_verdicts                   # outcome tracking: veredictos vs mercado (--months 6)
+python manage.py score_verdicts                   # outcome tracking: veredictos vs mercado + alerta misses (--months 6)
 python manage.py refresh_golden_set               # golden set dinámico: propone, --write añade
 python manage.py sweep_sec                        # Caza Total F42: universo SEC completo, reanudable
 python manage.py sweep_sec --offset 3000 --chunk 1000   # lote nocturno (n8n cron)

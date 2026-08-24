@@ -16,6 +16,8 @@ from apps.supply_chain.services.outcomes import (
     build_scorecard,
     ensure_outcomes,
     is_hit,
+    miss_alert_text,
+    run_daily_scoring,
 )
 from apps.supply_chain.services.tribunal import BUY_LEVELS, SELL_LEVELS
 
@@ -122,7 +124,9 @@ def test_ensure_outcomes_idempotent() -> None:
     second = ensure_outcomes(horizon_months=6)
     assert first["created"] == 1
     assert first["unmeasurable"] == 1  # sin precios y vencido: inmedible a la primera
-    assert second == {"created": 0, "measured": 0, "unmeasurable": 0, "pending": 0}
+    assert second["created"] == 0
+    assert second["measured"] == 0
+    assert second["events"] == []  # ya medido en la primera pasada: sin eventos nuevos
 
 
 @pytest.mark.django_db
@@ -217,3 +221,78 @@ def test_score_verdicts_command_reports_counts_and_scorecard() -> None:
     out2 = StringIO()
     call_command("score_verdicts", stdout=out2)
     assert "creados=0 medidos=0" in out2.getvalue()
+
+
+@pytest.mark.django_db
+def test_ensure_outcomes_reports_miss_event() -> None:
+    """F43: BUY vencido con alpha negativo → evento con hit=False para alerta."""
+    company = _company("MISSR")
+    _verdict(company, "BUY", days_ago=200)
+    start = date.today() - timedelta(days=200)
+    end = date.today() - timedelta(days=17)
+    DailyPrice.objects.create(company=company, trade_date=start, close=100.0)
+    DailyPrice.objects.create(company=company, trade_date=end, close=85.0)
+    flat = _company("MKT2")
+    DailyPrice.objects.create(company=flat, trade_date=start, close=100.0)
+    DailyPrice.objects.create(company=flat, trade_date=end, close=100.0)
+
+    stats = ensure_outcomes(horizon_months=6)
+    assert len(stats["events"]) == 1
+    event = stats["events"][0]
+    assert event["ticker"] == "MISSR"
+    assert event["verdict"] == "BUY"
+    assert event["hit"] is False
+    assert event["alpha_pct"] < 0
+
+    text = miss_alert_text(stats["events"])
+    assert "1 miss" in text
+    assert "❌ MISSR BUY" in text
+
+
+@pytest.mark.django_db
+def test_miss_alert_text_caps_lines_and_counts_header() -> None:
+    events = [
+        {
+            "ticker": f"T{i}",
+            "verdict": "BUY",
+            "source": "hunt",
+            "alpha_pct": -float(i),
+            "hit": False,
+        }
+        for i in range(12)
+    ] + [{"ticker": "WIN", "verdict": "SELL", "source": "monitor", "alpha_pct": -5.0, "hit": True}]
+    text = miss_alert_text(events)
+    assert "Vencidos hoy: 13 (1 hits · 12 misses)" in text
+    assert "...y" in text  # cap de detalle a 10 líneas
+
+
+@pytest.mark.django_db
+def test_run_daily_scoring_sends_only_when_events(monkeypatch) -> None:
+    company = _company("SCOR")
+    _verdict(company, "SELL", days_ago=200)
+    start = date.today() - timedelta(days=200)
+    end = date.today() - timedelta(days=17)
+    # SELL acertado: alpha negativo → hit, sin ❌ en el mensaje.
+    DailyPrice.objects.create(company=company, trade_date=start, close=100.0)
+    DailyPrice.objects.create(company=company, trade_date=end, close=80.0)
+    flat = _company("MKT3")
+    DailyPrice.objects.create(company=flat, trade_date=start, close=100.0)
+    DailyPrice.objects.create(company=flat, trade_date=end, close=100.0)
+
+    sent: list[str] = []
+
+    from apps.core.services import alerts
+
+    monkeypatch.setattr(alerts, "send_telegram_alert", lambda text: sent.append(text) or True)
+
+    result = run_daily_scoring(horizon_months=6)
+    assert result["alerted"] is True
+    assert len(sent) == 1
+    assert "❌" not in sent[0]  # SELL con alpha negativo es HIT
+    assert "Vencidos hoy: 1 (1 hits · 0 misses)" in sent[0]
+
+    # Segunda corrida: nada nuevo → ni mensaje ni envío.
+    result2 = run_daily_scoring(horizon_months=6)
+    assert result2["message"] == ""
+    assert result2["alerted"] is False
+    assert len(sent) == 1

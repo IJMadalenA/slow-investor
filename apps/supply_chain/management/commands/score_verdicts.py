@@ -19,8 +19,9 @@ from apps.supply_chain.services import outcomes
 
 class Command(BaseCommand):
     help = (
-        "Crea outcomes faltantes para veredictos del Tribunal y mide los vencidos "
-        "(alpha vs equal-weight del universo local). Idempotente."
+        "Mide los veredictos vencidos contra el mercado (alpha vs equal-weight "
+        "del universo) y alerta misses por Telegram. Vía única con el endpoint "
+        "n8n: run_daily_scoring."
     )
 
     def add_arguments(self, parser):
@@ -40,12 +41,17 @@ class Command(BaseCommand):
 
     def _run(self, options) -> None:
         console = Console(file=cast(IO[str], self.stdout))
-        stats = outcomes.ensure_outcomes(horizon_months=options["months"])
+        result = outcomes.run_daily_scoring(horizon_months=options["months"])
+        stats = result["stats"]
         console.print(
             f"[bold]Outcome tracking[/] (horizonte {options['months']} meses): "
             f"creados={stats['created']} medidos={stats['measured']} "
             f"inmedibles={stats['unmeasurable']} pendientes={stats['pending']}"
         )
+        if result["message"]:
+            console.print(result["message"])
+            estado = "enviado" if result["alerted"] else "NO entregado (¿token Telegram?)"
+            console.print(f"Alerta Telegram: {estado}")
         if stats["measured"]:
             table = Table(title="Scorecard rápido")
             for col in ("ÁMBITO", "N", "HITS", "HIT RATE", "ALPHA MEDIANO"):

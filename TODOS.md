@@ -140,10 +140,12 @@ precio objetivo fusionadas: es un mismo cálculo). Orden por ROI.
 - **Context:** `full_local_universe()` en `apps/core/utils/universe.py`: enumeración COMPLETA (sin azar) de Nasdaq/NYSE con CIK, filtros estructurales compartidos con dump_universe (elegibilidad movida a su hogar natural), orden determinista por ticker. Comando `sweep_sec`: short-circuit por ledger ANTES de tocar red (corrige hueco: screen_from_universe no consultaba el bloqueo estructural), skip por telemetría fresca (`--fresh-days 7`: última corrida OK <N días = no retrabajar; crash-safe sin tablas nuevas), rebanadas `--offset/--chunk` estables para lotes nocturnos n8n, supervivientes en JSONL incremental (`--output`, flush línea a línea) + TXT plano (`--survivors-file`) para tubería directa a `hunt --universe-file`. Firewall intacto en primera campaña; ajuste de filtros pendiente de evidencia real de micro-caps.
 - **Depends:** Nada.
 
-### Fase 43: Aprendizaje autónomo — [OPEN]
+### Fase 43: Aprendizaje autónomo — [DONE]
 - **What:** `score_verdicts` en cron diario n8n + alerta Telegram cuando un outcome vence con hit=false.
-- **Why:** Cerrar el bucle de mejora sin intervención manual.
-- **Depends:** Nodo en workflow existente; nada nuevo.
+- **Why:** Cerrar el bucle de mejora sin intervención manual: el comité recibe feedback de sus errores sin que nadie corra nada.
+- **Context:** `run_daily_scoring()` en `outcomes.py`: vía única para CLI y n8n. `ensure_outcomes` ahora reporta `events` (solo lo madurado en ESTA corrida — los misses históricos no se re-alertan). Mensaje batch único: hits en el encabezado, ❌/✅ detalle con cap de 10 líneas, aviso de alphas no computables. Superficies: `POST /api/v1/tribunal/score` (disparo HTTP interno, patrón de la casa) + workflow `06_score_verdicts.json` **cron 10:00** (el servidor es el PC personal: rara vez encendido de madrugada) + CLI `score_verdicts` delegando en la misma función. Sin token Telegram el envío es silencioso; sin vencimientos no hay mensaje.
+- **Evidence:** tests de miss real (BUY alpha negativo → evento+❌), SELL acertado (✅ sin alerta de miss), idempotencia del endpoint (segunda llamada: 0 medidos, 0 alertas), workflow validado por el test estructural de n8n.
+- **Pendiente operativo:** importar `06_score_verdicts.json` a la instancia n8n viva y activarlo (fuera del diff).
 
 ### Fase 44: Convicción interna (Form 4) — [OPEN]
 - **What:** Ingesta de insider transactions SEC (XML gratuito), cruce con veredictos y precios.

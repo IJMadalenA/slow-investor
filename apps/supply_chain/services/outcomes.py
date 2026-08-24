@@ -149,18 +149,21 @@ def _measure_pending(outcome: VerdictOutcome, horizon_months: int, today: Any) -
     return "matured"
 
 
-def ensure_outcomes(horizon_months: int = DEFAULT_HORIZON_MONTHS) -> dict[str, int]:
-    """Crea outcomes faltantes y mide los vencidos. Nunca lanza por datos sucios."""
+def ensure_outcomes(horizon_months: int = DEFAULT_HORIZON_MONTHS) -> dict[str, Any]:
+    """Crea outcomes faltantes y mide los vencidos. Nunca lanza por datos sucios.
+
+    "events" lista SOLO los outcomes madurados en esta corrida (los ya maduros
+    de días anteriores no se re-alertan): ticker, verdict, source, alpha, hit.
+    """
     existing = set(VerdictOutcome.objects.values_list("verdict_id", flat=True))
     created = 0
-    pending_rows: list[VerdictOutcome] = []
     for verdict in _parseable_verdicts().only("id", "company_id", "verdict", "created_at"):
         if verdict.id in existing:
             continue
-        row = VerdictOutcome.objects.create(verdict=verdict)
-        pending_rows.append(row)
+        VerdictOutcome.objects.create(verdict=verdict)
         created += 1
     measured = unmeasurable = still_pending = 0
+    events: list[dict[str, Any]] = []
     today = timezone.now().date()
     fresh = VerdictOutcome.objects.filter(status=VerdictOutcome.Status.PENDING).select_related(
         "verdict", "verdict__company"
@@ -169,6 +172,7 @@ def ensure_outcomes(horizon_months: int = DEFAULT_HORIZON_MONTHS) -> dict[str, i
         result = _measure_pending(outcome, horizon_months, today)
         if result == "matured":
             measured += 1
+            events.append(_event_of(outcome))
         elif result == "unmeasurable":
             unmeasurable += 1
         else:
@@ -178,7 +182,60 @@ def ensure_outcomes(horizon_months: int = DEFAULT_HORIZON_MONTHS) -> dict[str, i
         "measured": measured,
         "unmeasurable": unmeasurable,
         "pending": still_pending,
+        "events": events,
     }
+
+
+def _event_of(outcome: VerdictOutcome) -> dict[str, Any]:
+    """Evento de maduración para alertas: solo datos ya persistidos."""
+    alpha = float(outcome.alpha_pct) if outcome.alpha_pct is not None else None
+    verdict_row = outcome.verdict
+    return {
+        "ticker": verdict_row.company.ticker,
+        "verdict": verdict_row.verdict,
+        "source": verdict_row.source,
+        "alpha_pct": alpha,
+        "hit": is_hit(verdict_row.verdict, alpha) if alpha is not None else None,
+    }
+
+
+def miss_alert_text(events: list[dict[str, Any]]) -> str:
+    """Mensaje batch diario (F43): hits en el encabezado, misses detallados."""
+    hits = [e for e in events if e["hit"]]
+    misses = [e for e in events if e["hit"] is False]
+    unknown = len(events) - len(hits) - len(misses)
+    header = (
+        f"⚖️ TRIBUNAL — outcome tracking diario\n"
+        f"Vencidos hoy: {len(events)} ({len(hits)} hits · {len(misses)} misses)"
+    )
+    lines = [header]
+    for e in misses[:10]:
+        alpha = f"{e['alpha_pct']:+.1f}%" if e["alpha_pct"] is not None else "s/alpha"
+        lines.append(f"❌ {e['ticker']} {e['verdict']} alpha {alpha} ({e['source']})")
+    for e in hits[: 10 - min(len(misses), 10)]:
+        alpha = f"{e['alpha_pct']:+.1f}%" if e["alpha_pct"] is not None else "s/alpha"
+        lines.append(f"✅ {e['ticker']} {e['verdict']} alpha {alpha} ({e['source']})")
+    hidden = len(misses) + len(hits) - sum(1 for line in lines[1:] if line.startswith(("❌", "✅")))
+    if hidden > 0:
+        lines.append(f"...y {hidden} más")
+    if unknown:
+        lines.append(f"⚠️ {unknown} sin alpha computable (mercado indisponible)")
+    return "\n".join(lines)
+
+
+def run_daily_scoring(horizon_months: int = DEFAULT_HORIZON_MONTHS) -> dict[str, Any]:
+    """Aprendizaje autónomo (F43): medir vencidos y alertar misses por Telegram.
+
+    Vía única compartida por CLI y endpoint n8n. Sin vencimientos no hay
+    mensaje; sin token Telegram el envío es silencioso (dev).
+    """
+    from apps.core.services import alerts
+
+    stats = ensure_outcomes(horizon_months)
+    events: list[dict[str, Any]] = stats.get("events") or []
+    message = miss_alert_text(events) if events else ""
+    alerted = bool(message) and alerts.send_telegram_alert(message)
+    return {"stats": stats, "events": events, "message": message, "alerted": alerted}
 
 
 def build_scorecard() -> dict[str, Any]:

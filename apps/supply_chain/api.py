@@ -89,3 +89,10 @@ def verdict_latest(request, ticker: str = TickerPath) -> VerdictOut:
 def scorecard(request) -> dict:
     """Precisión histórica del Tribunal: hit-rate y alpha mediano vs universo."""
     return outcomes.build_scorecard()
+
+
+@router.post("/tribunal/score", response=dict)
+def score(request):
+    """Aprendizaje autónomo (F43): mide veredictos vencidos y alerta misses
+    por Telegram. Disparo diario n8n (cron 10:00) o CLI score_verdicts."""
+    return outcomes.run_daily_scoring()

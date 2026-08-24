@@ -34,6 +34,7 @@ def test_committed_workflows(workflows) -> None:
         "03_portfolio_monitor.json",
         "04_ticker_ingestion.json",
         "05_semantic_radar.json",
+        "06_score_verdicts.json",
     }
 
 
