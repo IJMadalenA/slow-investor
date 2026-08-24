@@ -123,3 +123,40 @@ Formato: What / Why / Pros / Cons / Context / Depends.
 - **Evidence (batida post-F39):** 1001 tickers → 7.2% fallo ingesta, caps computables 88.2%, supervivientes HRMY/INVA entrando a un tribunal sin memoria de resultados.
 - **Context:** Modelo `VerdictOutcome` (OneToOne idempotente por veredicto; alpha = retorno del ticker − equal-weight mediano del universo local; horizonte configurable, default 6 meses). Servicio único `outcomes.py` + comando `score_verdicts` (los SELL puntúan como hit si el alpha es negativo: evitar underperformance también es acertar). Scorecard por source/nivel/modelo en `GET /tribunal/scorecard` y tool MCP `get_tribunal_scorecard`. Golden set dinámico con gate humano: `refresh_golden_set --write` solo añade casos validados POR EL MERCADO (hit con |alpha| ≥ umbral); golden_set.json raíz (vocabulario muerto FRAGILE ALERT/HIDDEN BUY) incinerado — única fuente: `tests/fixtures/golden_set.json` en SIX_LEVELS. Propuesta de posición determinista (`apps/portfolio/services/proposal.py`, tool `get_position_proposal`): caps STRONG_BUY 5% / BUY 3% / SPECULATIVE_BUY 1.5%, ADD al 50% del cap, Altman distress reduce el cap a la mitad, solo lectura. Hotfix previo: footer de screen_market reportaba el universo real (limit hardcoded). Server MCP v0.3.0.
 - **Depends:** Nada. OPEN #3 (normalización cross-company) y #4 (Redis) siguen condicionales.
+
+## 18. Roadmap de expansión F41-F47 — [EN EJECUCIÓN]
+
+Ocho ideas aprobadas post-F40, consolidadas en 7 fases (las de valor relativo y
+precio objetivo fusionadas: es un mismo cálculo). Orden por ROI.
+
+### Fase 41: El Ancla de la Realidad — [EN EJECUCIÓN]
+Valor relativo sectorial (P/E, EV/EBITDA, FCF yield vs mediana del grupo SIC)
++ precio objetivo determinista (mediana de 3 anclas: FCF, P/E, EV/EBITDA
+sectoriales) con `upside_pct`. Integrado en la propuesta de posición. Financieros
+excluidos del ancla. Detalle en su cierre.
+
+### Fase 42: Caza total (universo SEC completo) — [OPEN]
+- **What:** Batidas por lotes sobre las ~10k entidades SEC ya mapeadas, no solo S&P 400/600.
+- **Why:** Las micro/small caps fuera de índices son el coto deep value real; multiplica ×10 la superficie de caza con el embudo ya blindado (ledger + BUDA + telemetría).
+- **Depends:** Runner por chunks con reanudación y cortesía SEC; cero código de fondo nuevo.
+
+### Fase 43: Aprendizaje autónomo — [OPEN]
+- **What:** `score_verdicts` en cron diario n8n + alerta Telegram cuando un outcome vence con hit=false.
+- **Why:** Cerrar el bucle de mejora sin intervención manual.
+- **Depends:** Nodo en workflow existente; nada nuevo.
+
+### Fase 44: Convicción interna (Form 4) — [OPEN]
+- **What:** Ingesta de insider transactions SEC (XML gratuito), cruce con veredictos y precios.
+- **Why:** Directores comprando con dinero propio = señal de convicción clásica; complementa HIDDEN BUY.
+
+### Fase 45: Columna vertebral de dividendos — [OPEN]
+- **What:** Historial vía yfinance: años de crecimiento consecutivos, payout ratio, aristócratas.
+- **Why:** El dividendo creciente es ~40% del retorno total a largo plazo; hoy el sistema lo ignora salvo yield puntual.
+
+### Fase 46: Briefing compuesto — [OPEN]
+- **What:** Tool MCP `get_company_brief(ticker)`: ratios + scoring + valuation + fair value + veredicto + hit-rate + noticias + propuesta en una respuesta.
+- **Why:** El subagente Quant hoy encadena 5-7 llamadas; una sola tool reduce fricción y tokens.
+
+### Fase 47: Informe semanal n8n — [OPEN]
+- **What:** Workflow lunes 08:00: batida incremental + top supervivientes + scorecard + drift → resumen Telegram.
+- **Why:** Todas las piezas existen; falta orquestación para consumo pasivo.
