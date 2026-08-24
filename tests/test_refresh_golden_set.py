@@ -67,6 +67,17 @@ def test_refresh_golden_set_preview_and_write(tmp_path) -> None:
 
 
 @pytest.mark.django_db
+def test_refresh_golden_set_without_candidates(tmp_path) -> None:
+    """Ningún outcome supera el umbral: mensaje y cero escritura."""
+    active = tmp_path / "golden_set.json"
+    active.write_text(json.dumps({"name": "t", "version": 2, "tickers": []}))
+    out = StringIO()
+    call_command("refresh_golden_set", path=str(active), min_alpha=99, stdout=out)
+    assert "Sin candidatos" in out.getvalue()
+    assert json.loads(active.read_text())["tickers"] == []
+
+
+@pytest.mark.django_db
 def test_refresh_golden_set_threshold_and_dedup(tmp_path) -> None:
     _seed_hit("SMALL", alpha_target=0.02)  # bajo el umbral default del 15%
     _seed_hit("DUP", alpha_target=0.40)

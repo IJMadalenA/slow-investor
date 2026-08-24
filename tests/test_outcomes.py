@@ -145,6 +145,38 @@ def test_recent_verdict_stays_pending() -> None:
 
 
 @pytest.mark.django_db
+def test_benchmark_return_ignores_peer_without_final_price() -> None:
+    """Peer con precio inicial pero sin precio final: se ignora, no rompe la mediana."""
+    full_a = _company("FULLA")
+    full_b = _company("FULLB")
+    half = _company("HALF")
+    start = date(2026, 1, 5)
+    end = date(2026, 7, 5)
+    for comp in (full_a, full_b):
+        DailyPrice.objects.create(company=comp, trade_date=start, close=100.0)
+        DailyPrice.objects.create(company=comp, trade_date=end, close=110.0)
+    DailyPrice.objects.create(company=half, trade_date=start, close=999.0)  # sin final
+    market = benchmark_return(start, end)
+    assert market is not None
+    assert pytest.approx(market, abs=1e-9) == 0.10  # solo FULLA/FULLB cuentan
+
+
+@pytest.mark.django_db
+def test_verdict_with_base_but_not_yet_due_stays_pending() -> None:
+    """Precio base presente, horizonte aún lejos: PENDING (no UNMEASURABLE)."""
+    company = _company("YOUNG")
+    _verdict(company, "BUY", days_ago=100)
+    vdate = date.today() - timedelta(days=100)
+    DailyPrice.objects.create(company=company, trade_date=vdate, close=90.0)
+    stats = ensure_outcomes(horizon_months=6)
+    outcome = VerdictOutcome.objects.get()
+    assert outcome.status == VerdictOutcome.Status.PENDING
+    # El precio base solo se persiste al madurar: PENDING no escribe métricas.
+    assert outcome.base_price is None
+    assert stats["pending"] == 1
+
+
+@pytest.mark.django_db
 def test_delisted_ticker_becomes_unmeasurable() -> None:
     """Precio base sí, pero sin precios cerca del horizonte → UNMEASURABLE."""
     company = _company("DEADCO")
