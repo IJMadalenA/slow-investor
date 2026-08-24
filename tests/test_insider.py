@@ -382,3 +382,63 @@ def test_ingest_hits_real_http_layer(company, monkeypatch) -> None:
 
     result = ingest_insiders("TEST")
     assert result["created"] == 1
+
+
+def test_row_index_is_table_position_not_match_position() -> None:
+    """F44/D1: el índice es la POSICIÓN EN LA TABLA (todos los tx), no la del
+    subconjunto filtrado. Fija la semántica: cambiar el filtro mañana no debe
+    reasignar índices de filas ya persistidas."""
+    xml = (
+        b"<ownershipDocument>"
+        b"<reportingOwner><reportingOwnerId><reportingOwnerName>OWNER</reportingOwnerName>"
+        b"</reportingOwnerId></reportingOwner>"
+        b"<nonDerivativeTable>"
+        # pos 0: venta S (filtrada)
+        b"<nonDerivativeTransaction><transactionCode>S</transactionCode>"
+        b"<transactionShares><value>100</value></transactionShares>"
+        b"<pricePerShare><value>10</value></pricePerShare>"
+        b"<transactionAcquiredDisposedCode><value>D</value></transactionAcquiredDisposedCode>"
+        b"<transactionDate><value>2026-08-01</value></transactionDate></nonDerivativeTransaction>"
+        # pos 1: grant A a precio 0 (filtrada)
+        b"<nonDerivativeTransaction><transactionCode>A</transactionCode>"
+        b"<transactionShares><value>200</value></transactionShares>"
+        b"<pricePerShare><value>0</value></pricePerShare>"
+        b"<transactionDate><value>2026-08-02</value></transactionDate></nonDerivativeTransaction>"
+        # pos 2: compra P válida
+        b"<nonDerivativeTransaction><transactionCode>P</transactionCode>"
+        b"<transactionShares><value>300</value></transactionShares>"
+        b"<pricePerShare><value>11</value></pricePerShare>"
+        b"<transactionDate><value>2026-08-03</value></transactionDate></nonDerivativeTransaction>"
+        # pos 3: P con shares=0 (filtrada por materialidad)
+        b"<nonDerivativeTransaction><transactionCode>P</transactionCode>"
+        b"<transactionShares><value>0</value></transactionShares>"
+        b"<pricePerShare><value>11</value></pricePerShare>"
+        b"<transactionDate><value>2026-08-04</value></transactionDate></nonDerivativeTransaction>"
+        b"</nonDerivativeTable></ownershipDocument>"
+    )
+    rows = parse_form4(xml)
+    assert len(rows) == 1
+    assert rows[0]["row_index"] == 2  # posición real en la tabla, no 0
+
+
+def test_recent_form4s_skips_malformed_filing_date(company, monkeypatch) -> None:
+    """F44/D4: filingDate basura → fila saltada sin reventar."""
+    from apps.filings.services import insider as mod
+
+    fresh = (date.today() - timedelta(days=2)).isoformat()
+
+    def fake_json(url):
+        return {
+            "filings": {
+                "recent": {
+                    "form": ["4", "4"],
+                    "accessionNumber": ["ok-1", "bad-2"],
+                    "primaryDocument": ["a.xml", "b.xml"],
+                    "filingDate": [fresh, "no-es-fecha"],
+                }
+            }
+        }
+
+    monkeypatch.setattr(mod, "_fetch_json", fake_json)
+    out = mod._recent_form4s(company.cik, date.today())
+    assert [e["accession"] for e in out] == ["ok-1"]

@@ -18,6 +18,7 @@ from typing import Any
 
 import httpx
 from django.db.models import Count, Sum
+from django.utils import timezone
 
 from apps.core.services.client import fetch_cached
 from apps.filings.models import Company, InsiderTransaction
@@ -153,6 +154,7 @@ def parse_form4(xml_bytes: bytes) -> list[dict[str, Any]]:
             tdate = date.fromisoformat(raw_date[:10])
         except ValueError:
             continue
+        security_node = next((el for el in tx.iter() if el.tag.endswith("securityTitle")), None)
         transactions.append(
             {
                 "row_index": row_index,
@@ -160,9 +162,7 @@ def parse_form4(xml_bytes: bytes) -> list[dict[str, Any]]:
                 "reporter_name": name,
                 "reporter_role": role,
                 **flags,
-                "security_title": _value_of(
-                    next(el for el in tx.iter() if el.tag.endswith("securityTitle")), "value"
-                ),
+                "security_title": _value_of(security_node, "value"),
                 "shares": shares,
                 "price_per_share": price,
                 "total_value": round(shares * price, 2),
@@ -176,7 +176,7 @@ def conviction_note(ticker: str, days: int = LOOKBACK_DAYS) -> str:
     company = Company.objects.filter(ticker=ticker.strip().upper()).first()
     if company is None:
         return ""
-    since = date.today() - timedelta(days=days)
+    since = timezone.now().date() - timedelta(days=days)
     rows = InsiderTransaction.objects.filter(company=company, transaction_date__gte=since)
     agg = rows.aggregate(count=Count("id"), value=Sum("total_value"))
     if not agg["count"]:
