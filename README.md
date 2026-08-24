@@ -74,9 +74,11 @@ Veredicto forzado y asimétrico:
 Sesgo anti-hype: los Tier 1 requieren métrica XBRL infravalorada o foso no evidente para BUY;
 sin datos duros → HOLD/ALERT por defecto.
 
-Golden set (benchmark, `golden_set.json`): AAPL/NVDA/ASML = FRAGILE ALERT, MSFT/AMZN = HOLD,
-FN (Fabrinet) = HIDDEN BUY. Eval T11 (3 modelos, 6 tickers): deepseek-v4-flash 66.7% a $0.024,
+Golden set (calibración, `tests/fixtures/golden_set.json`, escala oficial SIX_LEVELS).
+Eval T11 (3 modelos, 6 tickers): deepseek-v4-flash 66.7% a $0.024,
 qwen3-30b-a3b 66.7% a $0.090, gemini-2.5-flash 50% a $0.059 — deepseek gana en coste con igual accuracy.
+Fase 40: outcome tracking mide cada veredicto contra el mercado (`score_verdicts`) y
+`refresh_golden_set` propone casos validados por precio con gate humano (--write).
 
 ## Comandos
 

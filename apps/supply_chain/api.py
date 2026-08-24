@@ -5,7 +5,7 @@ from ninja.errors import HttpError
 
 from apps.filings.services.document import FilingNotFoundError
 from apps.supply_chain.services import extract as svc
-from apps.supply_chain.services import verdict_store
+from apps.supply_chain.services import outcomes, verdict_store
 from apps.supply_chain.services.llm import LLMError
 
 router = Router(tags=["supply-chain"])
@@ -83,3 +83,9 @@ def verdict_latest(request, ticker: str = TickerPath) -> VerdictOut:
         estimated_cost=float(row.estimated_cost),
         created_at=row.created_at,
     )
+
+
+@router.get("/tribunal/scorecard", response=dict)
+def scorecard(request) -> dict:
+    """Precisión histórica del Tribunal: hit-rate y alpha mediano vs universo."""
+    return outcomes.build_scorecard()
