@@ -129,11 +129,10 @@ Formato: What / Why / Pros / Cons / Context / Depends.
 Ocho ideas aprobadas post-F40, consolidadas en 7 fases (las de valor relativo y
 precio objetivo fusionadas: es un mismo cálculo). Orden por ROI.
 
-### Fase 41: El Ancla de la Realidad — [EN EJECUCIÓN]
-Valor relativo sectorial (P/E, EV/EBITDA, FCF yield vs mediana del grupo SIC)
-+ precio objetivo determinista (mediana de 3 anclas: FCF, P/E, EV/EBITDA
-sectoriales) con `upside_pct`. Integrado en la propuesta de posición. Financieros
-excluidos del ancla. Detalle en su cierre.
+### Fase 41: El Ancla de la Realidad — [DONE]
+- **What:** Valor relativo sectorial (P/E, EV/EBITDA, FCF yield vs mediana del grupo SIC) + precio objetivo determinista con `upside_pct`.
+- **Context:** `apps/market/services/fair_value.py`: agrupación por SIC-2 (soberano, cubre todo el universo SEC), medianas cacheadas 24h sobre escaneo de hasta 400 empresas sin red, mínimo 8 muestras válidas (sin ancla no hay precio inventado), el ticker evaluado se EXCLUYE de su propia mediana. Fair value = mediana de 3 anclas independientes (FCF yield, P/E y EV/EBITDA sectoriales aplicados a los fundamentales); 1 ancla → warning de baja confianza; financieros (`is_financial_sic`) sin ancla por dogmática de la casa. Endpoint `GET /companies/{ticker}/fair-value`. Integrado en `get_position_proposal`: campos `fair_value_price`, `upside_pct`, `vs_sector` + warning automático "comprando sobre fair value" cuando acción BUY con upside negativo.
+- **Evidence:** tests DB-seeded con sector sintético de múltiplos exactos (PE 10-18 → mediana 14; EV/EBITDA 5-13 → 9; yield 4-12% → 8%); fair_value.py 99%, proposal.py 100%.
 
 ### Fase 42: Caza total (universo SEC completo) — [OPEN]
 - **What:** Batidas por lotes sobre las ~10k entidades SEC ya mapeadas, no solo S&P 400/600.
