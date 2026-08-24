@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict
 from apps.core.services.client import PayloadInvalidError, UpstreamError
 from apps.filings.models import Company
 from apps.market.models import DailyPrice
+from apps.market.services import fair_value as fair_value_svc
 from apps.market.services import prices as prices_svc
 from apps.market.services import valuation as valuation_svc
 
@@ -95,3 +96,10 @@ def valuation(request, ticker: str = TickerPath):
     if result is None:
         raise HttpError(404, f"no hay precios para {ticker}: ejecuta POST /prices/ingest antes")
     return result
+
+
+@router.get("/companies/{ticker}/fair-value", response=dict)
+def fair_value(request, ticker: str = TickerPath):
+    """Ancla de la realidad (F41): precio justo por múltiplos sectoriales + upside."""
+    get_object_or_404(Company, ticker=ticker.upper())
+    return fair_value_svc.fair_value(ticker)
