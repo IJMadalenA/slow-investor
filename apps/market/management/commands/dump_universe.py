@@ -20,36 +20,11 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db.models import Q
 from rich.console import Console
 
+from apps.core.utils.universe import eligible as _eligible
+
 logger = logging.getLogger(__name__)
 
 OUTPUT_PATH = Path(__file__).resolve().parents[4] / "local_universe.txt"
-
-# Coto de caza (F34.4): solo listados principales. ponytail: NYSE American y
-# NYSE Arca quedan fuera a propósito (ETFs/micro-caps); ampliar el set si
-# algún día interesan.
-ELIGIBLE_EXCHANGES = {"nasdaq", "nyse"}
-
-# Convención NASDAQ Fifth-Character Identifier: en tickers de 5 letras, la
-# 5ª posición es calificador estructural (W=warrants, U=units, R=rights,
-# Q=quiebra; Y=ADRs). Como sufijo literal colisionaría con common stocks
-# legítimos (ROKU, BIDU, EBAY, ORLY, CARR...).
-STRUCTURAL_SUFFIXES = ("W", "U", "R", "Q", "Y")
-
-
-def _eligible(ticker: str, exchange: str) -> bool:
-    """Solo Nasdaq/NYSE y tickers sin '-' ni '.' (fuera preferentes, warrants, duales).
-
-    F34.9: morralla estructural fuera por quinta posición (OPENW-style);
-    warrants de doble sufijo (BCCQWS) por la regla WS.
-    """
-    if exchange.strip().lower() not in ELIGIBLE_EXCHANGES:
-        return False
-    return not (
-        "-" in ticker
-        or "." in ticker
-        or (len(ticker) == 5 and ticker.endswith(STRUCTURAL_SUFFIXES))
-        or (len(ticker) > 3 and ticker.endswith("WS"))
-    )
 
 
 def build_local_universe(count: int, *, seed: int | None) -> tuple[list[str], int, int]:

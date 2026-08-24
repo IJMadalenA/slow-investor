@@ -1,4 +1,4 @@
-"""Lectura de universos de tickers locales (F34.3).
+"""Lectura y enumeración de universos de tickers locales (F34.3, F42).
 
 Fuente única compartida: screen_market y hunt leen universos con la misma
 función. Un ticker inválido (vacío o >16 chars) se descarta aquí y NUNCA
@@ -12,6 +12,53 @@ import json
 from pathlib import Path
 
 MAX_TICKER_LEN = 16
+
+# Coto de caza (F34.4): solo listados principales. ponytail: NYSE American y
+# NYSE Arca quedan fuera a propósito (ETFs/micro-caps); ampliar el set si
+# algún día interesan.
+ELIGIBLE_EXCHANGES = {"nasdaq", "nyse"}
+
+# Convención NASDAQ Fifth-Character Identifier: en tickers de 5 letras, la
+# 5ª posición es calificador estructural (W=warrants, U=units, R=rights,
+# Q=quiebra; Y=ADRs). Como sufijo literal colisionaría con common stocks
+# legítimos (ROKU, BIDU, EBAY, ORLY, CARR...).
+STRUCTURAL_SUFFIXES = ("W", "U", "R", "Q", "Y")
+
+
+def eligible(ticker: str, exchange: str = "nasdaq") -> bool:
+    """Solo Nasdaq/NYSE y tickers sin '-' ni '.' (fuera preferentes, warrants, duales).
+
+    F34.9: morralla estructural fuera por quinta posición (OPENW-style);
+    warrants de doble sufijo (BCCQWS) por la regla WS.
+    """
+    if exchange.strip().lower() not in ELIGIBLE_EXCHANGES:
+        return False
+    return not (
+        "-" in ticker
+        or "." in ticker
+        or (len(ticker) == 5 and ticker.endswith(STRUCTURAL_SUFFIXES))
+        or (len(ticker) > 3 and ticker.endswith("WS"))
+    )
+
+
+def full_local_universe() -> list[str]:
+    """Enumeración COMPLETA del universo elegible en DB SEC (F42), sin azar.
+
+    Orden determinista por ticker: los offsets de sweep_sec son estables entre
+    corridas. Elegibilidad idéntica al muestreo de dump_universe.
+    """
+    # import diferido: util core no importa modelos al cargar la app.
+    from django.db.models import Q
+
+    from apps.filings.models import Company
+
+    rows = (
+        Company.objects.exclude(cik="")
+        .filter(Q(exchange__iexact="Nasdaq") | Q(exchange__iexact="NYSE"))
+        .order_by("ticker")
+        .values_list("ticker", "exchange")
+    )
+    return [t for t, exchange in rows if eligible(t, exchange)]
 
 
 def _clean(token: str) -> str | None:
