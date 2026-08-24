@@ -54,6 +54,7 @@ GET  /api/v1/companies/{ticker}/scoring                        # Piotroski F-Sco
 POST /api/v1/nlp/headlines                                    # sentimiento de titulares (EMA + volumen)
 GET  /api/v1/portfolio/positions                               # posiciones ACTIVAS (solo lectura)
 GET  /api/v1/portfolio/positions/{ticker}                      # lotes activos de un ticker
+GET  /api/v1/tribunal/scorecard                                # precisión del Tribunal: hit-rate y alpha
 GET  /api/docs
 ```
 
@@ -94,6 +95,8 @@ python manage.py fetch_universe                   # S&P 400 + 600 desde Wikipedi
 python manage.py dump_universe                    # 100 tickers aleatorios del universo SEC local → local_universe.txt
 python manage.py monitor                          # Portfolio Monitor: tribunal watchlist + Telegram
 python manage.py evaluate --ticker MSFT           # francontirador: tribunal + expansión de rationale
+python manage.py score_verdicts                   # outcome tracking: veredictos vs mercado (--months 6)
+python manage.py refresh_golden_set               # golden set dinámico: propone, --write añade
 ```
 
 `fetch_sec_tickers` usa `company_tickers_exchange.json` de la SEC (gratis, sin key)
@@ -101,7 +104,7 @@ y solo rellena campos vacíos: no pisa metadatos enriquecidos por FMP.
 
 ## MCP (FastMCP :8002, stdio/SSE)
 
-12 tools para subagentes LLM — wrappers finos sobre los services:
+14 tools para subagentes LLM — wrappers finos sobre los services:
 
 | Tool | Qué da |
 |---|---|
@@ -117,6 +120,8 @@ y solo rellena campos vacíos: no pisa metadatos enriquecidos por FMP.
 | `get_verdict_history(ticker)` | Historial auditable (deriva del comité) |
 | `get_ingestion_health()` | Ledger estructural + corridas 24h/7d |
 | `evaluate_ticker(ticker)` | ⚠️ Tribunal completo: 1-5 min, ~$0.004 |
+| `get_tribunal_scorecard()` | Hit-rate y alpha mediano del comité (Fase 40) |
+| `get_position_proposal(ticker)` | Sizing determinista: caps 5/3/1.5% + guardas (Fase 40) |
 
 Auth opcional SSE: `MCP_AUTH_TOKEN=<token>` en `.env` → exige
 `Authorization: Bearer <token>`. Sin variable, LAN abierta como siempre.

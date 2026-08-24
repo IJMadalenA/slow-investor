@@ -116,21 +116,10 @@ Formato: What / Why / Pros / Cons / Context / Depends.
 - **What:** marketCap computable aunque el income statement no declare shares (IFRS/20-F, caso ONON).
 - **Context:** `_db_metrics` cae a `dei_shares_outstanding` (`apps/filings/services/dei_shares.py`: CIK → companyconcept `dei:EntityCommonStockSharesOutstanding`, TTL 24h, nunca lanza) × último precio local. ONON verificado en vivo: cap $8.91B; los filtros de valor lo rechazan por FCF yield 3.2% — dato real, no descarte estructural. FMP profile/quote descartados: endpoints legacy 403 con este tier. El firewall de magnitud sigue decidiendo aguas abajo.
 
-## 17. Fase 40: Outcome tracking del Tribunal — [NEXT] (preámbulo)
+## 17. Fase 40: Outcome tracking del Tribunal — [DONE] (Fase 40)
 
-- **What:** Cerrar el bucle veredicto → cartera: puntuar en el tiempo cada veredicto del Tribunal contra el retorno real del ticker y proponer posiciones al orquestador.
-- **Why:** La cláusula Why de la Fase 36 prometía tres cosas; dos están cerradas (historial ✓ API `/verdicts`, deriva ✓ alertas monitor). Falta la tercera: **cartera construible desde descubrimientos**. El sistema descubre, delibera y sentencia, pero no aprende de sus sentencias: un HIDDEN BUY de hoy no tiene hit-rate mañana.
-- **Evidence (batida de validación post-F39, universo S&P 400+600 completo, 2026-08-24):**
-  1001 tickers barridos → 985 ingestas registradas (7.2% fallo, vs ~13.5% del baseline mixto F37),
-  55 intercepciones BUDA, 10 bloques estructurales nuevos (5 VALIDATION_FAILED, 4 SEC_VACIO, 1 NOT_FOUND),
-  caps computables 88.2% (869/985), ONON cap $8.91B vía dei confirmado en producción.
-  Supervivientes reales del firewall: **HRMY** ($2.2B, FCF yield 15.6%, D/E 0.46, growth 21.5%) e
-  **INVA** ($1.8B, FCF yield 11.0%, D/E 0.35, growth 14.7%) — candidatos que entran al tribunal
-  y hoy mueren ahí sin tracking posterior. Este es el dato que motiva la fase.
-- **Alcance tentativo (a planificar):** job de outcome N meses post-veredicto vs retorno del mercado
-  (precios ya en DB) · scorecard acumulada por source (hunt/monitor/evaluate/mcp) alimentando un
-  golden set dinámico (hoy estático: 6 tickers) · tool MCP de propuesta de posición cruzando
-  veredicto + valuation + margen de seguridad contra posiciones activas (la escritura en cartera
-  sigue siendo humana vía Teable).
-- **Depends:** Nada bloqueante. OPEN #3 (normalización cross-company) y #4 (Redis) siguen
-  condicionales a sus triggers.
+- **What:** Cierre del bucle veredicto → cartera: cada veredicto se mide contra el mercado, la precisión del comité es auditable y el sizing es determinista.
+- **Why:** La cláusula Why de la Fase 36 prometía tres cosas; dos estaban cerradas (historial ✓, deriva ✓). Faltaba la tercera: cartera construible desde descubrimientos. El sistema descubría, deliberaba y sentenciaba sin aprender de sus sentencias.
+- **Evidence (batida post-F39):** 1001 tickers → 7.2% fallo ingesta, caps computables 88.2%, supervivientes HRMY/INVA entrando a un tribunal sin memoria de resultados.
+- **Context:** Modelo `VerdictOutcome` (OneToOne idempotente por veredicto; alpha = retorno del ticker − equal-weight mediano del universo local; horizonte configurable, default 6 meses). Servicio único `outcomes.py` + comando `score_verdicts` (los SELL puntúan como hit si el alpha es negativo: evitar underperformance también es acertar). Scorecard por source/nivel/modelo en `GET /tribunal/scorecard` y tool MCP `get_tribunal_scorecard`. Golden set dinámico con gate humano: `refresh_golden_set --write` solo añade casos validados POR EL MERCADO (hit con |alpha| ≥ umbral); golden_set.json raíz (vocabulario muerto FRAGILE ALERT/HIDDEN BUY) incinerado — única fuente: `tests/fixtures/golden_set.json` en SIX_LEVELS. Propuesta de posición determinista (`apps/portfolio/services/proposal.py`, tool `get_position_proposal`): caps STRONG_BUY 5% / BUY 3% / SPECULATIVE_BUY 1.5%, ADD al 50% del cap, Altman distress reduce el cap a la mitad, solo lectura. Hotfix previo: footer de screen_market reportaba el universo real (limit hardcoded). Server MCP v0.3.0.
+- **Depends:** Nada. OPEN #3 (normalización cross-company) y #4 (Redis) siguen condicionales.

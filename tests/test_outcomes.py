@@ -156,3 +156,32 @@ def test_delisted_ticker_becomes_unmeasurable() -> None:
     outcome = VerdictOutcome.objects.get()
     assert outcome.status == VerdictOutcome.Status.UNMEASURABLE
     assert stats["unmeasurable"] == 1
+
+
+@pytest.mark.django_db
+def test_score_verdicts_command_reports_counts_and_scorecard() -> None:
+    """CLI score_verdicts (Fase 40): crea, mide y muestra el scorecard rápido."""
+    from io import StringIO
+
+    from django.core.management import call_command
+
+    company = _company("CMDOK")
+    _verdict(company, "BUY", days_ago=200)
+    start = date.today() - timedelta(days=200)
+    end = date.today() - timedelta(days=17)
+    DailyPrice.objects.create(company=company, trade_date=start, close=100.0)
+    DailyPrice.objects.create(company=company, trade_date=end, close=130.0)
+    flat = _company("CMDFLAT")
+    DailyPrice.objects.create(company=flat, trade_date=start, close=100.0)
+    DailyPrice.objects.create(company=flat, trade_date=end, close=100.0)
+
+    out = StringIO()
+    call_command("score_verdicts", stdout=out)
+    text = out.getvalue()
+    assert "creados=1" in text
+    assert "medidos=1" in text
+    assert "Scorecard rápido" in text
+    # Idempotente: segunda pasada no crea ni mide nada nuevo.
+    out2 = StringIO()
+    call_command("score_verdicts", stdout=out2)
+    assert "creados=0 medidos=0" in out2.getvalue()

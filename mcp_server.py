@@ -56,14 +56,15 @@ from apps.supply_chain.services.tribunal import TribunalError, run_tribunal
 
 mcp = FastMCP(
     name="slow-investor",
-    version="0.2.0",
+    version="0.3.0",
     instructions=(
         "Data engine Deep Value: fundamentales SEC (XBRL), ratios, scoring "
         "determinista (Piotroski/Altman), valuación, cadena de suministro con "
         "veredicto estratégico y Tribunal de inversión (5 roles LLM) con "
-        "memoria auditable. Incluye radar geopolítico y salud del embudo de "
-        "ingesta. Las herramientas de deliberación son costosas: lee primero, "
-        "delibera después."
+        "memoria auditable y outcome tracking (hit-rate vs mercado, Fase 40). "
+        "Incluye radar geopolítico, salud del embudo de ingesta, scorecard del "
+        "comité y propuesta de sizing determinista. Las herramientas de "
+        "deliberación son costosas: lee primero, delibera después."
     ),
 )
 
