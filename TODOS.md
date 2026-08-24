@@ -115,3 +115,22 @@ Formato: What / Why / Pros / Cons / Context / Depends.
 
 - **What:** marketCap computable aunque el income statement no declare shares (IFRS/20-F, caso ONON).
 - **Context:** `_db_metrics` cae a `dei_shares_outstanding` (`apps/filings/services/dei_shares.py`: CIK → companyconcept `dei:EntityCommonStockSharesOutstanding`, TTL 24h, nunca lanza) × último precio local. ONON verificado en vivo: cap $8.91B; los filtros de valor lo rechazan por FCF yield 3.2% — dato real, no descarte estructural. FMP profile/quote descartados: endpoints legacy 403 con este tier. El firewall de magnitud sigue decidiendo aguas abajo.
+
+## 17. Fase 40: Outcome tracking del Tribunal — [NEXT] (preámbulo)
+
+- **What:** Cerrar el bucle veredicto → cartera: puntuar en el tiempo cada veredicto del Tribunal contra el retorno real del ticker y proponer posiciones al orquestador.
+- **Why:** La cláusula Why de la Fase 36 prometía tres cosas; dos están cerradas (historial ✓ API `/verdicts`, deriva ✓ alertas monitor). Falta la tercera: **cartera construible desde descubrimientos**. El sistema descubre, delibera y sentencia, pero no aprende de sus sentencias: un HIDDEN BUY de hoy no tiene hit-rate mañana.
+- **Evidence (batida de validación post-F39, universo S&P 400+600 completo, 2026-08-24):**
+  1001 tickers barridos → 985 ingestas registradas (7.2% fallo, vs ~13.5% del baseline mixto F37),
+  55 intercepciones BUDA, 10 bloques estructurales nuevos (5 VALIDATION_FAILED, 4 SEC_VACIO, 1 NOT_FOUND),
+  caps computables 88.2% (869/985), ONON cap $8.91B vía dei confirmado en producción.
+  Supervivientes reales del firewall: **HRMY** ($2.2B, FCF yield 15.6%, D/E 0.46, growth 21.5%) e
+  **INVA** ($1.8B, FCF yield 11.0%, D/E 0.35, growth 14.7%) — candidatos que entran al tribunal
+  y hoy mueren ahí sin tracking posterior. Este es el dato que motiva la fase.
+- **Alcance tentativo (a planificar):** job de outcome N meses post-veredicto vs retorno del mercado
+  (precios ya en DB) · scorecard acumulada por source (hunt/monitor/evaluate/mcp) alimentando un
+  golden set dinámico (hoy estático: 6 tickers) · tool MCP de propuesta de posición cruzando
+  veredicto + valuation + margen de seguridad contra posiciones activas (la escritura en cartera
+  sigue siendo humana vía Teable).
+- **Depends:** Nada bloqueante. OPEN #3 (normalización cross-company) y #4 (Redis) siguen
+  condicionales a sus triggers.
