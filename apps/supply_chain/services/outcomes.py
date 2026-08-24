@@ -1,0 +1,219 @@
+"""Outcome tracking del Tribunal (Fase 40): veredictos sometidos al mercado.
+
+Benchmark alpha: equal-weight del universo local (mediana de retornos de los
+tickers con precio en ambas fechas). Cero dependencias externas y coste de
+oportunidad real de nuestros propios escaneos.
+
+Ciclo de vida por veredicto parseable (UNPARSEABLE no genera fila):
+    sin fila → PENDING → MATURED | UNMEASURABLE
+Idempotente por unique(verdict): re-corridas nunca duplican ni re-miden.
+"""
+
+from __future__ import annotations
+
+import statistics
+from datetime import date, timedelta
+from typing import Any
+
+from django.db.models import QuerySet
+from django.utils import timezone
+
+from apps.market.models import DailyPrice
+from apps.supply_chain.models import TribunalVerdict, VerdictOutcome
+from apps.supply_chain.services.tribunal import BUY_LEVELS, SELL_LEVELS
+
+DEFAULT_HORIZON_MONTHS = 6
+WINDOW_DAYS = 45
+BASE_LOOKBACK_DAYS = 90
+# ponytail: piso bajo para permitir entornos pequeños; en producción el universo
+# aporta cientos de tickers por ventana y la mediana es estable de sobra.
+MIN_BENCHMARK_TICKERS = 2
+
+
+def add_months(d: Any, months: int) -> Any:
+    """Fecha + N meses, acotando al fin de mes si el día no existe (31/2 → 28/29)."""
+    total = d.month - 1 + months
+    year, month = d.year + total // 12, total % 12 + 1
+    next_first = date(year + 1, 1, 1) if month == 12 else date(year, month + 1, 1)
+    day = min(d.day, (next_first - timedelta(days=1)).day)
+    return d.replace(year=year, month=month, day=day)
+
+
+def _nearest_close(
+    company_id: int, target: Any, *, back: int, forward: int
+) -> tuple[Any, float] | None:
+    """Close más cercano a la fecha objetivo dentro de [target-back, target+forward]."""
+    lo, hi = target - timedelta(days=back), target + timedelta(days=forward)
+    best: tuple[Any, float] | None = None
+    rows = (
+        DailyPrice.objects.filter(
+            company_id=company_id, trade_date__range=(lo, hi), close__isnull=False
+        )
+        .exclude(close=0)
+        .order_by("trade_date")
+    )
+    for row in rows:
+        if best is None or abs((row.trade_date - target).days) < abs((best[0] - target).days):
+            best = (row.trade_date, float(row.close))
+    return best
+
+
+def benchmark_return(start: Any, end: Any) -> float | None:
+    """Retorno equal-weight (mediana) del universo local entre dos fechas.
+
+    Por ticker: precio más cercano a cada fecha dentro de ±WINDOW_DAYS.
+    Mediana sobre tickers con precio utilizable en ambos extremos.
+    """
+    returns: list[float] = []
+    starts: dict[int, tuple[Any, float]] = {}
+    lo = start - timedelta(days=WINDOW_DAYS)
+    hi = start + timedelta(days=WINDOW_DAYS)
+    qs = (
+        DailyPrice.objects.filter(trade_date__range=(lo, hi), close__isnull=False)
+        .exclude(close=0)
+        .values("company_id", "trade_date", "close")
+        .order_by("company_id", "trade_date")
+    )
+    for row in qs:  # ordenado por fecha: el último visto por empresa es el más cercano a start
+        starts[row["company_id"]] = (row["trade_date"], float(row["close"]))
+    lo2, hi2 = end - timedelta(days=WINDOW_DAYS), end + timedelta(days=WINDOW_DAYS)
+    ends_by_company: dict[int, list[tuple[Any, float]]] = {}
+    qs2 = (
+        DailyPrice.objects.filter(trade_date__range=(lo2, hi2), close__isnull=False)
+        .exclude(close=0)
+        .values("company_id", "trade_date", "close")
+        .order_by("company_id", "trade_date")
+    )
+    for row in qs2:
+        ends_by_company.setdefault(row["company_id"], []).append(
+            (row["trade_date"], float(row["close"]))
+        )
+    for company_id, (_base_date, base_price) in starts.items():
+        candidates = ends_by_company.get(company_id)
+        if not candidates:
+            continue
+        _end_date, end_price = min(candidates, key=lambda p: abs((p[0] - end).days))
+        ret = (end_price - base_price) / base_price
+        if -0.95 < ret < 10:  # sanity anti-basura (delistings, splits mal escalados)
+            returns.append(ret)
+    if len(returns) < MIN_BENCHMARK_TICKERS:
+        return None
+    return statistics.median(returns)
+
+
+def _parseable_verdicts() -> QuerySet[TribunalVerdict]:
+    return TribunalVerdict.objects.exclude(verdict="UNPARSEABLE").select_related("company")
+
+
+def is_hit(verdict_level: str, alpha_pct: float) -> bool:
+    """HIT: BUY acertó (alpha>0) o SELL evitó caída relativa (alpha<0)."""
+    if verdict_level in BUY_LEVELS:
+        return alpha_pct > 0
+    if verdict_level in SELL_LEVELS:
+        return alpha_pct < 0
+    return False
+
+
+def _measure_pending(outcome: VerdictOutcome, horizon_months: int, today: Any) -> str:
+    """Intenta medir un outcome PENDING. Devuelve su nuevo estado."""
+    verdict = outcome.verdict
+    vdate = verdict.created_at.date()
+    base = _nearest_close(verdict.company_id, vdate, back=BASE_LOOKBACK_DAYS, forward=WINDOW_DAYS)
+    if base is None:
+        # Sin precio base aún: gracia breve por si la ingesta de precios llega tarde;
+        # pasado el margen, el veredicto es estructuralmente inmedible.
+        if today > vdate + timedelta(days=WINDOW_DAYS):
+            outcome.status = VerdictOutcome.Status.UNMEASURABLE
+            outcome.save(update_fields=["status", "updated_at"])
+            return "unmeasurable"
+        return "pending"
+    end_target = add_months(vdate, horizon_months)
+    final = _nearest_close(verdict.company_id, end_target, back=WINDOW_DAYS, forward=WINDOW_DAYS)
+    if final is None:
+        if today > end_target + timedelta(days=WINDOW_DAYS):
+            outcome.status = VerdictOutcome.Status.UNMEASURABLE
+            outcome.save(update_fields=["status", "updated_at"])
+            return "unmeasurable"
+        return "pending"
+    base_date, base_price = base
+    final_date, final_price = final
+    market = benchmark_return(base_date, final_date)
+    ticker_ret = (final_price - base_price) / base_price
+    outcome.base_date, outcome.base_price = base_date, base_price
+    outcome.final_date, outcome.final_price = final_date, final_price
+    outcome.ticker_return_pct = ticker_ret * 100
+    outcome.market_return_pct = market * 100 if market is not None else None
+    outcome.alpha_pct = (ticker_ret - market) * 100 if market is not None else None
+    outcome.status = VerdictOutcome.Status.MATURED
+    outcome.save()
+    return "matured"
+
+
+def ensure_outcomes(horizon_months: int = DEFAULT_HORIZON_MONTHS) -> dict[str, int]:
+    """Crea outcomes faltantes y mide los vencidos. Nunca lanza por datos sucios."""
+    existing = set(VerdictOutcome.objects.values_list("verdict_id", flat=True))
+    created = 0
+    pending_rows: list[VerdictOutcome] = []
+    for verdict in _parseable_verdicts().only("id", "company_id", "verdict", "created_at"):
+        if verdict.id in existing:
+            continue
+        row = VerdictOutcome.objects.create(verdict=verdict)
+        pending_rows.append(row)
+        created += 1
+    measured = unmeasurable = still_pending = 0
+    today = timezone.now().date()
+    fresh = VerdictOutcome.objects.filter(status=VerdictOutcome.Status.PENDING).select_related(
+        "verdict", "verdict__company"
+    )
+    for outcome in fresh:
+        result = _measure_pending(outcome, horizon_months, today)
+        if result == "matured":
+            measured += 1
+        elif result == "unmeasurable":
+            unmeasurable += 1
+        else:
+            still_pending += 1
+    return {
+        "created": created,
+        "measured": measured,
+        "unmeasurable": unmeasurable,
+        "pending": still_pending,
+    }
+
+
+def build_scorecard() -> dict[str, Any]:
+    """Hit-rate y alpha mediano por source, nivel y modelo (solo MATURED con alpha)."""
+    rows = list(
+        VerdictOutcome.objects.filter(
+            status=VerdictOutcome.Status.MATURED, alpha_pct__isnull=False
+        ).select_related("verdict")
+    )
+
+    def bucket(subset: list[VerdictOutcome]) -> dict[str, Any]:
+        if not subset:
+            return {"n": 0, "hits": 0, "hit_rate_pct": None, "median_alpha_pct": None}
+        hits = sum(1 for o in subset if is_hit(o.verdict.verdict, float(o.alpha_pct)))
+        alphas = [float(o.alpha_pct) for o in subset]
+        return {
+            "n": len(subset),
+            "hits": hits,
+            "hit_rate_pct": round(hits / len(subset) * 100, 1),
+            "median_alpha_pct": round(statistics.median(alphas), 2),
+        }
+
+    def group(field: str) -> dict[str, dict[str, Any]]:
+        values: dict[str, list[VerdictOutcome]] = {}
+        for o in rows:
+            key = str(getattr(o.verdict, field)) or "(sin modelo)"
+            values.setdefault(key, []).append(o)
+        return {key: bucket(subset) for key, subset in sorted(values.items())}
+
+    scorecard = bucket(rows)
+    scorecard.update(
+        {
+            "by_source": group("source"),
+            "by_verdict_level": group("verdict"),
+            "by_model": group("model"),
+        }
+    )
+    return scorecard

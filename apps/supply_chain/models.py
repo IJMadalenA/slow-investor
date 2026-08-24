@@ -92,3 +92,33 @@ class TribunalVerdict(TimeStampedUUIDModel):
     class Meta:
         ordering = ["-created_at"]
         indexes = [models.Index(fields=["company", "-created_at"])]
+
+
+class VerdictOutcome(TimeStampedUUIDModel):
+    """Resultado medido de un veredicto contra el mercado (Fase 40).
+
+    Una fila por veredicto (idempotente por unique). Alpha = retorno del
+    ticker menos retorno equal-weight del universo local en la misma ventana.
+    HIT: BUY_LEVELS con alpha > 0, o SELL_LEVELS con alpha < 0 (el comité
+    evitó underperformance real).
+    """
+
+    class Status(models.TextChoices):
+        PENDING = "PENDING"
+        MATURED = "MATURED"
+        UNMEASURABLE = "UNMEASURABLE"
+
+    verdict = models.OneToOneField(
+        TribunalVerdict, on_delete=models.CASCADE, related_name="outcome"
+    )
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.PENDING)
+    base_date = models.DateField(null=True, blank=True)
+    final_date = models.DateField(null=True, blank=True)
+    base_price = models.FloatField(null=True, blank=True)
+    final_price = models.FloatField(null=True, blank=True)
+    ticker_return_pct = models.FloatField(null=True, blank=True)
+    market_return_pct = models.FloatField(null=True, blank=True)
+    alpha_pct = models.FloatField(null=True, blank=True)
+
+    def __str__(self) -> str:
+        return f"{self.verdict.company.ticker} {self.verdict.verdict} alpha={self.alpha_pct}"
