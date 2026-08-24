@@ -21,6 +21,7 @@ from django.conf import settings
 from django.core.cache import cache
 
 from apps.core.services.client import RATE_LIMIT_DELAYS
+from apps.filings.services.dei_shares import dei_shares_outstanding
 
 logger = logging.getLogger(__name__)
 
@@ -279,6 +280,11 @@ def _db_metrics(company: Any) -> dict[str, Any] | None:
         and float(shares) > 0
     ):
         market_cap = float(price_row.close) * float(shares)
+    if market_cap is None:
+        # F37.1/ONON: statements IFRS sin shares → shares de portada (dei) x precio.
+        dei = dei_shares_outstanding(company.cik)
+        if price_row is not None and price_row.close and dei is not None:
+            market_cap = float(price_row.close) * dei
     growth: float | None = None
     if isinstance(revenue, (int, float)) and isinstance(prev_revenue, (int, float)):
         growth = _div(float(revenue) - float(prev_revenue), prev_revenue)

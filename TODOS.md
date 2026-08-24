@@ -96,9 +96,9 @@ Formato: What / Why / Pros / Cons / Context / Depends.
 
 ### Fase 37.1: Autopsia técnica — [DONE]
 - [x] **27 fallos SEC clasificados con probes en vivo: cero rate-limits, cero transitorios, cero bugs.** SEC_VACIO ×19 (fondos cerrados, SPACs, trusts), validación SecIncomeStatement ×5 (IFRS: DB, SSYS, RGC...), NOT_FOUND ×3 (EMO, MTR, QQQ-ETF). El 100% son entidades estructuralmente no evaluables por un screener de operadoras.
-- [x] **Caso ONON resuelto: la cascada de precios es inocente** (252 filas en DB vía tiingo). El descarte vino del income statement IFRS 20-F: los tres campos de shares en None → cap imposible → firewall descarta correctamente. Limitación conocida del pipeline actual; alternativa futura (decisión de producto): marketCap de FMP profile como último recurso.
+- [x] **Caso ONON resuelto: la cascada de precios es inocente** (252 filas en DB vía tiingo). El descarte vino del income statement IFRS 20-F: los tres campos de shares en None → cap imposible → firewall descarta correctamente. Limitación conocida del pipeline actual; alternativa futura (decisión de producto): marketCap de FMP profile como último recurso. → Implementado en Fase 39 vía dei de SEC (FMP resultó legacy 403).
 
-### Fase 37.2: Blindaje Estructural — [EN EJECUCIÓN]
+### Fase 37.2: Blindaje Estructural — [DONE]
 - [x] **Ledger de excomunión**: modelo `IngestionBlock` (ticker único + reason SEC_VACIO/VALIDATION_FAILED/NOT_FOUND + detalle). `ensure_data` hace short-circuit SIN red para tickers bloqueados y registra el defecto cuando un fallo SEC se clasifica como estructural. Los transitorios (rate-limit, timeout) NUNCA se bloquean.
 - [x] **Filtro BUDA**: `ingest_statements` rechaza statements con shares presentes pero < 100,000 (`CorruptStatementError`) — unidades mal escaladas. PROHIBIDO auto-escalar. Shares ausentes (caso ONON) pasan: decide el firewall de cap aguas abajo.
 
@@ -110,3 +110,8 @@ Formato: What / Why / Pros / Cons / Context / Depends.
 
 - **What:** Puerta MCP completa para subagentes: memoria del Tribunal, salud del embudo y deliberación costosa bajo contrato explícito.
 - **Context:** +4 tools (get_latest_verdict, get_verdict_history, get_ingestion_health, evaluate_ticker con source="mcp"); auth Bearer opcional en SSE vía `MCP_AUTH_TOKEN`; hunt queda CLI-interno (decisión de producto). Server v0.2.0, instructions ampliadas.
+
+## 16. Cap vía portada SEC (dei) — [DONE] (Fase 39)
+
+- **What:** marketCap computable aunque el income statement no declare shares (IFRS/20-F, caso ONON).
+- **Context:** `_db_metrics` cae a `dei_shares_outstanding` (`apps/filings/services/dei_shares.py`: CIK → companyconcept `dei:EntityCommonStockSharesOutstanding`, TTL 24h, nunca lanza) × último precio local. ONON verificado en vivo: cap $8.91B; los filtros de valor lo rechazan por FCF yield 3.2% — dato real, no descarte estructural. FMP profile/quote descartados: endpoints legacy 403 con este tier. El firewall de magnitud sigue decidiendo aguas abajo.

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from io import StringIO
+from typing import Any
 
 import httpx
 import pytest
@@ -380,8 +381,9 @@ def test_enrich_metrics_from_db(monkeypatch) -> None:
 
 
 @pytest.mark.django_db
-def test_enrich_metrics_null_close_and_zero_shares_do_not_crash() -> None:
+def test_enrich_metrics_null_close_and_zero_shares_do_not_crash(monkeypatch) -> None:
     """F34.9: fila de precio corrupta (close=None) o shares=0 → cap None, sin TypeError."""
+    monkeypatch.setattr(svc, "dei_shares_outstanding", lambda cik: None)
     from apps.filings.models import Company
     from apps.fundamentals.models import Statement
     from apps.market.models import DailyPrice
@@ -430,8 +432,9 @@ def test_enrich_metrics_null_close_and_zero_shares_do_not_crash() -> None:
 
 
 @pytest.mark.django_db
-def test_enrich_metrics_firewall_drops_null_market_cap() -> None:
-    """Sin precio local no hay cap verificable: la tabla lo omite (NTNX/RGEN)."""
+def test_enrich_metrics_firewall_drops_null_market_cap(monkeypatch) -> None:
+    """Sin precio local ni shares no hay cap verificable: la tabla lo omite (NTNX/RGEN)."""
+    monkeypatch.setattr(svc, "dei_shares_outstanding", lambda cik: None)
     from apps.filings.models import Company
     from apps.fundamentals.models import Statement
 
@@ -497,3 +500,122 @@ def test_screen_market_command_universe_file(tmp_path, monkeypatch) -> None:
     assert "Universo local: 2 tickers" in text
     assert "JOYAS OCULTAS" in text
     assert "AAPL" in text
+
+
+DEI_URL = (
+    "https://data.sec.gov/api/xbrl/companyconcept/CIK0001858985"
+    "/dei/EntityCommonStockSharesOutstanding.json"
+)
+
+
+def _seed_onon() -> Any:
+    """ONON (F37.1): income IFRS 20-F sin ningún campo de shares."""
+    from apps.filings.models import Company
+    from apps.fundamentals.models import Statement
+    from apps.market.models import DailyPrice
+
+    company = Company.objects.create(ticker="ONON", cik="0001858985")
+    Statement.objects.create(
+        company=company,
+        statement_type="income",
+        period_end="2025-12-31",
+        fiscal_period="FY",
+        data={"total_revenue": 2_318_000_000, "total_gross_profit": 1_300_000_000},
+    )
+    Statement.objects.create(
+        company=company,
+        statement_type="balance",
+        period_end="2025-12-31",
+        fiscal_period="FY",
+        data={"total_liabilities": 500_000_000, "total_equity": 1_500_000_000},
+    )
+    Statement.objects.create(
+        company=company,
+        statement_type="cash",
+        period_end="2025-12-31",
+        fiscal_period="FY",
+        data={
+            "net_cash_from_operating_activities": 400_000_000,
+            "purchase_of_plant_property_and_equipment": 50_000_000,
+        },
+    )
+    DailyPrice.objects.create(company=company, trade_date="2025-12-31", close=40.0)
+    return company
+
+
+@pytest.mark.django_db
+@respx.mock
+def test_dei_fallback_fills_missing_shares_cap() -> None:
+    """F37.1/ONON: shares ausentes → dei de portada x precio local; yield sobre ese cap."""
+    respx.get(DEI_URL).mock(
+        return_value=httpx.Response(
+            200,
+            json={"units": {"shares": [{"end": "2025-12-31", "val": 312_500_000, "form": "20-F"}]}},
+        )
+    )
+    company = _seed_onon()
+    metrics = svc._db_metrics(company)
+    assert metrics is not None
+    assert metrics["marketCapTTM"] == 40.0 * 312_500_000
+    assert metrics["fcfYieldTTM"] == pytest.approx(350_000_000 / (40.0 * 312_500_000), abs=1e-9)
+
+
+@pytest.mark.django_db
+@respx.mock
+def test_dei_cap_still_gated_by_firewall() -> None:
+    """El fallback no salta el cortafuegos: FCF yield bajo sigue descartando."""
+    respx.get(DEI_URL).mock(
+        return_value=httpx.Response(200, json={"units": {"shares": [{"val": 500_000_000}]}})
+    )
+    out = svc.enrich_metrics(["ONON"])
+    # fcf yield = 350M/(40*500M) = 1.75% < 8%: el firewall manda — sin falsos positivos.
+    assert "ONON" not in out
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("payload", [{}, {"units": {}}, {"units": {"shares": []}}, "basura"])
+@respx.mock
+def test_dei_fallback_rejects_garbage(payload) -> None:
+    """Respuesta sin unidades = sin cap; el firewall descarta como siempre."""
+    respx.get(DEI_URL).mock(return_value=httpx.Response(200, json=payload))
+    company = _seed_onon()
+    metrics = svc._db_metrics(company)
+    assert metrics is not None
+    assert metrics["marketCapTTM"] is None
+
+
+def test_dei_shares_rejects_nonfinite_and_bad_cik(monkeypatch) -> None:
+    """NaN/Inf → sin cap; CIK vacío/basura → sin red."""
+    from apps.filings.services import dei_shares as mod
+
+    monkeypatch.setattr(
+        mod,
+        "fetch_cached",
+        lambda key, fetcher, **kw: {"units": {"shares": [{"val": float("inf")}]}},
+    )
+    assert mod.dei_shares_outstanding("1858985") is None
+    monkeypatch.setattr(
+        mod,
+        "fetch_cached",
+        lambda key, fetcher, **kw: {"units": {"shares": [{"val": float("nan")}]}},
+    )
+    assert mod.dei_shares_outstanding("1858985") is None
+    monkeypatch.setattr(mod, "httpx", None)  # si toca la red, revienta el test
+    assert mod.dei_shares_outstanding(None) is None
+    assert mod.dei_shares_outstanding("") is None
+    assert mod.dei_shares_outstanding("no-cik") is None
+
+
+@pytest.mark.django_db
+def test_dei_error_keeps_cap_none(monkeypatch) -> None:
+    """SEC caída → cap None, nunca lanza, descarte como hoy."""
+    from apps.filings.services import dei_shares as mod
+
+    def boom() -> dict[str, Any]:
+        raise RuntimeError("network down")
+
+    monkeypatch.setattr(mod, "fetch_cached", lambda key, fetcher, **kw: boom())
+    company = _seed_onon()
+    metrics = svc._db_metrics(company)
+    assert metrics is not None
+    assert metrics["marketCapTTM"] is None
