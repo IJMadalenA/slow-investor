@@ -166,3 +166,20 @@ def test_dump_universe_command_empty_raises(monkeypatch) -> None:
     monkeypatch.setattr("apps.filings.services.sec_tickers.fetch_entity_map", dict)
     with pytest.raises(CommandError):
         call_command("dump_universe", "--count", "5", stdout=StringIO())
+
+
+@pytest.mark.django_db
+def test_build_local_universe_survives_sec_map_outage(monkeypatch) -> None:
+    """F42/F6: mapa SEC caído → universo limitado a DB, sin reventar."""
+    from apps.filings.models import Company
+
+    def boom():
+        raise RuntimeError("SEC down")
+
+    monkeypatch.setattr("apps.filings.services.sec_tickers.fetch_entity_map", boom)
+    for ticker in ("AAA", "BBB"):
+        Company.objects.create(ticker=ticker, cik=f"000{ticker}", exchange="Nasdaq")
+    tickers, from_db, from_map = build_local_universe(5, seed=1)
+    assert tickers == ["AAA", "BBB"]
+    assert from_db == 2
+    assert from_map == 0  # déficit asumido con gracia: la barrida continúa

@@ -19,18 +19,24 @@ from pathlib import Path
 from typing import IO, Any, cast
 
 from django.core.management.base import BaseCommand
+from django.utils import timezone as dj_timezone
 from rich.console import Console
 from rich.table import Table
 
+from apps.core.services.pipeline import run_ingest_steps
 from apps.core.utils.logs import restore_log_levels, silence_transport_logs
 from apps.core.utils.universe import full_local_universe
-from apps.filings.models import IngestionBlock
+from apps.filings.models import Company, IngestionBlock
 from apps.filings.services.block_ledger import blocked_reason
+from apps.filings.services.ingestion import ingest_company
+from apps.fundamentals.services.statements import ingest_statements
+from apps.market.services.prices import ingest_prices
 from apps.market.services.screener import _db_metrics, _passes_filters
 
 logger = logging.getLogger(__name__)
 
 DEFAULT_FRESH_DAYS = 7
+SWEEPS_DIR = Path(__file__).resolve().parents[4] / "data" / "sweeps"
 
 
 class Command(BaseCommand):
@@ -52,7 +58,10 @@ class Command(BaseCommand):
             help="saltar tickers con ingesta OK de menos de N días (0 = re-barre todo)",
         )
         parser.add_argument(
-            "--output", type=str, default=None, help="JSONL incremental de supervivientes"
+            "--output",
+            type=str,
+            default=None,
+            help="JSONL incremental de supervivientes (default: data/sweeps/sweep_<ts>.jsonl)",
         )
         parser.add_argument(
             "--survivors-file", type=str, default=None, help="TXT con tickers supervivientes"
@@ -79,8 +88,16 @@ class Command(BaseCommand):
 
         blocked = set(IngestionBlock.objects.values_list("ticker", flat=True))
         fresh_until = self._fresh_tickers(options["fresh_days"])
-        output_path = Path(options["output"]) if options["output"] else None
-        handle = output_path.open("a", encoding="utf-8") if output_path else None
+        # F1/F2: cada corrida su archivo — crash-safe incondicional y sin
+        # duplicados de append entre re-ejecuciones.
+        output_path = (
+            Path(options["output"])
+            if options["output"]
+            else SWEEPS_DIR / f"sweep_{dj_timezone.now():%Y%m%d_%H%M%S_%f}.jsonl"
+        )
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        console.print(f"Supervivientes → [underline]{output_path}[/]")
+        handle = output_path.open("a", encoding="utf-8")
         processed = skipped_blocked = skipped_fresh = failed = 0
         survivors: list[dict[str, Any]] = []
         try:
@@ -91,12 +108,6 @@ class Command(BaseCommand):
                 if symbol in fresh_until:
                     skipped_fresh += 1
                     continue
-                from apps.core.services.pipeline import run_ingest_steps
-                from apps.filings.models import Company
-                from apps.filings.services.ingestion import ingest_company
-                from apps.fundamentals.services.statements import ingest_statements
-                from apps.market.services.prices import ingest_prices
-
                 steps = [
                     ("filings", lambda s=symbol: ingest_company(s)),
                     (
@@ -124,9 +135,8 @@ class Command(BaseCommand):
                 if metrics and _passes_filters(metrics, None, symbol):
                     row = {"symbol": symbol, **metrics}
                     survivors.append(row)
-                    if handle is not None:
-                        handle.write(json.dumps(row, ensure_ascii=False) + "\n")
-                        handle.flush()
+                    handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+                    handle.flush()
             next_offset = min(end, len(universe))
             done = next_offset >= len(universe)
             self._summary(console, processed, failed, skipped_blocked, skipped_fresh, survivors)
@@ -135,8 +145,7 @@ class Command(BaseCommand):
                 + (" (campaña completa)" if done else f" — reanuda con --offset {next_offset}")
             )
         finally:
-            if handle is not None:
-                handle.close()
+            handle.close()
             if options["survivors_file"]:
                 Path(options["survivors_file"]).write_text(
                     "\n".join(s["symbol"] for s in survivors) + "\n", encoding="utf-8"

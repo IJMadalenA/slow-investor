@@ -30,14 +30,16 @@ def test_full_local_universe_enumerates_ordered_eligible_only() -> None:
 
 
 def _patch_ingest_ok(monkeypatch) -> None:
-    """Todos los pasos de ingesta exitosos sin red."""
-    from apps.filings.services import ingestion
-    from apps.fundamentals.services import statements as stmts
-    from apps.market.services import prices as prices_svc
+    """Todos los pasos de ingesta exitosos sin red.
 
-    monkeypatch.setattr(ingestion, "ingest_company", lambda symbol: None)
-    monkeypatch.setattr(stmts, "ingest_statements", lambda symbol, kind, period: None)
-    monkeypatch.setattr(prices_svc, "ingest_prices", lambda symbol: None)
+    El seam es el namespace del comando (imports module-top desde F42):
+    parchear los módulos fuente no afectaría a las referencias ya ligadas.
+    """
+    from apps.market.management.commands import sweep_sec as cmd
+
+    monkeypatch.setattr(cmd, "ingest_company", lambda symbol: None)
+    monkeypatch.setattr(cmd, "ingest_statements", lambda symbol, kind, period: None)
+    monkeypatch.setattr(cmd, "ingest_prices", lambda symbol: None)
 
 
 def _seed_joya(ticker: str) -> Company:
@@ -117,13 +119,13 @@ def test_sweep_skips_blocked_without_ingesting(tmp_path, monkeypatch) -> None:
 
     called: list[str] = []
 
-    from apps.filings.services import ingestion
+    from apps.market.management.commands import sweep_sec as cmd
 
     def spy(symbol):
         called.append(symbol)
         return None
 
-    monkeypatch.setattr(ingestion, "ingest_company", spy)
+    monkeypatch.setattr(cmd, "ingest_company", spy)
 
     text = _run()
 
@@ -171,3 +173,52 @@ def test_sweep_survivors_file_for_hunt_pipe(tmp_path, monkeypatch) -> None:
     _run(survivors_file=str(survivors_file))
 
     assert survivors_file.read_text() == "JOYA\n"
+
+
+@pytest.mark.django_db
+def test_sweep_offset_beyond_universe_returns_clean(monkeypatch) -> None:
+    _patch_ingest_ok(monkeypatch)
+    _company("AAA")
+    text = _run(offset=50)
+    assert "lote=[50:" in text
+    assert "Procesados" not in text  # retorno temprano: sin resumen ni trabajo
+
+
+@pytest.mark.django_db
+def test_sweep_failed_ingestion_counted_not_survivor(tmp_path, monkeypatch) -> None:
+    """Ingesta rota → contador de fallos, cero superviviente, la barrida sigue."""
+    from apps.market.management.commands import sweep_sec as cmd
+
+    def boom(symbol):
+        raise RuntimeError("yahoo caído")
+
+    _patch_ingest_ok(monkeypatch)
+    monkeypatch.setattr(cmd, "ingest_prices", boom)
+    _seed_joya("ROTA")
+
+    text = _run(output=str(tmp_path / "s.jsonl"))
+
+    assert "fallidos=1" in text
+    assert "supervivientes=0" in text
+
+
+@pytest.mark.django_db
+def test_sweep_default_output_timestamped(tmp_path, monkeypatch) -> None:
+    """F1/F2: sin --output, cada corrida escribe su JSONL timestamped (crash-safe)."""
+    from apps.market.management.commands import sweep_sec as cmd
+
+    _patch_ingest_ok(monkeypatch)
+    _seed_joya("JOYA")
+    sweeps_dir = tmp_path / "sweeps"
+    monkeypatch.setattr(cmd, "SWEEPS_DIR", sweeps_dir)
+
+    out1 = StringIO()
+    call_command("sweep_sec", stdout=out1)
+    files = list(sweeps_dir.glob("sweep_*.jsonl"))
+    assert len(files) == 1
+    assert "JOYA" in files[0].read_text()
+    assert "Supervivientes →" in out1.getvalue()
+
+    # Segunda corrida: archivo nuevo, sin append sobre el anterior.
+    call_command("sweep_sec", stdout=StringIO())
+    assert len(list(sweeps_dir.glob("sweep_*.jsonl"))) == 2
