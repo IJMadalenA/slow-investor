@@ -26,6 +26,7 @@ from apps.core.api import HealthIngestionOut
 from apps.core.services import ingestion_telemetry, pipeline
 from apps.filings.api import FilingContextOut
 from apps.filings.models import Company, InsiderTransaction
+from apps.market.models import DividendPayment
 from django.db.models import Count, Sum
 from apps.filings.services import document as document_svc
 from apps.fundamentals.api import RatiosOut
@@ -350,6 +351,23 @@ def get_insider_activity(ticker: str, days: int = 90) -> dict:
         "recent": recent,
         "quant_note": conviction_note(company.ticker, days=days),
     }
+
+
+@mcp.tool()
+def get_dividend_profile(ticker: str) -> dict:
+    """Columna vertebral de dividendos (Fase 45): racha de años consecutivos
+    de subida, etiqueta (King/Aristócrata/Grower), payout ratio sobre EPS y
+    totales anuales. Sin historial → 'Sin dividendo' (no es error)."""
+    from apps.market.services import dividends as dividends_svc
+
+    company = _company(ticker)
+    profile = dividends_svc.dividend_profile(company)
+    payments = DividendPayment.objects.filter(company=company).order_by("-ex_date")[:12]
+    profile["recent_payments"] = [
+        {"ex_date": str(row.ex_date), "amount": row.amount} for row in payments
+    ]
+    profile["quant_note"] = dividends_svc.dividend_note(company.ticker)
+    return profile
 
 
 class EvaluateOut(BaseModel):

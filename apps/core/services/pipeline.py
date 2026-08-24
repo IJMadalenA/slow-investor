@@ -70,6 +70,7 @@ def ensure_data(ticker: str) -> list[str]:
     from apps.filings.services.ingestion import ingest_company
     from apps.filings.services.insider import ingest_insiders
     from apps.fundamentals.services.statements import ingest_statements
+    from apps.market.services.dividends import ingest_dividends
     from apps.market.services.prices import ingest_prices
 
     steps = [
@@ -80,6 +81,7 @@ def ensure_data(ticker: str) -> list[str]:
         ("prices", lambda: ingest_prices(symbol)),
         ("10-K context", lambda: get_latest_annual_context(symbol)),
         ("insiders", lambda: ingest_insiders(symbol)),
+        ("dividends", lambda: ingest_dividends(symbol)),
     ]
     errors = run_ingest_steps(symbol, steps)
     if errors:

@@ -275,9 +275,11 @@ def _quant_data(ticker: str) -> str:
     lines = [f"TICKER: {ticker.upper()}"]
     from apps.filings.services.insider import conviction_note
     from apps.fundamentals.services.sector_profile import sector_note_for
+    from apps.market.services.dividends import dividend_note
 
     lines.append(sector_note_for(company))
     lines.append(conviction_note(ticker))
+    lines.append(dividend_note(ticker))
     if is_financial_sic(company.sic):
         return _bank_data_lines(company, lines)
     snapshot = scoring_snapshot(company)

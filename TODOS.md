@@ -154,9 +154,12 @@ precio objetivo fusionadas: es un mismo cálculo). Orden por ROI.
 - **Limitaciones v1 documentadas:** no distingue planes 10b5-1 (requiere footnotes); filings multi-owner toman solo el primer reportingOwner. `row_index` = posición real en la Table I del XML (no del subconjunto filtrado): evolucionar el filtro nunca reasigna índices ya persistidos — semántica fijada por test.
 - **Evolución natural:** si el scorecard F40 correlaciona insider-buying con hits → modificador determinista en proposal.py (Opción B, basada en evidencia).
 
-### Fase 45: Columna vertebral de dividendos — [OPEN]
-- **What:** Historial vía yfinance: años de crecimiento consecutivos, payout ratio, aristócratas.
-- **Why:** El dividendo creciente es ~40% del retorno total a largo plazo; hoy el sistema lo ignora salvo yield puntual.
+### Fase 45: Columna vertebral de dividendos — [DONE]
+- **What:** Historial de pagos (ex-date, amount split-adjusted), años consecutivos de subida, payout ratio y etiqueta estilo aristócratas, inyectados al Tribunal.
+- **Why:** El dividendo creciente es ~40% del retorno total a largo plazo; el sistema lo ignoraba salvo yield puntual del último FY.
+- **Context:** Modelo `DividendPayment` (unique company+ex_date, patrón DailyPrice). Servicio `apps/market/services/dividends.py`: `obb.equity.fundamental.dividends(provider="yfinance")` SIEMPRE explícito (la prioridad default de openbb empieza por fmp = tier muerto 403), cache 3d, defensa en frontera amount>0. Analítica determinista: totales por año calendario; `streak_years` sobre SOLO años completos (el año en curso no juzga — anti-falso-cortador) y un año sin pagos rompe la continuidad; payout = DPS trailing 365d ÷ diluted_eps último FY (None si EPS ausente/≤0); etiquetas King≥50/Aristócrata≥25/Grower10y/5y/Novato. Paso 8 en `ensure_data` (rutas deliberativas). Línea `DIVIDENDOS:` en `_quant_data`. Superficies: `GET /companies/{ticker}/dividends` + tool MCP `get_dividend_profile`.
+- **Evidence:** tests DB-seeded (racha limpia, recorte que corta, hueco que rompe continuidad, año parcial excluido), ingesta idempotente con fetcher fake (cero red), endpoint 404/200, parser tolerante a fecha/monto basura.
+- **Upgrade path:** cascada de proveedores (tiingo distributions con key) si yfinance falla en producción; modificador determinista en proposal si outcome tracking valida correlación racha↔hits.
 
 ### Fase 46: Briefing compuesto — [OPEN]
 - **What:** Tool MCP `get_company_brief(ticker)`: ratios + scoring + valuation + fair value + veredicto + hit-rate + noticias + propuesta en una respuesta.

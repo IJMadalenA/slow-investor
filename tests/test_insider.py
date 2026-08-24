@@ -208,12 +208,14 @@ def test_ensure_data_runs_insider_step(company: Company, monkeypatch) -> None:
     monkeypatch.setattr("apps.market.services.prices.ingest_prices", ok("prices"))
     monkeypatch.setattr("apps.filings.services.document.get_latest_annual_context", ok("10-K"))
     monkeypatch.setattr("apps.filings.services.insider.ingest_insiders", ok("insiders"))
+    monkeypatch.setattr("apps.market.services.dividends.ingest_dividends", ok("dividends"))
 
     from apps.core.services.pipeline import ensure_data
 
     errors = ensure_data("TEST")
     assert errors == []
-    assert calls[-1] == "insiders"
+    assert calls[-1] == "dividends"  # F45: dividends es el último paso
+    assert "insiders" in calls
 
 
 def test_recent_form4s_filters_form_window_and_cap(company, monkeypatch) -> None:

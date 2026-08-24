@@ -7,7 +7,8 @@ from pydantic import BaseModel, ConfigDict
 
 from apps.core.services.client import PayloadInvalidError, UpstreamError
 from apps.filings.models import Company
-from apps.market.models import DailyPrice
+from apps.market.models import DailyPrice, DividendPayment
+from apps.market.services import dividends as dividends_svc
 from apps.market.services import fair_value as fair_value_svc
 from apps.market.services import prices as prices_svc
 from apps.market.services import valuation as valuation_svc
@@ -114,3 +115,15 @@ def fair_value(request, ticker: str = TickerPath):
     """Ancla de la realidad (F41): precio justo por múltiplos sectoriales + upside."""
     get_object_or_404(Company, ticker=ticker.upper())
     return fair_value_svc.fair_value(ticker)
+
+
+@router.get("/companies/{ticker}/dividends", response=dict)
+def dividends(request, ticker: str = TickerPath):
+    """Columna vertebral de dividendos (F45): pagos + racha + payout."""
+    company = get_object_or_404(Company, ticker=ticker.upper())
+    profile = dividends_svc.dividend_profile(company)
+    payments = DividendPayment.objects.filter(company=company).order_by("-ex_date")[:100]
+    return {
+        **profile,
+        "payments": [{"ex_date": row.ex_date, "amount": row.amount} for row in payments],
+    }
