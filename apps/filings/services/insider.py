@@ -1,0 +1,230 @@
+"""Convicción interna (Fase 44): compras open-market de insiders vía Form 4.
+
+Cadena soberana SEC, cero dependencias nuevas:
+    submissions/CIK.json → filings form="4" recientes → primary_doc.xml
+    → Table I filtrada: código 'P' (open market), adquirido, precio > 0.
+
+El código 'A' queda EXCLUIDO por diseño: es "Grant/award Rule 16b-3"
+(concesiones exentas de compensación), no compra con dinero propio.
+Nunca lanza: XML corrupto o filing inaccesible = warning y skip (regla de la casa).
+"""
+
+from __future__ import annotations
+
+import logging
+import xml.etree.ElementTree as ET
+from datetime import date, timedelta
+from typing import Any
+
+import httpx
+from django.db.models import Count, Sum
+
+from apps.core.services.client import fetch_cached
+from apps.filings.models import Company, InsiderTransaction
+from apps.filings.services.document import SEC_USER_AGENT
+
+logger = logging.getLogger(__name__)
+
+SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK{cik:010d}.json"
+ARCHIVE_URL = "https://www.sec.gov/Archives/edgar/data/{cik_int}/{accession_nodash}/{doc}"
+LOOKBACK_DAYS = 90
+MAX_FILINGS = 50
+SUBMISSIONS_TTL = 6 * 3600
+XML_TTL = 30 * 86_400  # un filing archivado es inmutable
+
+
+def _fetch_json(url: str) -> dict[str, Any]:
+    resp = httpx.get(url, headers=SEC_USER_AGENT, timeout=30.0)
+    resp.raise_for_status()
+    return resp.json()
+
+
+def _fetch_xml(url: str) -> bytes:
+    resp = httpx.get(url, headers=SEC_USER_AGENT, timeout=30.0)
+    resp.raise_for_status()
+    return resp.content
+
+
+def _recent_form4s(cik: str | None, today: date) -> list[dict[str, str]]:
+    """Form 4 dentro del lookback: [{accession, document, filed}]."""
+    if not cik:
+        return []
+    payload = fetch_cached(
+        f"sec:submissions:{int(str(cik)):010d}",
+        lambda: _fetch_json(SUBMISSIONS_URL.format(cik=int(cik))),
+        ttl=SUBMISSIONS_TTL,
+    )
+    recent = payload.get("filings", {}).get("recent", {})
+    forms = recent.get("form", [])
+    accessions = recent.get("accessionNumber", [])
+    documents = recent.get("primaryDocument", [])
+    filed_list = recent.get("filingDate", [])
+    cutoff = today - timedelta(days=LOOKBACK_DAYS)
+    out: list[dict[str, str]] = []
+    for form, accession, document, filed in zip(
+        forms, accessions, documents, filed_list, strict=False
+    ):
+        if form != "4":
+            continue
+        try:
+            filing_date = date.fromisoformat(filed)
+        except (TypeError, ValueError):
+            continue
+        if filing_date < cutoff or not document or not accession:
+            continue
+        out.append({"accession": accession, "document": document, "filed": filed})
+        if len(out) >= MAX_FILINGS:
+            break
+    return out
+
+
+def _value_of(node: ET.Element | None, local_name: str) -> str:
+    """Texto del primer descendiente cuyo tag termina en local_name."""
+    for el in node.iter() if node is not None else []:
+        if el.tag == local_name or el.tag.endswith("}" + local_name):
+            return (el.text or "").strip()
+    return ""
+
+
+def _num_value(node: ET.Element | None, local_name: str) -> float | None:
+    raw = _value_of(node, local_name)
+    try:
+        return float(raw)
+    except ValueError:
+        return None
+
+
+def parse_form4(xml_bytes: bytes) -> list[dict[str, Any]]:
+    """Compras P válidas del ownership.xml. [] si corrupto o nada pasa el filtro."""
+    try:
+        root = ET.fromstring(xml_bytes)
+    except ET.ParseError:
+        logger.warning("Form 4 XML corrupto: skip", exc_info=True)
+        return []
+
+    name = ""
+    role = ""
+    flags = {"is_director": False, "is_officer": False, "is_ten_pct": False}
+    owner_nodes = [
+        el
+        for el in root.iter()
+        if el.tag.endswith("reportingOwner") and not el.tag.endswith("reportingOwnerId")
+    ]
+    for owner in owner_nodes[:1]:
+        ident = next((el for el in owner.iter() if el.tag.endswith("reportingOwnerId")), None)
+        if ident is not None:
+            name = _value_of(ident, "reportingOwnerName")
+        rel = next(
+            (el for el in owner.iter() if el.tag.endswith("reportingOwnerRelationship")),
+            None,
+        )
+        if rel is not None:
+            flags["is_director"] = _value_of(rel, "isDirector").lower() == "true"
+            flags["is_officer"] = _value_of(rel, "isOfficer").lower() == "true"
+            flags["is_ten_pct"] = _value_of(rel, "isTenPercentOwner").lower() == "true"
+            role = _value_of(rel, "officerTitle")
+
+    transactions: list[dict[str, Any]] = []
+    table = next((el for el in root.iter() if el.tag.endswith("nonDerivativeTable")), None)
+    index = 0
+    for tx in table.iter() if table is not None else []:
+        if not (tx.tag.endswith("nonDerivativeTransaction")):
+            continue
+        row_index = index
+        index += 1
+        code = _value_of(tx, "transactionCode").upper()
+        acq_node = next(
+            (el for el in tx.iter() if el.tag.endswith("transactionAcquiredDisposedCode")),
+            None,
+        )
+        acquired = _value_of(acq_node, "value").upper()
+        shares_node = next((el for el in tx.iter() if el.tag.endswith("transactionShares")), None)
+        price_node = next((el for el in tx.iter() if el.tag.endswith("pricePerShare")), None)
+        shares = _num_value(shares_node, "value")
+        price = _num_value(price_node, "value")
+        if code != "P" or acquired not in ("", "A"):
+            continue
+        if shares is None or shares <= 0 or price is None or price <= 0:
+            continue
+        raw_date = _value_of(
+            next((el for el in tx.iter() if el.tag.endswith("transactionDate")), None), "value"
+        )
+        try:
+            tdate = date.fromisoformat(raw_date[:10])
+        except ValueError:
+            continue
+        transactions.append(
+            {
+                "row_index": row_index,
+                "transaction_date": tdate,
+                "reporter_name": name,
+                "reporter_role": role,
+                **flags,
+                "security_title": _value_of(
+                    next(el for el in tx.iter() if el.tag.endswith("securityTitle")), "value"
+                ),
+                "shares": shares,
+                "price_per_share": price,
+                "total_value": round(shares * price, 2),
+            }
+        )
+    return transactions
+
+
+def conviction_note(ticker: str, days: int = LOOKBACK_DAYS) -> str:
+    """Línea CONVICCIÓN INTERNA para el contexto del Quant (F44). Vacía sin ticker."""
+    company = Company.objects.filter(ticker=ticker.strip().upper()).first()
+    if company is None:
+        return ""
+    since = date.today() - timedelta(days=days)
+    rows = InsiderTransaction.objects.filter(company=company, transaction_date__gte=since)
+    agg = rows.aggregate(count=Count("id"), value=Sum("total_value"))
+    if not agg["count"]:
+        return f"CONVICCIÓN INTERNA (Form 4, últimos {days}d): sin compras open-market registradas."
+    roles = rows.values("reporter_role").annotate(value=Sum("total_value")).order_by("-value")[:3]
+    detail = ", ".join(
+        f"{r['reporter_role'] or 'sin cargo'} ${r['value'] or 0:,.0f}" for r in roles
+    )
+    return (
+        f"CONVICCIÓN INTERNA (Form 4, últimos {days}d): {agg['count']} compras "
+        f"código-P por ${agg['value'] or 0:,.0f} totales ({detail})."
+    )
+
+
+def ingest_insiders(ticker: str) -> dict[str, int]:
+    """Ingresa las compras P recientes de los insiders de un ticker. Nunca lanza."""
+    company = Company.objects.filter(ticker=ticker.strip().upper()).first()
+    if company is None or not company.cik:
+        return {"created": 0, "updated": 0, "filings_seen": 0}
+    today = date.today()
+    filings = _recent_form4s(company.cik, today)
+    created = updated = 0
+    for entry in filings:
+        nodash = entry["accession"].replace("-", "")
+        url = ARCHIVE_URL.format(
+            cik_int=int(str(company.cik)), accession_nodash=nodash, doc=entry["document"]
+        )
+        try:
+            xml_bytes = fetch_cached(
+                f"sec:form4:{nodash}", lambda u=url: _fetch_xml(u), ttl=XML_TTL
+            )
+        except Exception:
+            logger.warning(
+                "%s - Form 4 %s inaccesible: skip", ticker, entry["accession"], exc_info=True
+            )
+            continue
+        for row in parse_form4(xml_bytes):
+            _, created_flag = InsiderTransaction.objects.update_or_create(
+                accession_number=entry["accession"],
+                row_index=row.pop("row_index"),
+                defaults={
+                    "company": company,
+                    "filing_date": date.fromisoformat(entry["filed"]),
+                    **row,
+                },
+            )
+            if created_flag:
+                created += 1
+            else:
+                updated += 1
+    return {"created": created, "updated": updated, "filings_seen": len(filings)}

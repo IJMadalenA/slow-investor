@@ -273,9 +273,11 @@ def _quant_data(ticker: str) -> str:
     if company is None:
         raise TribunalError(f"ticker no ingerido: {ticker}")
     lines = [f"TICKER: {ticker.upper()}"]
+    from apps.filings.services.insider import conviction_note
     from apps.fundamentals.services.sector_profile import sector_note_for
 
     lines.append(sector_note_for(company))
+    lines.append(conviction_note(ticker))
     if is_financial_sic(company.sic):
         return _bank_data_lines(company, lines)
     snapshot = scoring_snapshot(company)

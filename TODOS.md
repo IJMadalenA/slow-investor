@@ -147,9 +147,12 @@ precio objetivo fusionadas: es un mismo cálculo). Orden por ROI.
 - **Evidence:** tests de miss real (BUY alpha negativo → evento+❌), SELL acertado (✅ sin alerta de miss), idempotencia del endpoint (segunda llamada: 0 medidos, 0 alertas), workflow validado por el test estructural de n8n.
 - **Pendiente operativo:** importar `06_score_verdicts.json` a la instancia n8n viva y activarlo (fuera del diff).
 
-### Fase 44: Convicción interna (Form 4) — [OPEN]
-- **What:** Ingesta de insider transactions SEC (XML gratuito), cruce con veredictos y precios.
-- **Why:** Directores comprando con dinero propio = señal de convicción clásica; complementa HIDDEN BUY.
+### Fase 44: Convicción interna (Form 4) — [DONE]
+- **What:** Ingesta de compras open-market de insiders (SEC Form 4 XML, código 'P' con precio > 0), cruce con veredictos y exposición a subagentes.
+- **Why:** Directores comprando con dinero propio = señal de convicción clásica; complementa HIDDEN BUY con hechos, no promesas.
+- **Context:** Modelo `InsiderTransaction` (unique accession+row_index; índice company+fecha). Servicio `apps/filings/services/insider.py`: cadena `submissions/CIK.json` (TTL 6h) → `primary_doc.xml` (TTL 30d, filing inmutable), parser stdlib ElementTree tolerante a namespaces. Filtro dogmático: SOLO código 'P'; el 'A' del brief quedó EXCLUIDO tras verificación empírica (es Grant Rule 16b-3 = concesiones exentas, no compra). Paso 7 en `ensure_data` (solo rutas deliberativas: hunt/monitor/evaluate/mcp — el sweep cuantitativo no paga el coste). Integración vía Opción A: línea CONVICCIÓN INTERNA en `_quant_data` junto al perfil sectorial (precedente `sector_note_for`). Superficies: `GET /companies/{ticker}/insiders?days=90` + tool MCP `get_insider_activity`. Limitación v1 documentada: no distingue planes 10b5-1 (requiere footnotes).
+- **Evidence:** tests con ownership.xml sintético (P conservado, A@$0 y venta S excluidos, multi-owner), idempotencia update_or_create, paso 7 en pipeline, nota de convicción con/sin actividad.
+- **Evolución natural:** si el scorecard F40 correlaciona insider-buying con hits → modificador determinista en proposal.py (Opción B, basada en evidencia).
 
 ### Fase 45: Columna vertebral de dividendos — [OPEN]
 - **What:** Historial vía yfinance: años de crecimiento consecutivos, payout ratio, aristócratas.

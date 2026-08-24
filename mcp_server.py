@@ -10,7 +10,7 @@ import argparse
 import os
 import re
 import secrets
-from datetime import date
+from datetime import date, timedelta
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings.development")
 
@@ -25,7 +25,8 @@ from pydantic import BaseModel
 from apps.core.api import HealthIngestionOut
 from apps.core.services import ingestion_telemetry, pipeline
 from apps.filings.api import FilingContextOut
-from apps.filings.models import Company
+from apps.filings.models import Company, InsiderTransaction
+from django.db.models import Count, Sum
 from apps.filings.services import document as document_svc
 from apps.fundamentals.api import RatiosOut
 from apps.fundamentals.models import Statement
@@ -314,6 +315,41 @@ def get_position_proposal(ticker: str) -> ProposalOut:
     histórico del nivel y ancla de fair value con upside (Fase 41).
     Solo lectura: nunca escribe en la cartera."""
     return ProposalOut(**proposal.position_proposal(ticker))
+
+
+@mcp.tool()
+def get_insider_activity(ticker: str, days: int = 90) -> dict:
+    """Convicción interna (Fase 44): compras open-market Form 4 (código P)
+    de directivos en los últimos N días. Devuelve agregado (compras, valor
+    total, desglose por cargo) + últimas transacciones. Sin registros →
+    agregado en cero (no es error)."""
+    from apps.filings.services.insider import conviction_note
+
+    company = _company(ticker)
+    since = date.today() - timedelta(days=max(days, 1))
+    rows = InsiderTransaction.objects.filter(company=company, transaction_date__gte=since).order_by(
+        "-transaction_date"
+    )
+    agg = rows.aggregate(count=Count("id"), value=Sum("total_value"))
+    recent = [
+        {
+            "transaction_date": str(row.transaction_date),
+            "reporter": row.reporter_name,
+            "role": row.reporter_role,
+            "shares": row.shares,
+            "price_per_share": row.price_per_share,
+            "total_value": row.total_value,
+        }
+        for row in rows[:10]
+    ]
+    return {
+        "ticker": company.ticker,
+        "days": days,
+        "purchases_count": agg["count"] or 0,
+        "total_value_usd": float(agg["value"] or 0),
+        "recent": recent,
+        "quant_note": conviction_note(company.ticker, days=days),
+    }
 
 
 class EvaluateOut(BaseModel):

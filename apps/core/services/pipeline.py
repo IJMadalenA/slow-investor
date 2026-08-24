@@ -68,6 +68,7 @@ def ensure_data(ticker: str) -> list[str]:
         return [f"bloqueo estructural: {structural}"]
     from apps.filings.services.document import get_latest_annual_context
     from apps.filings.services.ingestion import ingest_company
+    from apps.filings.services.insider import ingest_insiders
     from apps.fundamentals.services.statements import ingest_statements
     from apps.market.services.prices import ingest_prices
 
@@ -78,6 +79,7 @@ def ensure_data(ticker: str) -> list[str]:
         ("financials annual", lambda: ingest_statements(symbol, "cash", period="annual")),
         ("prices", lambda: ingest_prices(symbol)),
         ("10-K context", lambda: get_latest_annual_context(symbol)),
+        ("insiders", lambda: ingest_insiders(symbol)),
     ]
     errors = run_ingest_steps(symbol, steps)
     if errors:

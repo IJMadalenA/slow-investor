@@ -25,6 +25,7 @@ def ingest_calls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     )
     monkeypatch.setattr("apps.market.services.prices.ingest_prices", ok("prices"))
     monkeypatch.setattr("apps.filings.services.document.get_latest_annual_context", ok("10-K"))
+    monkeypatch.setattr("apps.filings.services.insider.ingest_insiders", ok("insiders"))
     return calls
 
 
@@ -39,16 +40,17 @@ def test_ensure_data_happy_path_runs_all_steps_in_order(ingest_calls, funnel_log
         "statements:cash",
         "prices",
         "10-K",
+        "insiders",
     ]
     messages = [r.message for r in funnel_logs.records if r.message.startswith("MSFT")]
     assert "MSFT - Ingesta OK: filings" in messages
-    assert "MSFT - Ingesta completa (6/6 pasos)" in messages
+    assert "MSFT - Ingesta completa (7/7 pasos)" in messages
     assert all(r.levelname == "INFO" for r in funnel_logs.records)
     # Fase 37.3: telemetría de corrida persistida
     from apps.core.models import IngestionRun
 
     run = IngestionRun.objects.get(ticker="MSFT")
-    assert run.ok_steps == 6
+    assert run.ok_steps == 7
     assert run.corrupt_rejections == 0
 
 
@@ -74,6 +76,7 @@ def test_ensure_data_partial_failure_collects_error_and_continues(monkeypatch, f
 
     monkeypatch.setattr("apps.market.services.prices.ingest_prices", boom_prices)
     monkeypatch.setattr("apps.filings.services.document.get_latest_annual_context", ok("10-K"))
+    monkeypatch.setattr("apps.filings.services.insider.ingest_insiders", ok("insiders"))
 
     errors = ensure_data("ROTO")
     assert errors == ["prices: yfinance caído"]
@@ -83,16 +86,17 @@ def test_ensure_data_partial_failure_collects_error_and_continues(monkeypatch, f
         "statements:balance",
         "statements:cash",
         "10-K",
+        "insiders",
     ]
     messages = [r.message for r in funnel_logs.records if r.message.startswith("ROTO")]
     assert "ROTO - Ingesta fallida en prices: yfinance caído" in messages
-    assert "ROTO - Ingesta incompleta (5/6 pasos OK)" in messages
+    assert "ROTO - Ingesta incompleta (6/7 pasos OK)" in messages
     failed = [r for r in funnel_logs.records if "Ingesta fallida" in r.message]
     assert all(r.levelname == "ERROR" for r in failed)
     from apps.core.models import IngestionRun
 
     run = IngestionRun.objects.get(ticker="ROTO")
-    assert run.ok_steps == 5
+    assert run.ok_steps == 6  # filings+3 statements+10-K+insiders; prices falló
     assert "financials annual" not in run.errors or "prices" in run.errors
 
 
@@ -105,6 +109,7 @@ def test_ensure_data_total_failure_lists_all_labels(monkeypatch) -> None:
     monkeypatch.setattr("apps.fundamentals.services.statements.ingest_statements", boom)
     monkeypatch.setattr("apps.market.services.prices.ingest_prices", boom)
     monkeypatch.setattr("apps.filings.services.document.get_latest_annual_context", boom)
+    monkeypatch.setattr("apps.filings.services.insider.ingest_insiders", boom)
 
     errors = ensure_data("MUERTO")
     labels = [e.split(":")[0] for e in errors]
@@ -115,6 +120,7 @@ def test_ensure_data_total_failure_lists_all_labels(monkeypatch) -> None:
         "financials annual",
         "prices",
         "10-K context",
+        "insiders",
     ]
 
 
@@ -133,6 +139,7 @@ def test_ensure_data_counts_corrupt_rejections(monkeypatch) -> None:
     monkeypatch.setattr("apps.fundamentals.services.statements.ingest_statements", buda_income)
     monkeypatch.setattr("apps.market.services.prices.ingest_prices", lambda t, **k: None)
     monkeypatch.setattr("apps.filings.services.document.get_latest_annual_context", lambda t: None)
+    monkeypatch.setattr("apps.filings.services.insider.ingest_insiders", lambda t: None)
 
     errors = ensure_data("BUDA")
     assert sum("shares implausibles" in e for e in errors) == 3  # income+balance+cash

@@ -107,3 +107,43 @@ class IngestionBlock(TimeStampedUUIDModel):
 
     def __str__(self) -> str:
         return f"{self.ticker}: {self.reason}"
+
+
+class InsiderTransaction(TimeStampedUUIDModel):
+    """Compra open-market de un insider (Fase 44: convicción interna).
+
+    Solo Transaction Code 'P' con precio > 0: la única compra con dinero
+    propio a precio de mercado. Grants ('A'), ejercicios ('M'), ventas (S)
+    y retenciones fiscales (F) quedan fuera por diseño.
+    Idempotente por (accession_number, row_index).
+    """
+
+    company = models.ForeignKey(
+        Company, on_delete=models.CASCADE, related_name="insider_transactions"
+    )
+    accession_number = models.CharField(max_length=32)
+    row_index = models.PositiveSmallIntegerField()
+    transaction_date = models.DateField(null=True, blank=True)
+    filing_date = models.DateField(null=True, blank=True)
+    reporter_name = models.CharField(max_length=255)
+    reporter_role = models.CharField(max_length=255, blank=True, default="")
+    is_director = models.BooleanField(default=False)
+    is_officer = models.BooleanField(default=False)
+    is_ten_pct = models.BooleanField(default=False)
+    security_title = models.CharField(max_length=128, blank=True, default="")
+    shares = models.FloatField(null=True, blank=True)
+    price_per_share = models.FloatField(null=True, blank=True)
+    total_value = models.FloatField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-transaction_date", "-filing_date"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["accession_number", "row_index"],
+                name="uniq_insider_accession_row",
+            )
+        ]
+        indexes = [models.Index(fields=["company", "-transaction_date"])]
+
+    def __str__(self) -> str:
+        return f"{self.company.ticker} {self.reporter_name} P {self.shares}@{self.price_per_share}"

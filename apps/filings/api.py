@@ -12,7 +12,7 @@ from ninja.errors import HttpError
 from pydantic import BaseModel, ConfigDict
 
 from apps.core.services.client import PayloadInvalidError, UpstreamError
-from apps.filings.models import Company, Filing
+from apps.filings.models import Company, Filing, InsiderTransaction
 from apps.filings.services import document as document_svc
 from apps.filings.services.ingestion import ingest_company
 
@@ -110,3 +110,49 @@ def latest_10k_context(request: HttpRequest, ticker: str = TickerPath) -> Filing
     except document_svc.FilingNotFoundError:
         raise HttpError(404, f"sin 10-K/20-F ingerido para {ticker.upper()}") from None
     return FilingContextOut(**document_svc.filing_context_to_dict(ctx))
+
+
+class InsiderOut(BaseModel):
+    transaction_date: date | None
+    filing_date: date | None
+    reporter_name: str
+    reporter_role: str
+    is_director: bool
+    is_officer: bool
+    is_ten_pct: bool
+    shares: float | None
+    price_per_share: float | None
+    total_value: float | None
+
+
+@router.get("/companies/{ticker}/insiders", response=list[InsiderOut])
+def insiders(
+    request,
+    ticker: str = TickerPath,
+    days: int = Query(default=90),  # ty: ignore[call-non-callable]
+) -> list[InsiderOut]:
+    """Compras open-market de insiders (código P) en los últimos N días (F44)."""
+    company = get_object_or_404(Company, ticker=ticker.upper())
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    since = timezone.now().date() - timedelta(days=max(days, 1))
+    rows = InsiderTransaction.objects.filter(company=company, transaction_date__gte=since).order_by(
+        "-transaction_date"
+    )[:50]
+    return [
+        InsiderOut(
+            transaction_date=row.transaction_date,
+            filing_date=row.filing_date,
+            reporter_name=row.reporter_name,
+            reporter_role=row.reporter_role,
+            is_director=row.is_director,
+            is_officer=row.is_officer,
+            is_ten_pct=row.is_ten_pct,
+            shares=row.shares,
+            price_per_share=row.price_per_share,
+            total_value=row.total_value,
+        )
+        for row in rows
+    ]
