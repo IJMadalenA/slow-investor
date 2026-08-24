@@ -42,3 +42,12 @@ def company_brief(request, ticker: str, days: int = 90):
 
     get_object_or_404(Company, ticker=ticker.upper())
     return compose(ticker, days=days)
+
+
+@router.post("/reports/weekly", response=dict)
+def weekly_report(request):
+    """Informe semanal (F47): digest de embudo, veredictos/drift, outcomes y
+    joyas → Telegram. Disparo n8n lunes 10:00 o CLI/curl manual."""
+    from apps.core.services.weekly_report import run_weekly_report
+
+    return run_weekly_report()

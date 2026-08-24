@@ -168,6 +168,10 @@ precio objetivo fusionadas: es un mismo cálculo). Orden por ROI.
 - **Evidence:** tests de brief completo (12 secciones), rationale recortado con ellipsis, degradaciones aisladas (sin veredictos/statements/precios/SearXNG caído), endpoint 200/404.
 - **Nota:** ty cazó un import roto (`apps.core.services.outcomes` inexistente — build_scorecard vive en supply_chain) que los tests no habían ejercitado aún.
 
-### Fase 47: Informe semanal n8n — [OPEN]
-- **What:** Workflow lunes 08:00: batida incremental + top supervivientes + scorecard + drift → resumen Telegram.
-- **Why:** Todas las piezas existen; falta orquestación para consumo pasivo.
+### Fase 47: Informe semanal n8n — [DONE]
+- **What:** Workflow lunes 10:00 → `POST /api/v1/reports/weekly` → digest Telegram: embudo 7d, veredictos con drift, outcome tracking semanal, joyas de la semana y scorecard por source.
+- **Why:** Consumo pasivo del sistema: el inversor abre Telegram el lunes y sabe qué pasó sin ejecutar nada.
+- **Context:** `apps/core/services/weekly_report.py`: payload + formato + envío (vía única CLI/curl/n8n). Drift semanal = primer veredicto de la ventana de cada empresa vs su último veredicto previo a la ventana. **Deuda de F42 saldada**: modelo `SweepSurvivor` (unique company+swept_at) — sweep_sec persiste ahora cada joya en DB además del JSONL; re-barridas del mismo día actualizan, no duplican. El informe es DIGEST puro: no dispara barridas (13h inviables en HTTP; los lotes --offset/--chunk siguen siendo operación manual o cron aparte). Cron lunes 10:00 (servidor personal, coherente con F43).
+- **Evidence:** tests de drift BUY→SELL detectado, semana vacía silenciosa pero completa, joyas ordenadas por FCF, Telegram capturado, endpoint 200, workflow validado por el test estructural n8n.
+- **Pendiente operativo:** importar `07_weekly_report.json` a la instancia n8n viva y activarlo.
+- **Depends:** Nada. Roadmap F41-F47 COMPLETO.

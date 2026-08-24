@@ -30,6 +30,7 @@ from apps.filings.models import Company, IngestionBlock
 from apps.filings.services.block_ledger import blocked_reason
 from apps.filings.services.ingestion import ingest_company
 from apps.fundamentals.services.statements import ingest_statements
+from apps.market.models import SweepSurvivor
 from apps.market.services.prices import ingest_prices
 from apps.market.services.screener import _db_metrics, _passes_filters
 
@@ -137,6 +138,17 @@ class Command(BaseCommand):
                     survivors.append(row)
                     handle.write(json.dumps(row, ensure_ascii=False) + "\n")
                     handle.flush()
+                    # F47: joya consultable desde DB (informe semanal).
+                    SweepSurvivor.objects.update_or_create(
+                        company=company,
+                        swept_at=dj_timezone.now().date(),
+                        defaults={
+                            "fcf_yield": metrics.get("fcfYieldTTM"),
+                            "debt_to_equity": metrics.get("debtToEquityTTM"),
+                            "revenue_growth": metrics.get("revenueGrowthTTMYoy"),
+                            "gross_margin": metrics.get("grossProfitMarginTTM"),
+                        },
+                    )
             next_offset = min(end, len(universe))
             done = next_offset >= len(universe)
             self._summary(console, processed, failed, skipped_blocked, skipped_fresh, survivors)

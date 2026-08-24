@@ -48,3 +48,28 @@ class DividendPayment(TimeStampedUUIDModel):
 
     def __str__(self) -> str:
         return f"{self.company.ticker} {self.ex_date} {self.amount}"
+
+
+class SweepSurvivor(TimeStampedUUIDModel):
+    """Superviviente del firewall en una barrida (F42/F47): joya consultable.
+
+    Persiste lo que antes vivía solo en JSONL efímero. Unique
+    (company, swept_at): re-barridas del mismo día actualizan, no duplican.
+    """
+
+    company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name="sweep_survivors")
+    swept_at = models.DateField()
+    fcf_yield = models.FloatField(null=True, blank=True)
+    debt_to_equity = models.FloatField(null=True, blank=True)
+    revenue_growth = models.FloatField(null=True, blank=True)
+    gross_margin = models.FloatField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-swept_at", "-fcf_yield"]
+        constraints = [
+            models.UniqueConstraint(fields=["company", "swept_at"], name="uniq_sweep_company_day")
+        ]
+        indexes = [models.Index(fields=["-swept_at"])]
+
+    def __str__(self) -> str:
+        return f"{self.company.ticker} {self.swept_at} FCF={self.fcf_yield}"
