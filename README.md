@@ -97,6 +97,8 @@ python manage.py monitor                          # Portfolio Monitor: tribunal 
 python manage.py evaluate --ticker MSFT           # francontirador: tribunal + expansión de rationale
 python manage.py score_verdicts                   # outcome tracking: veredictos vs mercado (--months 6)
 python manage.py refresh_golden_set               # golden set dinámico: propone, --write añade
+python manage.py sweep_sec                        # Caza Total F42: universo SEC completo, reanudable
+python manage.py sweep_sec --offset 3000 --chunk 1000   # lote nocturno (n8n cron)
 ```
 
 `fetch_sec_tickers` usa `company_tickers_exchange.json` de la SEC (gratis, sin key)

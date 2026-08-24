@@ -134,10 +134,11 @@ precio objetivo fusionadas: es un mismo cálculo). Orden por ROI.
 - **Context:** `apps/market/services/fair_value.py`: agrupación por SIC-2 (soberano, cubre todo el universo SEC), medianas cacheadas 24h sobre escaneo de hasta 400 empresas sin red, mínimo 8 muestras válidas (sin ancla no hay precio inventado), el ticker evaluado se EXCLUYE de su propia mediana. Fair value = mediana de 3 anclas independientes (FCF yield, P/E y EV/EBITDA sectoriales aplicados a los fundamentales); 1 ancla → warning de baja confianza; financieros (`is_financial_sic`) sin ancla por dogmática de la casa. Endpoint `GET /companies/{ticker}/fair-value`. Integrado en `get_position_proposal`: campos `fair_value_price`, `upside_pct`, `vs_sector` + warning automático "comprando sobre fair value" cuando acción BUY con upside negativo.
 - **Evidence:** tests DB-seeded con sector sintético de múltiplos exactos (PE 10-18 → mediana 14; EV/EBITDA 5-13 → 9; yield 4-12% → 8%); fair_value.py 99%, proposal.py 100%.
 
-### Fase 42: Caza total (universo SEC completo) — [OPEN]
-- **What:** Batidas por lotes sobre las ~10k entidades SEC ya mapeadas, no solo S&P 400/600.
-- **Why:** Las micro/small caps fuera de índices son el coto deep value real; multiplica ×10 la superficie de caza con el embudo ya blindado (ledger + BUDA + telemetría).
-- **Depends:** Runner por chunks con reanudación y cortesía SEC; cero código de fondo nuevo.
+### Fase 42: Caza total (universo SEC completo) — [DONE]
+- **What:** Batida del universo SEC completo elegible (~10k entidades, no solo S&P 400/600), por lotes reanudables.
+- **Why:** Las micro/small caps fuera de índices son el coto deep value real; multiplica la superficie de caza con el embudo blindado (ledger + BUDA + telemetría).
+- **Context:** `full_local_universe()` en `apps/core/utils/universe.py`: enumeración COMPLETA (sin azar) de Nasdaq/NYSE con CIK, filtros estructurales compartidos con dump_universe (elegibilidad movida a su hogar natural), orden determinista por ticker. Comando `sweep_sec`: short-circuit por ledger ANTES de tocar red (corrige hueco: screen_from_universe no consultaba el bloqueo estructural), skip por telemetría fresca (`--fresh-days 7`: última corrida OK <N días = no retrabajar; crash-safe sin tablas nuevas), rebanadas `--offset/--chunk` estables para lotes nocturnos n8n, supervivientes en JSONL incremental (`--output`, flush línea a línea) + TXT plano (`--survivors-file`) para tubería directa a `hunt --universe-file`. Firewall intacto en primera campaña; ajuste de filtros pendiente de evidencia real de micro-caps.
+- **Depends:** Nada.
 
 ### Fase 43: Aprendizaje autónomo — [OPEN]
 - **What:** `score_verdicts` en cron diario n8n + alerta Telegram cuando un outcome vence con hit=false.
