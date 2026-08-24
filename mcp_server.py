@@ -299,6 +299,9 @@ class ProposalOut(BaseModel):
     headroom_pct: float
     hit_rate_level: float | None
     level_samples: int
+    fair_value_price: float | None
+    upside_pct: float | None
+    vs_sector: dict
     warnings: list[str]
     rationale: str
 
@@ -307,8 +310,9 @@ class ProposalOut(BaseModel):
 def get_position_proposal(ticker: str) -> ProposalOut:
     """Propuesta de sizing (Fase 40) para el subagente Quant: acción sugerida
     (OPEN_NEW/ADD_DCA/HOLD_OBSERVE/NONE), peso máximo por nivel de veredicto
-    (STRONG_BUY 5% · BUY 3% · SPECULATIVE_BUY 1.5%), guardas Altman y hit-rate
-    histórico del nivel. Solo lectura: nunca escribe en la cartera."""
+    (STRONG_BUY 5% · BUY 3% · SPECULATIVE_BUY 1.5%), guardas Altman, hit-rate
+    histórico del nivel y ancla de fair value con upside (Fase 41).
+    Solo lectura: nunca escribe en la cartera."""
     return ProposalOut(**proposal.position_proposal(ticker))
 
 

@@ -15,6 +15,7 @@ from apps.fundamentals.services.scoring import (
     calculate_altman_z_score,
     scoring_snapshot,
 )
+from apps.market.services import fair_value
 from apps.market.services.prices import latest_price
 from apps.portfolio.models import Position
 from apps.supply_chain.services.outcomes import build_scorecard
@@ -84,6 +85,14 @@ def position_proposal(ticker: str) -> dict[str, Any]:
             suggested = min(cap, max(remaining, 0.0))
 
     card = build_scorecard().get("by_verdict_level", {}).get(verdict.verdict, {})
+
+    fv = fair_value.fair_value(symbol)
+    fair_price = fv.get("fair_price")
+    upside = fv.get("upside_pct")
+    if action in ("OPEN_NEW", "ADD_DCA") and upside is not None and upside < 0:
+        warnings.append(f"comprando sobre fair value (upside {upside:+.1f}%)")
+    warnings.extend(fv.get("warnings", []))
+
     return {
         "ticker": symbol,
         "verdict": verdict.verdict,
@@ -96,6 +105,9 @@ def position_proposal(ticker: str) -> dict[str, Any]:
         "headroom_pct": remaining,
         "hit_rate_level": card.get("hit_rate_pct"),
         "level_samples": card.get("n", 0),
+        "fair_value_price": fair_price,
+        "upside_pct": upside,
+        "vs_sector": fv.get("vs_sector", {}),
         "warnings": warnings,
         "rationale": verdict.rationale,
     }

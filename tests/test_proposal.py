@@ -120,3 +120,43 @@ def test_hit_rate_attached_from_empty_scorecard(company: Company) -> None:
     out = mod.position_proposal("MSFT")
     assert out["hit_rate_level"] is None
     assert out["level_samples"] == 0
+
+
+@pytest.mark.django_db
+def test_fair_value_fields_flow_into_proposal(company: Company, monkeypatch) -> None:
+    record_verdict(_result(verdict="BUY"), source="hunt")
+    monkeypatch.setattr(
+        mod.fair_value,
+        "fair_value",
+        lambda ticker: {
+            "ticker": ticker,
+            "fair_price": 80.0,
+            "upside_pct": 60.0,
+            "vs_sector": {"pe": {"value": 25.0, "sector_median": 14.0}},
+            "warnings": [],
+        },
+    )
+    out = mod.position_proposal("MSFT")
+    assert out["fair_value_price"] == 80.0
+    assert out["upside_pct"] == 60.0
+    assert out["vs_sector"]["pe"]["sector_median"] == 14.0
+    assert not any("fair value" in w for w in out["warnings"])
+
+
+@pytest.mark.django_db
+def test_buy_over_fair_value_warns(company: Company, monkeypatch) -> None:
+    record_verdict(_result(verdict="BUY"), source="hunt")
+    monkeypatch.setattr(
+        mod.fair_value,
+        "fair_value",
+        lambda ticker: {
+            "ticker": ticker,
+            "fair_price": 30.0,
+            "upside_pct": -40.0,
+            "vs_sector": {},
+            "warnings": ["ancla única: precio objetivo de baja confianza"],
+        },
+    )
+    out = mod.position_proposal("MSFT")
+    assert any("comprando sobre fair value" in w for w in out["warnings"])
+    assert any("ancla única" in w for w in out["warnings"])  # hereda warnings del ancla
