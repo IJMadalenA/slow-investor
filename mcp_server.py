@@ -43,8 +43,9 @@ from apps.market.services.news import get_company_news
 from apps.market.services.valuation import valuation_snapshot
 from apps.portfolio.schemas import PositionOut
 from apps.portfolio.services.positions import active_positions
+from apps.portfolio.services import proposal
 from apps.supply_chain.api import VerdictOut
-from apps.supply_chain.services import verdict_store
+from apps.supply_chain.services import outcomes, verdict_store
 from apps.supply_chain.services.extract import (
     LLMError,
     SupplyChainResult,
@@ -275,6 +276,39 @@ def get_ingestion_health() -> HealthIngestionOut:
     """Salud del embudo de ingesta: bloqueos estructurales por razón y
     métricas de corridas 24h/7d (exitosas/fallidas, intercepciones BUDA)."""
     return HealthIngestionOut(**ingestion_telemetry.build_report())
+
+
+@mcp.tool()
+def get_tribunal_scorecard() -> dict:
+    """Precisión histórica del Tribunal (Fase 40): hit-rate y alpha mediano
+    vs equal-weight del universo, por source, nivel de veredicto y modelo.
+    Lee esto antes de fiarte de un veredicto aislado."""
+    return outcomes.build_scorecard()
+
+
+class ProposalOut(BaseModel):
+    ticker: str
+    verdict: str
+    verdict_source: str
+    verdict_age_days: int
+    action: str
+    current_weight_pct: float
+    max_weight_pct: float
+    suggested_weight_pct: float
+    headroom_pct: float
+    hit_rate_level: float | None
+    level_samples: int
+    warnings: list[str]
+    rationale: str
+
+
+@mcp.tool()
+def get_position_proposal(ticker: str) -> ProposalOut:
+    """Propuesta de sizing (Fase 40) para el subagente Quant: acción sugerida
+    (OPEN_NEW/ADD_DCA/HOLD_OBSERVE/NONE), peso máximo por nivel de veredicto
+    (STRONG_BUY 5% · BUY 3% · SPECULATIVE_BUY 1.5%), guardas Altman y hit-rate
+    histórico del nivel. Solo lectura: nunca escribe en la cartera."""
+    return ProposalOut(**proposal.position_proposal(ticker))
 
 
 class EvaluateOut(BaseModel):
