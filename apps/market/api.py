@@ -98,7 +98,18 @@ def valuation(request, ticker: str = TickerPath):
     return result
 
 
-@router.get("/companies/{ticker}/fair-value", response=dict)
+class FairValueOut(BaseModel):
+    ticker: str
+    sector_key: str
+    price: float | None
+    fair_price: float | None
+    upside_pct: float | None
+    anchors: dict[str, float]
+    vs_sector: dict[str, dict[str, float | None]]
+    warnings: list[str]
+
+
+@router.get("/companies/{ticker}/fair-value", response=FairValueOut)
 def fair_value(request, ticker: str = TickerPath):
     """Ancla de la realidad (F41): precio justo por múltiplos sectoriales + upside."""
     get_object_or_404(Company, ticker=ticker.upper())
