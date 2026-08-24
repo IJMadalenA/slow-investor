@@ -117,7 +117,23 @@ def fair_value(request, ticker: str = TickerPath):
     return fair_value_svc.fair_value(ticker)
 
 
-@router.get("/companies/{ticker}/dividends", response=dict)
+class DividendPaymentOut(BaseModel):
+    ex_date: date
+    amount: float
+
+
+class DividendsOut(BaseModel):
+    ticker: str
+    has_dividend: bool
+    streak_years: int
+    label: str
+    annual_totals: dict[str, float]
+    last_vs_prev_pct: float | None
+    payout_ratio: float | None
+    payments: list[DividendPaymentOut]
+
+
+@router.get("/companies/{ticker}/dividends", response=DividendsOut)
 def dividends(request, ticker: str = TickerPath):
     """Columna vertebral de dividendos (F45): pagos + racha + payout."""
     company = get_object_or_404(Company, ticker=ticker.upper())

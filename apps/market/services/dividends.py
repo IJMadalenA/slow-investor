@@ -153,7 +153,12 @@ def dividend_label(streak: int) -> str:
 
 
 def dividend_profile(company: Company) -> dict[str, Any]:
-    """Perfil determinista completo. 'sin dividendo' si no hay filas en DB."""
+    """Perfil determinista completo. 'sin dividendo' si no hay filas en DB.
+
+    Nota: `annual_totals` incluye el año EN CURSO con sus pagos parciales
+    (dato real, no año cerrado). El juicio de racha/recorte usa solo años
+    completos vía `streak_years`.
+    """
     today = date.today()
     totals = annual_totals(company)
     if not totals:

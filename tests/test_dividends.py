@@ -11,6 +11,7 @@ from django.utils import timezone as dj_timezone
 from apps.filings.models import Company
 from apps.fundamentals.models import Statement
 from apps.market.models import DividendPayment
+from apps.market.services import dividends as dividends_svc
 from apps.market.services.dividends import (
     annual_totals,
     dividend_label,
@@ -196,3 +197,45 @@ def test_ingest_accepts_date_objects_and_skips_non_positive(company: Company) ->
     created, updated = ingest_dividends("KO", fetcher=fake_fetcher)
     assert (created, updated) == (1, 0)
     assert DividendPayment.objects.filter(company=company, ex_date=date(2026, 3, 15)).exists()
+
+
+def test_ingest_skips_none_ex_date(company: Company) -> None:
+    """F45/F4: fila sin fecha de ex-dividendo → skip, no crash."""
+
+    def fake_fetcher():
+        return [
+            {"ex_dividend_date": None, "amount": 1.0},
+            {"ex_dividend_date": "2026-03-15", "amount": 0.5},
+        ]
+
+    created, updated = ingest_dividends("KO", fetcher=fake_fetcher)
+    assert (created, updated) == (1, 0)
+
+
+@pytest.mark.django_db
+def test_obb_fetch_real_body_with_fake_router(monkeypatch) -> None:
+    """F45/F1: el cuerpo de _obb_fetch corre con un obb falso inyectado."""
+    from types import SimpleNamespace
+
+    import openbb
+    from pydantic import BaseModel as PydanticBaseModel
+
+    class _Item(PydanticBaseModel):
+        ex_dividend_date: date | None = None
+        amount: float | None = None
+
+    calls: list[dict] = []
+
+    def fake_dividends(**kwargs):
+        calls.append(kwargs)
+        return SimpleNamespace(results=[_Item(ex_dividend_date=date(2026, 3, 15), amount=0.48)])
+
+    fake_obb = SimpleNamespace(
+        equity=SimpleNamespace(fundamental=SimpleNamespace(dividends=fake_dividends))
+    )
+    monkeypatch.setattr(openbb, "obb", fake_obb)
+
+    rows = dividends_svc.fetch_dividends("KO")
+    assert len(rows) == 1
+    assert rows[0]["amount"] == 0.48
+    assert calls[0]["provider"] == "yfinance"  # SIEMPRE explícito: fmp está muerto
