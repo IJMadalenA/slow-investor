@@ -20,6 +20,7 @@ from typing import Any
 from django.core.cache import cache
 
 from apps.filings.models import Company
+from apps.filings.services.dei_shares import dei_shares_outstanding
 from apps.fundamentals.models import Statement
 from apps.fundamentals.services.ratios import _div
 from apps.fundamentals.services.scoring import is_financial_sic
@@ -105,7 +106,8 @@ def sector_medians(sic_key: str, *, exclude_ticker: str | None = None) -> dict[s
     if hit is not None:
         return hit
     collected: dict[str, list[float]] = {"pe": [], "ev_to_ebitda": [], "fcf_yield": []}
-    companies = Company.objects.filter(sic__startswith=sic_key)[:SCAN_LIMIT]
+    # Orden determinista: sin él, Postgres decide qué 400 entran al corte.
+    companies = Company.objects.filter(sic__startswith=sic_key).order_by("ticker")[:SCAN_LIMIT]
     for company in companies:
         if company.ticker == excluded:
             continue
@@ -124,7 +126,11 @@ def sector_medians(sic_key: str, *, exclude_ticker: str | None = None) -> dict[s
 
 
 def _ticker_inputs(company: Any) -> dict[str, Any]:
-    """Inputs completos del ticker (aquí sí importa la precisión): anclas."""
+    """Inputs completos del ticker (aquí sí importa la precisión): anclas.
+
+    Shares: income primero; si el statement IFRS no los declara, portada SEC
+    (dei) como en F39 — solo para el ticker evaluado, nunca en las medianas.
+    """
     income = _latest_data(company.id, "income") or {}
     balance = _latest_data(company.id, "balance") or {}
     cash = _latest_data(company.id, "cash") or {}
@@ -137,6 +143,8 @@ def _ticker_inputs(company: Any) -> dict[str, Any]:
     shares = _num(income.get("weighted_ave_diluted_shares_os")) or _num(
         income.get("weighted_ave_basic_shares_os")
     )
+    if shares is None:
+        shares = dei_shares_outstanding(company.cik)
     op_income = _num(income.get("total_operating_income"))
     d_a = _num(cash.get("depreciation_and_amortization"))
     ocf = _num(cash.get("net_cash_from_operating_activities"))

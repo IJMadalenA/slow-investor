@@ -7,7 +7,9 @@ Sector sintético DB-seeded: 9 peers en SIC 3820 con múltiplos exactos
 
 from __future__ import annotations
 
+import httpx
 import pytest
+import respx
 from django.core.cache import cache
 from django.test import Client
 
@@ -16,6 +18,11 @@ from apps.market.models import DailyPrice
 from apps.market.services import fair_value as fv
 
 SIC = "3820"
+DEI_CIK = "0000012345"
+DEI_URL = (
+    f"https://data.sec.gov/api/xbrl/companyconcept/CIK{int(DEI_CIK):010d}"
+    "/dei/EntityCommonStockSharesOutstanding.json"
+)
 
 
 @pytest.fixture(autouse=True)
@@ -239,6 +246,80 @@ def test_fair_value_bank_gets_no_anchor() -> None:
 def test_fair_value_unknown_ticker_raises() -> None:
     with pytest.raises(ValueError, match="no ingerida"):
         fv.fair_value("GHOST")
+
+
+@pytest.mark.django_db
+@respx.mock
+def test_dei_fallback_enables_anchors_for_ifrs_ticker() -> None:
+    """F41/D2: income IFRS sin shares → portada SEC (dei) completa las anclas."""
+    respx.get(DEI_URL).mock(
+        return_value=httpx.Response(
+            200,
+            json={"units": {"shares": [{"end": "2025-12-31", "val": 10.0, "form": "20-F"}]}},
+        )
+    )
+    _seed_sector()
+    target = Company.objects.create(ticker="IFRSX", sic=SIC, cik=DEI_CIK)
+    _price(target, 50.0)
+    # Income sin ningún campo de shares (caso ONON), pero con EPS y operating income.
+    from apps.fundamentals.models import Statement
+
+    Statement.objects.create(
+        company=target,
+        statement_type="income",
+        period_end="2025-12-31",
+        fiscal_period="FY",
+        data={"diluted_eps": 2.0, "total_operating_income": 125.0},
+    )
+    Statement.objects.create(
+        company=target,
+        statement_type="balance",
+        period_end="2025-12-31",
+        fiscal_period="FY",
+        data={"total_liabilities": 225.0, "cash_and_equivalents": 100.0},
+    )
+    Statement.objects.create(
+        company=target,
+        statement_type="cash",
+        period_end="2025-12-31",
+        fiscal_period="FY",
+        data={
+            "depreciation_and_amortization": 0.0,
+            "net_cash_from_operating_activities": 84.0,
+            "purchase_of_plant_property_and_equipment": 20.0,
+        },
+    )
+    out = fv.fair_value("IFRSX")
+    assert out["anchors"]["fcf"] == pytest.approx(80.0)  # (64/10)/0.08 con shares dei
+    assert out["fair_price"] is not None
+    assert not any("sin shares" in w for w in out["warnings"])
+
+
+@pytest.mark.django_db
+def test_shares_nowhere_declared_warns() -> None:
+    """Ni income ni dei (sin CIK): imposible repartir valor por acción."""
+    _seed_sector()
+    ghostly = _company("GHOSTLY")  # sin CIK → dei devuelve None sin red
+    _price(ghostly, 50.0)
+    from apps.fundamentals.models import Statement
+
+    Statement.objects.create(
+        company=ghostly,
+        statement_type="income",
+        period_end="2025-12-31",
+        fiscal_period="FY",
+        data={"diluted_eps": 2.0},  # sin shares ni operating income
+    )
+    Statement.objects.create(
+        company=ghostly,
+        statement_type="balance",
+        period_end="2025-12-31",
+        fiscal_period="FY",
+        data={"total_liabilities": 100.0, "cash_and_equivalents": 100.0},
+    )
+    out = fv.fair_value("GHOSTLY")
+    assert any("sin shares declarados" in w for w in out["warnings"])
+    assert out["anchors"] == {}
 
 
 @pytest.mark.django_db
