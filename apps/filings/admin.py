@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from django.contrib import admin
+from django.urls import reverse
+from django.utils.html import format_html
 from unfold.admin import ModelAdmin
 from unfold.decorators import display
 
@@ -15,7 +17,13 @@ from apps.filings.models import (
 
 @admin.register(Company)
 class CompanyAdmin(ModelAdmin):
-    list_display = ("ticker", "cik", "name", "exchange", "sic")
+    list_display = ("panorama_link", "ticker", "cik", "name", "exchange", "sic")
+
+    @display(description="Panorama")
+    def panorama_link(self, obj: Company) -> str:
+        url = reverse("panorama_company", args=[obj.ticker])
+        return format_html('<a href="{}">Abrir</a>', url)
+
     search_fields = ("ticker", "cik", "name")
     ordering = ("ticker",)
 

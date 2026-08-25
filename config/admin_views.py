@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 from django.http import HttpRequest, HttpResponse
-from django.shortcuts import render
+from django.shortcuts import get_object_or_404, render
 
 from apps.core.services.weekly_report import build_weekly_report
 from apps.filings.models import Company, Filing
@@ -19,6 +19,7 @@ from apps.market.models import DailyPrice
 from apps.supply_chain.models import Extraction
 
 TEABLE_URL = "http://localhost:8081"
+SPARK_DAYS = 180
 
 
 def _pl_cell(pct: float | None) -> dict[str, str]:
@@ -123,5 +124,100 @@ def dashboard(request: HttpRequest) -> HttpResponse:
             "outcomes": report["outcomes"],
             "teable_url": TEABLE_URL,
             "teable_attrs": {"target": "_blank"},
+        },
+    )
+
+
+def _sparkline_svg(closes: list[float], anchor: float | None) -> str:
+    """Sparkline server-side: polyline de cierres + línea punteada del ancla.
+
+    El ancla entra en la escala (lo/hi), así siempre es visible aunque el
+    precio actual esté lejos de su valor justo.
+    """
+    if len(closes) < 2:
+        return ""
+    width, height = 600, 120
+    values = closes + ([anchor] if anchor is not None else [])
+    lo, hi = min(values), max(values)
+    span = (hi - lo) or 1.0
+
+    def xy(i: int) -> str:
+        x = i / (len(closes) - 1) * width
+        y = height - (closes[i] - lo) / span * height
+        return f"{x:.1f},{y:.1f}"
+
+    points = " ".join(xy(i) for i in range(len(closes)))
+    parts = [
+        (
+            f'<svg viewBox="0 0 {width} {height}" class="w-full h-auto" '
+            'role="img" aria-label="sparkline de precios">'
+        ),
+        f'<polyline fill="none" stroke="#2563eb" stroke-width="2" points="{points}"/>',
+    ]
+    if anchor is not None:
+        ay = height - (anchor - lo) / span * height
+        parts.append(
+            f'<line x1="0" y1="{ay:.1f}" x2="{width}" y2="{ay:.1f}" '
+            'stroke="#f59e0b" stroke-width="1.5" stroke-dasharray="4 4"/>'
+        )
+    parts.append("</svg>")
+    return "".join(parts)
+
+
+def _kv_pairs(section: Any) -> list[tuple[str, str]]:
+    """Sección dict → pares clave/valor renderizables (sin Nones ni anidados)."""
+    if not isinstance(section, dict):
+        return []
+    pairs: list[tuple[str, str]] = []
+    for key, value in section.items():
+        if value is None or isinstance(value, (dict, list)):
+            continue
+        if isinstance(value, float):
+            pairs.append((key.replace("_", " "), f"{value:,.4g}"))
+        else:
+            pairs.append((key.replace("_", " "), str(value)))
+    return pairs
+
+
+def company_detail(request: HttpRequest, ticker: str) -> HttpResponse:
+    """Panorama de una empresa: brief F46 por secciones + sparkline con ancla."""
+    from apps.core.services.brief import company_brief
+
+    symbol = ticker.strip().upper()
+    company = get_object_or_404(Company, ticker=symbol)
+    brief = company_brief(symbol)
+    closes = [
+        float(row["close"])
+        for row in DailyPrice.objects.filter(company=company, close__isnull=False)
+        .order_by("-trade_date")
+        .values("close")[:SPARK_DAYS]
+    ][::-1]
+    fair_value = brief.get("fair_value") or {}
+    verdict = brief.get("verdict") or {}
+    proposal = brief.get("proposal") or {}
+
+    return render(
+        request,
+        "admin/company_detail.html",
+        {
+            "title": f"{symbol} — {company.name or 'empresa'}",
+            "ticker": symbol,
+            "company": company,
+            "verdict": verdict,
+            "scoring_pairs": _kv_pairs(brief.get("scoring")),
+            "ratios_pairs": _kv_pairs(brief.get("ratios")),
+            "valuation_pairs": _kv_pairs(brief.get("valuation")),
+            "dividend_pairs": _kv_pairs(brief.get("dividends")),
+            "insiders": brief.get("insiders") or {},
+            "insider_recent": (brief.get("insiders") or {}).get("recent", [])[:5],
+            "outcome_stats": brief.get("outcome_stats"),
+            "proposal_warnings": proposal.get("warnings", []),
+            "proposal_pairs": _kv_pairs({k: v for k, v in proposal.items() if k != "warnings"}),
+            "fair_price": fair_value.get("fair_price"),
+            "upside_pct": fair_value.get("upside_pct"),
+            "sparkline": _sparkline_svg(closes, fair_value.get("fair_price")),
+            "has_chart": len(closes) >= 2,
+            "quant_context": [c for c in brief.get("quant_context", []) if c],
+            "rationale_max_chars": 300,
         },
     )

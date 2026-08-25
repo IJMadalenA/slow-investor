@@ -123,3 +123,68 @@ def test_dashboard_flags_cap_breach(client: Client, db, admin_user: User) -> Non
     content = client.get("/admin/dashboard/").content.decode()
     assert "sobre cap" in content
     assert "100.0%" in content
+
+
+def test_company_detail_requires_login(client: Client, db) -> None:
+    response = client.get("/admin/panorama/empresa/AAPL/")
+    assert response.status_code == 302
+
+
+def test_company_detail_404_unknown(client: Client, db, admin_user: User) -> None:
+    client.force_login(admin_user)
+    assert client.get("/admin/panorama/empresa/NOPE9/").status_code == 404
+
+
+def test_company_detail_renders_sections(client: Client, db, admin_user: User) -> None:
+    """F51.3: brief F46 por secciones + sparkline SVG de los cierres."""
+    from datetime import date, timedelta
+
+    from apps.filings.models import Company
+    from apps.market.models import DailyPrice
+    from apps.supply_chain.models import TribunalVerdict
+
+    company = Company.objects.create(ticker="KO", cik="0000021344", exchange="NYSE")
+    today = date.today()
+    for i in range(10):
+        DailyPrice.objects.create(
+            company=company, trade_date=today - timedelta(days=10 - i), close=40.0 + i
+        )
+    TribunalVerdict.objects.create(
+        company=company,
+        source="hunt",
+        verdict="BUY",
+        rationale="sentencia de prueba",
+        model="deepseek/deepseek-v4-flash",
+    )
+
+    client.force_login(admin_user)
+    response = client.get("/admin/panorama/empresa/KO/")
+    assert response.status_code == 200
+    content = response.content.decode()
+    assert "KO" in content
+    assert "BUY" in content
+    assert "sentencia de prueba" in content
+    assert "Precio vs ancla" in content
+    assert "<svg" in content
+    assert "<polyline" in content
+
+
+def test_sparkline_draws_anchor_line() -> None:
+    """El ancla entra en la escala y se dibuja como línea punteada (F51.3).
+
+    Unit puro: sin mediana sectorial no hay ancla en integración (trampa ya
+    documentada en F49), así que la línea se verifica aquí directamente.
+    """
+    from config.admin_views import _sparkline_svg
+
+    assert _sparkline_svg([], 10.0) == ""
+    assert _sparkline_svg([41.0], 10.0) == ""
+
+    svg = _sparkline_svg([40.0, 42.0, 41.0], 50.0)
+    assert "<svg" in svg
+    assert "<polyline" in svg
+    assert 'points="' in svg
+    assert 'stroke-dasharray="4 4"' in svg
+
+    # Sin ancla también dibuja la polilínea.
+    assert "<polyline" in _sparkline_svg([40.0, 42.0], None)

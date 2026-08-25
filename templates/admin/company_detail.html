@@ -1,0 +1,133 @@
+{% extends "unfold/layouts/base_simple.html" %}
+
+{% load i18n unfold %}
+
+{% block content %}
+    {% component "unfold/components/container.html" %}
+        <div class="mb-6">
+            <h1 class="text-xl font-semibold">{{ title }}</h1>
+            <p class="text-font-subtle">{{ company.exchange|default:"—" }} · SIC {{ company.sic|default:"—" }}</p>
+        </div>
+
+        {% if verdict.verdict %}
+            <div class="mb-6">
+                <span class="px-3 py-1 rounded text-white font-semibold
+                    {% if 'BUY' in verdict.verdict and 'SELL' not in verdict.verdict %}bg-green-700{% else %}bg-red-600{% endif %}">
+                    {{ verdict.verdict }}
+                </span>
+                <span class="ml-2 text-font-subtle">via {{ verdict.source }} · {{ verdict.created_at|date:"Y-m-d" }}</span>
+                <p class="mt-2">{{ verdict.rationale }}</p>
+            </div>
+        {% else %}
+            <div class="mb-6 text-font-subtle">{{ verdict.note|default:"Sin veredicto registrado." }}</div>
+        {% endif %}
+
+        <div class="mb-6">
+            {% component "unfold/components/card.html" %}
+                {% component "unfold/components/title.html" %}
+                    Precio vs ancla de fair value
+                {% endcomponent %}
+                {% if has_chart %}
+                    <p class="mt-2 mb-2">
+                        Justo: <b>{{ fair_price|floatformat:"2"|default:"—" }}</b>
+                        {% if upside_pct is not None %}
+                            · upside <b>{% if upside_pct >= 0 %}<span class="text-green-700">+{{ upside_pct }}%</span>{% else %}<span class="text-red-600">{{ upside_pct }}%</span>{% endif %}</b>
+                        {% endif %}
+                    </p>
+                    <div class="mt-2">{{ sparkline|safe }}</div>
+                    <p class="mt-1 text-xs text-font-subtle">Azul: cierres ~180d · Naranja punteada: precio justo (mediana sectorial)</p>
+                {% else %}
+                    {% component "unfold/components/text.html" %}
+                        Sin precios suficientes para el gráfico.
+                    {% endcomponent %}
+                {% endif %}
+            {% endcomponent %}
+        </div>
+
+        <div class="grid grid-cols-1 gap-4 mb-6 lg:grid-cols-2">
+            {% component "unfold/components/card.html" %}
+                {% component "unfold/components/title.html" %}Scoring{% endcomponent %}
+                {% if scoring_pairs %}
+                    <ul class="mt-2 space-y-1">
+                        {% for k, v in scoring_pairs %}<li><b>{{ k }}</b>: {{ v }}</li>{% endfor %}
+                    </ul>
+                {% else %}
+                    {% component "unfold/components/text.html" %}Scoring indisponible (faltan statements).{% endcomponent %}
+                {% endif %}
+            {% endcomponent %}
+
+            {% component "unfold/components/card.html" %}
+                {% component "unfold/components/title.html" %}Propuesta de sizing{% endcomponent %}
+                {% if proposal_pairs %}
+                    <ul class="mt-2 space-y-1">
+                        {% for k, v in proposal_pairs %}{% if v != 'None' %}<li><b>{{ k }}</b>: {{ v }}</li>{% endif %}{% endfor %}
+                    </ul>
+                    {% for w in proposal_warnings %}<p class="text-orange-700 mt-1">⚠️ {{ w }}</p>{% endfor %}
+                {% else %}
+                    {% component "unfold/components/text.html" %}Propuesta indisponible (requiere veredicto).{% endcomponent %}
+                {% endif %}
+            {% endcomponent %}
+
+            {% component "unfold/components/card.html" %}
+                {% component "unfold/components/title.html" %}Valuación{% endcomponent %}
+                {% if valuation_pairs %}
+                    <ul class="mt-2 space-y-1">
+                        {% for k, v in valuation_pairs %}<li><b>{{ k }}</b>: {{ v }}</li>{% endfor %}
+                    </ul>
+                {% else %}
+                    {% component "unfold/components/text.html" %}Sin datos de valuación.{% endcomponent %}
+                {% endif %}
+            {% endcomponent %}
+
+            {% component "unfold/components/card.html" %}
+                {% component "unfold/components/title.html" %}Ratios fundamentales{% endcomponent %}
+                {% if ratios_pairs %}
+                    <ul class="mt-2 space-y-1">
+                        {% for k, v in ratios_pairs %}<li><b>{{ k }}</b>: {{ v }}</li>{% endfor %}
+                    </ul>
+                {% else %}
+                    {% component "unfold/components/text.html" %}Sin statements anuales.{% endcomponent %}
+                {% endif %}
+            {% endcomponent %}
+
+            {% component "unfold/components/card.html" %}
+                {% component "unfold/components/title.html" %}Dividendos e insiders{% endcomponent %}
+                {% if dividend_pairs %}
+                    <ul class="mt-2 space-y-1">
+                        {% for k, v in dividend_pairs %}<li><b>{{ k }}</b>: {{ v }}</li>{% endfor %}
+                    </ul>
+                {% endif %}
+                {% if insider_recent %}
+                    <p class="mt-3 font-semibold">Compras insider ({{ insiders.purchases_count }} en la ventana, ${{ insiders.total_value_usd|floatformat:"0" }})</p>
+                    <ul class="mt-1 space-y-1">
+                        {% for t in insider_recent %}
+                            <li class="text-sm text-font-subtle">{{ t.transaction_date }} · {{ t.reporter }}{% if t.role %} ({{ t.role }}){% endif %} · {{ t.shares }} @ {{ t.price_per_share }}</li>
+                        {% endfor %}
+                    </ul>
+                {% elif dividend_pairs %}
+                    <p class="mt-2 text-font-subtle">Sin compras insider recientes.</p>
+                {% else %}
+                    {% component "unfold/components/text.html" %}Sin datos de dividendos ni insiders.{% endcomponent %}
+                {% endif %}
+            {% endcomponent %}
+
+            {% component "unfold/components/card.html" %}
+                {% component "unfold/components/title.html" %}Precisión del nivel{% endcomponent %}
+                {% if outcome_stats and outcome_stats.n %}
+                    <ul class="mt-2 space-y-1">
+                        <li><b>hit rate</b>: {{ outcome_stats.hit_rate_pct }}%</li>
+                        <li><b>muestras</b>: {{ outcome_stats.n }}</li>
+                    </ul>
+                {% else %}
+                    {% component "unfold/components/text.html" %}Sin outcomes maduros para este nivel aún.{% endcomponent %}
+                {% endif %}
+                {% if quant_context %}
+                    <p class="mt-3 font-semibold">Contexto quant</p>
+                    <ul class="mt-1 space-y-1 text-font-subtle">
+                        {% for note in quant_context %}<li>· {{ note }}</li>{% endfor %}
+                    </ul>
+                {% endif %}
+            {% endcomponent %}
+        </div>
+    {% endcomponent %}
+{% endblock %}
