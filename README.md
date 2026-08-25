@@ -167,6 +167,23 @@ Altman y upside contra el ancla de fair value. El informe semanal añade el bloq
 compacto 💼 con totales y solo anomalías: brechas de cap ⚠️, posición bajo veredicto
 no-BUY 🚫, distress 🚨 y cheap 💎.
 
+## Panel visual (F51)
+
+El admin de Django (tema django-unfold, ya montado) es la cara del motor:
+
+- **`/admin/dashboard/` — Panorama:** portada mixta que consume el digest semanal
+  (`build_weekly_report`) como única fuente: cartera con estrés F50 (P/L, peso vs cap,
+  Altman, upside, anomalías ⚠️🚫🚨💎), actividad del Tribunal 7d (veredictos, drift,
+  outcomes hit-rate) y salud de ingesta. Cero lógica de negocio en la vista.
+- **`/admin/panorama/empresa/{ticker}/` — Detalle empresa:** brief compuesto F46 por
+  secciones (veredicto, scoring, propuesta de sizing, valuación, ratios, dividendos e
+  insiders, precisión del nivel) + sparkline SVG server-side de los últimos ~180
+  cierres con el ancla de fair value dibujada como línea punteada (el ancla entra en
+  la escala: siempre visible). Enlace "Abrir" desde el changelist de empresas.
+- CRUD completo de los modelos F42-F50 registrado con listados/filtros idiomáticos:
+  TribunalVerdict, VerdictOutcome, MarginAlert, IngestionRun, SweepSurvivor,
+  InsiderTransaction, IngestionBlock.
+
 ## Calidad
 
 ```bash

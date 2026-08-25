@@ -201,3 +201,49 @@ roadmap endurece lo construido y añade capacidad determinista sin esperar datos
 - **Context:** Servicio `apps/portfolio/services/stress.py` — composición pura (positions + prices + proposal/scoring/fair_value), cero modelos nuevos. Lotes DCA del mismo ticker agregados en una fila (shares sumadas, coste medio ponderado); cap efectivo = regla exacta de proposal (`WEIGHT_CAPS_PCT` + mitad en distress Altman), así headroom del stress es lo que proposal permitiría hoy. Sin precio → valuación a coste medio con warning (P/L 0, jamás inventado); sin veredicto o nivel no-BUY → cap/headroom None; fallo de fair_value aislado por fila (patrón `_safe`). Umbral cheap reutilizado de margin_watch (fuente única). Ordenada por peso desc. Endurecimiento post-auditoría: posición activa bajo veredicto no-BUY señalada (`non_buy_holdings` + warning + línea 🚫 semanal, espíritu aviso-poseedor de F49), veredicto consultado sin re-query de Company, peso redondeado una sola vez (breach sin contradicción visual), upside unificado a 2 decimales. Superficies: `GET /api/v1/portfolio/stress` + clave `stress` en `build_weekly_report` con líneas 💼/⚠️/🚫/🚨/💎 solo-anomalías en el mensaje Telegram (sin posiciones → silencio).
 - **Evidence:** 12 tests DB-seeded: matemática exacta de 2 tickers, agregación DCA, breach peso>cap, distress divide cap + flag 🚨, grey mantiene cap, sin veredicto/sin cap, SELL sin cap, fallback avg_buy, fair_value roto aislado, cheap ≥25% marcado, lote 0 acciones, cartera vacía con payload a cero; endpoint 200 + informe semanal con y sin cartera. stress.py 100%, suite 606 green.
 - **Deferrals documentados (bloqueados por evidencia/datos, no por código):** backtest longitudinal (coste LLM + ausencia de datos point-in-time), optimizador multi-posición (<posiciones reales para justificarlo), parsing 10b5-1 footnotes, cascada de proveedores de dividendos, OPEN #3 normalización FMP, OPEN #4 Redis.
+
+## 20. Roadmap F51: Panel visual híbrido — [DONE]
+
+Sesión office-hours (agosto 2026): el cuello de botella es visibilidad, no capacidad.
+Diseño aprobado: enfoque híbrido — Unfold para CRUD (ya instalado y en uso) + vistas
+custom para la portada mixta y el detalle empresa. Premisas: self-hosted local,
+composición pura de services existentes, cero lógica de negocio duplicada.
+Alternativas descartadas por priorización (análisis extra, automatizaciones n8n finas,
+tool MCP de stress, UI custom/SPA) preservadas en la sección 21.
+
+### 51.1: Admin completo (CRUD de los modelos F42-F50) — [DONE]
+- **What:** Registrar `TribunalVerdict`, `VerdictOutcome`, `MarginAlert`, `SweepSurvivor`, `InsiderTransaction`, `IngestionBlock` con list_display/list_filter/search idiomáticos de Unfold. Smoke tests staff vía Client.
+- **Evidence:** 6 admins nuevos (+ `IngestionRun` de regalo, telemetría del embudo visible) con @display tickers ordenables, date_hierarchy en fechas clave y filtros por verdict/source/status/kind/reason. Smoke test parametrizado ampliado a los 5 changelists nuevos — 24 green. Commit `518a8f7`.
+
+### 51.2: Portada mixta v2 — [DONE]
+- **What:** `config/admin_views.py` consume `build_weekly_report()` como fuente única: widget cartera = tabla `stress.positions` (P/L, peso vs cap, Altman, upside), tribunal semana + drift, outcomes hit-rate, salud de ingesta. Elimina la lógica P/L manual duplicada del stub.
+- **Evidence:** dashboard() reducido a composición pura (~40 líneas de vista + helpers de celdas): tabla de estrés con celdas coloreadas (peso rojo si breach, Altman naranja en distress, P/L verde/rojo), tira de totales, contador de anomalías y bloque ⚠️🚫🚨💎 heredado del stress; cards Tribunal 7d (veredictos, outcomes ✓/✗ con hit global, embudo con BUDA y statements). La lógica duplicada de latest_close/P/L del stub: eliminada. Tests: render con cartera fallback coste medio, mensaje sin posiciones, brecha STRONG_BUY visible ("sobre cap" + "100.0%") — 26 green. Commit `7f2e699`.
+
+### 51.3: Detalle empresa — [DONE]
+- **What:** Vista custom `/admin/panorama/empresa/<ticker>/`: brief compuesto F46 por secciones + sparkline SVG server-side (últimos ~180 closes) con línea del ancla fair value. Enlaces desde CompanyAdmin y portada.
+- **Context:** `_sparkline_svg` pura (~30 líneas): polyline azul de cierres, ancla punteada naranja que ENTRA en la escala (lo/hi la incluyen — siempre visible aunque el precio esté lejos de su valor justo). `_kv_pairs` aplana secciones dict para plantilla (sin Nones ni anidados). URL bajo `admin.site.admin_view` (auth staff heredada), registrada ANTES de `admin/` en urlpatterns. Enlace "Abrir" vía `reverse("panorama_company")` en CompanyAdmin.list_display.
+- **Evidence:** integración (200 con veredicto+rationale+sparkline, 302 sin login, 404 desconocida) + unit puro del sparkline (ancla dibujada con dasharray, escala expandida, vacío → ""). Bug cazado por el propio test: el seed sin pares sectoriales no produce ancla (trampa ya documentada en F49) — la línea del ancla se verifica en unit, no en integración. 38 green admin+filings. Commit `f5081df`.
+
+## 21. Backlog de ideas — [IDEAS SIN PLANIFICAR]
+
+Alternativas surgidas en office-hours (F51) que se descartaron POR PRIORIZACIÓN,
+no por invalidez. Valorar cuando el panel visual esté en uso o cambien las premisas.
+
+- **Más análisis determinista:** tendencias de calidad multi-año (Piotroski/Z-Score
+  por periodo), rotación sectorial del radar semántico, calendario de earnings y
+  ex-dividendos próximos, scoring comparado lado a lado entre candidatos del sweep.
+  Atractor: el motor ya tiene los datos; cada herramienta es una función pura más
+  una superficie (endpoint REST + tool MCP + tarjeta en el panel).
+- **Más automatización n8n:** alerta de ex-dividendos próximo por posición activa
+  (DividendPayment ya existe), aviso de ventana de resultados 10-K/10-Q esperada,
+  clustering de insider buying multi-directivo (señal de convicción agregada),
+  re-chequeo automático de tesis cuando un veredicto BUY supera N días sin refresh
+  (workflow 04 dirigido). Atractor: n8n 01-07 ya cubren el ciclo; estas añaden
+  proactividad fina sobre datos existentes.
+- **Tool MCP `get_portfolio_stress`:** superficie MCP de la vista F50 para subagentes
+  quant; aplazado porque el spec original pedía solo endpoint+informe. Trivial de
+  añadir (~10 líneas en mcp_server.py).
+- **Formas de UI descartadas en D4** (por si cambia la premisa single-user local):
+  dashboard custom Django+HTMX (control total, más mantenimiento) y SPA React
+  (desproporcionado). El híbrido elegido no cierra la puerta: las vistas custom
+  podrían migrar a HTMX si crecen.
