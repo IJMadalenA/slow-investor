@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from apps.fundamentals.models import Statement
 from apps.fundamentals.services.ratios import _div
+from apps.fundamentals.services.statements import latest_statement_data
 from apps.market.models import DailyPrice
 
 
@@ -114,26 +114,18 @@ def compute_valuation(
     }
 
 
-def _latest_statement_data(company_id: Any, statement_type: str) -> dict | None:
-    statement = (
-        Statement.objects.filter(
-            company_id=company_id, statement_type=statement_type, fiscal_period="FY"
-        )
-        .order_by("-period_end")
-        .first()
-    )
-    return statement.data if statement else None
-
-
 def valuation_snapshot(company: Any) -> dict | None:
     """Valuación on-the-fly del último anual + último precio. None sin precios."""
     price_row = DailyPrice.objects.filter(company=company).order_by("-trade_date").first()
     if price_row is None or price_row.close is None:
         return None
+    income, balance, cash = (
+        latest_statement_data(company.id, stype) for stype in ("income", "balance", "cash")
+    )
     return compute_valuation(
         company.ticker,
         price_row.close,
-        _latest_statement_data(company.id, "income"),
-        _latest_statement_data(company.id, "balance"),
-        _latest_statement_data(company.id, "cash"),
+        income,
+        balance,
+        cash,
     )

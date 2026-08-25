@@ -216,6 +216,23 @@ def common_periods(statements: Any) -> list[Any]:
     )
 
 
+def latest_statement_data(company_id: Any, statement_type: str) -> dict[str, Any] | None:
+    """Data del último statement FY de un tipo, sin exigir periodo común.
+
+    Versión per-type (values_list ligero) usada por valuation y fair_value;
+    distinta de latest_annual_statements, que exige periodo común.
+    """
+    row = (
+        Statement.objects.filter(
+            company_id=company_id, statement_type=statement_type, fiscal_period="FY"
+        )
+        .order_by("-period_end")
+        .values_list("data", flat=True)
+        .first()
+    )
+    return row
+
+
 def latest_annual_statements(
     company_id: Any,
 ) -> tuple[dict[str, Any] | None, dict[str, Any] | None, dict[str, Any] | None]:

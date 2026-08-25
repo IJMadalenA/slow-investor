@@ -21,9 +21,9 @@ from django.core.cache import cache
 
 from apps.filings.models import Company
 from apps.filings.services.dei_shares import dei_shares_outstanding
-from apps.fundamentals.models import Statement
 from apps.fundamentals.services.ratios import _div
 from apps.fundamentals.services.scoring import is_financial_sic
+from apps.fundamentals.services.statements import latest_statement_data
 from apps.market.models import DailyPrice
 
 SCAN_LIMIT = 400
@@ -37,27 +37,15 @@ def sector_key(company: Any) -> str:
     return sic[:2] if len(sic) >= 2 else "unknown"
 
 
-def _latest_data(company_id: int, statement_type: str) -> dict[str, Any] | None:
-    row = (
-        Statement.objects.filter(
-            company_id=company_id, statement_type=statement_type, fiscal_period="FY"
-        )
-        .order_by("-period_end")
-        .values_list("data", flat=True)
-        .first()
-    )
-    return row
-
-
 def _num(value: Any) -> float | None:
     return float(value) if isinstance(value, (int, float)) else None
 
 
 def quick_metrics(company: Any) -> dict[str, float | None]:
     """P/E, EV/EBITDA y FCF yield sin red (sin fallback DEI) para medianas."""
-    income = _latest_data(company.id, "income") or {}
-    balance = _latest_data(company.id, "balance") or {}
-    cash = _latest_data(company.id, "cash") or {}
+    income = latest_statement_data(company.id, "income") or {}
+    balance = latest_statement_data(company.id, "balance") or {}
+    cash = latest_statement_data(company.id, "cash") or {}
     price_row = (
         DailyPrice.objects.filter(company=company)
         .order_by("-trade_date")
@@ -131,9 +119,9 @@ def _ticker_inputs(company: Any) -> dict[str, Any]:
     Shares: income primero; si el statement IFRS no los declara, portada SEC
     (dei) como en F39 — solo para el ticker evaluado, nunca en las medianas.
     """
-    income = _latest_data(company.id, "income") or {}
-    balance = _latest_data(company.id, "balance") or {}
-    cash = _latest_data(company.id, "cash") or {}
+    income = latest_statement_data(company.id, "income") or {}
+    balance = latest_statement_data(company.id, "balance") or {}
+    cash = latest_statement_data(company.id, "cash") or {}
     price_row = (
         DailyPrice.objects.filter(company=company)
         .order_by("-trade_date")
