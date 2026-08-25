@@ -235,7 +235,7 @@ def ingest_insiders(ticker: str) -> dict[str, int]:
     company = Company.objects.filter(ticker=ticker.strip().upper()).first()
     if company is None or not company.cik:
         return {"created": 0, "updated": 0, "filings_seen": 0}
-    today = date.today()
+    today = timezone.now().date()
     filings = _recent_form4s(company.cik, today)
     created = updated = 0
     for entry in filings:
