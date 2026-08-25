@@ -241,6 +241,25 @@ def get_quality_trends(ticker: str, years: int = 5) -> list[dict]:
 
 
 @mcp.tool()
+def get_sweep_compare(days: int = 7, limit: int = 12) -> list[dict]:
+    """Comparador de candidatos (Fase 52): últimos supervivientes del radar
+    ordenados por fecha/FCF yield con P/E, EV/EBITDA y FCF yield lado a lado.
+    Solo lectura sobre el sweep ya ejecutado; sin joyas recientes → lista vacía."""
+    from apps.market.services.radar import sweep_compare
+
+    return sweep_compare(days=days, limit=limit)
+
+
+@mcp.tool()
+def get_sector_rotation(months: int = 6) -> dict:
+    """Rotación sectorial del radar (Fase 52): conteo de joyas del sweep por
+    sector (SIC-2) agrupado por semana ISO. Muestra hacia dónde se mueve la caza."""
+    from apps.market.services.radar import sector_rotation
+
+    return sector_rotation(months=months)
+
+
+@mcp.tool()
 def search_company_news(ticker: str, company_name: str | None = None) -> list[dict[str, str]]:
     """Noticias en tiempo real de una empresa vía SearXNG interno (radar geopolítico).
 

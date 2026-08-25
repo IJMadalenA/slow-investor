@@ -21,6 +21,7 @@ from apps.filings.models import Company, Filing
 from apps.fundamentals.models import Statement
 from apps.fundamentals.services.trends import quality_trends
 from apps.market.models import DailyPrice
+from apps.market.services.radar import sector_rotation, sweep_compare
 from apps.supply_chain.models import Extraction
 
 TEABLE_URL = "http://localhost:8081"
@@ -46,6 +47,54 @@ def _trends_table(trends: list[dict[str, Any]]) -> dict[str, Any]:
             ]
         )
     return {"headers": headers, "rows": rows}
+
+
+def _fmt(value: Any, suffix: str = "") -> str:
+    return "—" if value is None else f"{value}{suffix}"
+
+
+def radar_view(request: HttpRequest) -> HttpResponse:
+    """Radar (F52): comparador de candidatos + rotación sectorial del sweep."""
+    compare = sweep_compare(days=7, limit=12)
+    rotation = sector_rotation(months=6)
+
+    compare_table = {
+        "headers": ["Ticker", "Sector", "Sweep", "P/E", "EV/EBITDA", "FCF yield"],
+        "rows": [
+            [
+                c["ticker"],
+                c["sector"],
+                c["swept_at"],
+                _fmt(c["pe"]),
+                _fmt(c["ev_ebitda"]),
+                _fmt(c["fcf_yield_pct"], "%"),
+            ]
+            for c in compare
+        ],
+    }
+    rotation_sectors = sorted({s for w in rotation["weeks"] for s in w["sectors"]})
+    rotation_table = {
+        "headers": ["Semana", *rotation_sectors],
+        "rows": [
+            [
+                w["week"],
+                *(str(w["sectors"].get(sector, 0)) for sector in rotation_sectors),
+            ]
+            for w in rotation["weeks"]
+        ],
+    }
+
+    return render(
+        request,
+        "admin/radar.html",
+        {
+            "title": "Radar",
+            "compare_table": compare_table,
+            "has_compare": bool(compare),
+            "rotation_table": rotation_table,
+            "has_rotation": bool(rotation["weeks"]),
+        },
+    )
 
 
 def _pl_cell(pct: float | None) -> dict[str, str]:

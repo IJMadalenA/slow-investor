@@ -1,0 +1,39 @@
+{% extends "unfold/layouts/base_simple.html" %}
+
+{% load i18n unfold %}
+
+{% block content %}
+    {% component "unfold/components/container.html" %}
+        <div class="mb-6">
+            <h1 class="text-xl font-semibold">{{ title }}</h1>
+            <p class="text-font-subtle">Joyas del sweep semántico — comparación y deriva sectorial (F52)</p>
+        </div>
+
+        <div class="mb-8">
+            <h2 class="mb-3 text-lg font-semibold">Candidatos últimos 7 días</h2>
+            {% if has_compare %}
+                {% include "unfold/components/table.html" with table=compare_table %}
+            {% else %}
+                {% component "unfold/components/card.html" %}
+                    {% component "unfold/components/text.html" %}
+                        Sin joyas recientes. Ejecuta el workflow de barrida (05) en n8n.
+                    {% endcomponent %}
+                {% endcomponent %}
+            {% endif %}
+        </div>
+
+        <div>
+            <h2 class="mb-3 text-lg font-semibold">Rotación sectorial — 6 meses</h2>
+            {% if has_rotation %}
+                <p class="mb-3 text-font-subtle">Nº de joyas por sector (SIC-2) y semana ISO.</p>
+                {% include "unfold/components/table.html" with table=rotation_table %}
+            {% else %}
+                {% component "unfold/components/card.html" %}
+                    {% component "unfold/components/text.html" %}
+                        Sin historial de barridas en la ventana.
+                    {% endcomponent %}
+                {% endcomponent %}
+            {% endif %}
+        </div>
+    {% endcomponent %}
+{% endblock %}

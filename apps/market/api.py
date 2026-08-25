@@ -11,6 +11,7 @@ from apps.market.models import DailyPrice, DividendPayment
 from apps.market.services import dividends as dividends_svc
 from apps.market.services import fair_value as fair_value_svc
 from apps.market.services import prices as prices_svc
+from apps.market.services import radar as radar_svc
 from apps.market.services import valuation as valuation_svc
 
 TickerPath = Path(pattern=r"^[A-Za-z0-9.\-]{1,16}$")  # ty: ignore[call-non-callable]
@@ -143,3 +144,19 @@ def dividends(request, ticker: str = TickerPath):
         **profile,
         "payments": [{"ex_date": row.ex_date, "amount": row.amount} for row in payments],
     }
+
+
+@router.get("/radar/compare")
+def radar_compare(request, days: int = 7, limit: int = 12):
+    """Comparador de candidatos (F52): últimos supervivientes con métricas rápidas."""
+    if days < 1 or days > 365 or limit < 1 or limit > 50:
+        raise HttpError(422, "days en 1-365 y limit en 1-50")
+    return radar_svc.sweep_compare(days=days, limit=limit)
+
+
+@router.get("/radar/sectors")
+def radar_sectors(request, months: int = 6):
+    """Rotación sectorial del radar (F52): joyas por sector y semana ISO."""
+    if months < 1 or months > 24:
+        raise HttpError(422, "months debe estar entre 1 y 24")
+    return radar_svc.sector_rotation(months=months)

@@ -132,6 +132,11 @@ UNFOLD = {
                         "icon": "dashboard",
                         "link": "/admin/dashboard/",
                     },
+                    {
+                        "title": "Radar",
+                        "icon": "radar",
+                        "link": "/admin/radar/",
+                    },
                 ],
             },
             {

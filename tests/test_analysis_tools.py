@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 from django.test import Client
@@ -10,7 +10,6 @@ from django.test import Client
 from apps.filings.models import Company
 from apps.fundamentals.models import Statement
 from apps.market.models import DailyPrice
-from tests.test_admin import admin_user  # noqa: F401 — fixture compartida
 
 
 def _company(ticker: str = "TND", sic: str = "3674") -> Company:
@@ -114,3 +113,99 @@ def test_trends_endpoint_validates_years_and_404(client: Client) -> None:
 
     assert client.get("/api/v1/companies/TND/trends?years=0").status_code == 422
     assert client.get("/api/v1/companies/NOPE9/trends").status_code == 404
+
+
+# --- 52.2 Comparador de candidatos + 52.3 Rotación sectorial ---
+
+
+def _survivor(company: Company, swept_at: date, fcf: float) -> None:
+    from apps.market.models import SweepSurvivor
+
+    SweepSurvivor.objects.create(
+        company=company,
+        swept_at=swept_at,
+        fcf_yield=fcf,
+        debt_to_equity=0.4,
+    )
+
+
+@pytest.mark.django_db
+def test_sweep_compare_orders_and_maps_metrics() -> None:
+    a = _company("CMPA", sic="3674")
+    b = _company("CMPB", sic="3812")
+    today = date.today()
+    _survivor(a, today, 0.10)
+    _survivor(b, today, 0.20)
+    # Precio para que quick_metrics calcule algo (statements vacíos → métricas None).
+    DailyPrice.objects.create(company=a, trade_date=today, close=25.0)
+
+    from apps.market.services.radar import sweep_compare
+
+    rows = sweep_compare(days=7)
+
+    assert len(rows) == 2
+    # Mismo día → orden por fcf_yield descendente.
+    assert rows[0]["ticker"] == "CMPB"
+    assert rows[0]["fcf_yield_pct"] is None  # sin statements: métrica None, fila viva
+    assert rows[1]["ticker"] == "CMPA"
+    assert rows[1]["sector"] == "36"
+
+
+@pytest.mark.django_db
+def test_sweep_compare_window_recuts() -> None:
+    company = _company()
+    old = date.today() - timedelta(days=30)
+    recent = date.today()
+    _survivor(company, old, 0.30)
+    _survivor(company, recent, 0.10)
+
+    from apps.market.services.radar import sweep_compare
+
+    assert [c["swept_at"] for c in sweep_compare(days=7)] == [str(recent)]
+    assert len(sweep_compare(days=60)) == 2
+
+
+@pytest.mark.django_db
+def test_sector_rotation_buckets_by_iso_week() -> None:
+    tech_a = _company("TECA", sic="3674")
+    tech_b = _company("TECB", sic="3674")
+    health = _company("HEAA", sic="3841")
+    monday = date.today() - timedelta(days=date.today().weekday())
+    _survivor(tech_a, monday, 0.15)
+    _survivor(tech_b, monday, 0.12)
+    _survivor(health, monday, 0.09)
+    last_week = monday - timedelta(days=7)
+    _survivor(health, last_week, 0.20)
+
+    from apps.market.services.radar import sector_rotation
+
+    out = sector_rotation(months=3)
+
+    assert len(out["weeks"]) == 2
+    current = out["weeks"][-1]
+    assert current["sectors"] == {"36": 2, "38": 1}
+    assert current["total"] == 3
+    previous = out["weeks"][0]
+    assert previous["sectors"] == {"38": 1}
+
+
+@pytest.mark.django_db
+def test_radar_endpoints_validate_params(client: Client) -> None:
+    assert client.get("/api/v1/radar/compare?days=999").status_code == 422
+    assert client.get("/api/v1/radar/sectors?months=0").status_code == 422
+    assert client.get("/api/v1/radar/compare").status_code == 200
+    body = client.get("/api/v1/radar/sectors").json()
+    assert body == {"weeks": []}
+
+
+@pytest.mark.django_db
+def test_radar_panel_view(client: Client, db, admin_user) -> None:
+    """Vista Radar del panel: tablas con datos y estado vacío elegante."""
+    company = _company("RADA", sic="3674")
+    _survivor(company, date.today(), 0.18)
+
+    client.force_login(admin_user)
+    content = client.get("/admin/radar/").content.decode()
+    assert "Candidatos" in content
+    assert "RADA" in content
+    assert "Rotación sectorial" in content
