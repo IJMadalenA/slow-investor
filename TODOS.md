@@ -182,11 +182,11 @@ Auditoría post-F47: el bucle completo funciona; las evoluciones con mayor valor
 están bloqueadas por DATOS (outcomes madurando ~feb 2027), no por código. Este
 roadmap endurece lo construido y añade capacidad determinista sin esperar datos.
 
-### Fase 48: Micro-lote de endurecimiento — [NEXT]
-- **B1**: consolidar extracción per-type de statements (`valuation._latest_statement_data` + `fair_value._latest_data`) en UN helper compartido en `statements.py` (semántica per-type preservada; `screener._db_metrics` queda fuera: su forma multi-periodo es distinta).
-- **B2**: `insider.ingest_insiders` cutoff `date.today()` → `timezone.now().date()` (coherencia TZ con conviction_note).
-- **B3**: pre-normalizar `tests/fixtures/golden_set.json` vía round-trip JSON — el primer `refresh_golden_set --write` dejará un diff mínimo en vez de reformatear el archivo entero (D5 de F41).
-- **B4**: `scripts/check_n8n_sync.py`: default GET del httpRequest aplicado antes de comparar (mata los 4 falsos positivos detectados en auditoría real) + mapa REPO_TO_LIVE completado con 05/06/07.
+### Fase 48: Micro-lote de endurecimiento — [DONE]
+- **B1 [DONE]:** helper compartido `latest_statement_data(company_id, statement_type)` en statements.py (versión values_list ligera); valuation y fair_value delegan (8 call sites consolidados, 2 implementaciones eliminadas). screener._db_metrics excluido por diseño (lógica multi-periodo distinta).
+- **B2 [DONE]:** cutoff de ingest_insiders alineado a timezone.now().date().
+- **B3 [DONE]:** golden_set.json normalizado vía round-trip JSON (4.6KB→7.2KB una vez; opción A aprobada) — los futuros refresh_golden_set --write producirán diffs mínimos estables.
+- **B4 [DONE]:** check_n8n_sync con default GET + mapa 05/06/07 (ejecutado en la auditoría n8n del día).
 
 ### Fase 49: Vigilante de margen (alertas de fair value) — [OPEN]
 - **What:** Job diario que computa `fair_value` para la watchlist (posiciones ACTIVE ∪ veredictos BUY_LEVELs ≤90d) y alerta Telegram cuando el upside cruza umbrales (ej. ≥25% recién barato para abrir; precio > fair×1.10 sobrevalorado para poseedores).
