@@ -260,6 +260,16 @@ def get_sector_rotation(months: int = 6) -> dict:
 
 
 @mcp.tool()
+def get_upcoming_events(days_ahead: int = 45) -> dict:
+    """Calendario de eventos próximos (Fase 52): ex-dividendos proyectados y
+    ventanas esperadas del próximo 10-K/10-Q para posiciones activas y watchlist.
+    Proyección determinista desde historial local, siempre marcada estimated=true."""
+    from apps.market.services.calendar import upcoming_events
+
+    return upcoming_events(days_ahead=days_ahead)
+
+
+@mcp.tool()
 def search_company_news(ticker: str, company_name: str | None = None) -> list[dict[str, str]]:
     """Noticias en tiempo real de una empresa vía SearXNG interno (radar geopolítico).
 

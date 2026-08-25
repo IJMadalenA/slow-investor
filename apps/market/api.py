@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict
 from apps.core.services.client import PayloadInvalidError, UpstreamError
 from apps.filings.models import Company
 from apps.market.models import DailyPrice, DividendPayment
+from apps.market.services import calendar as calendar_svc
 from apps.market.services import dividends as dividends_svc
 from apps.market.services import fair_value as fair_value_svc
 from apps.market.services import prices as prices_svc
@@ -160,3 +161,13 @@ def radar_sectors(request, months: int = 6):
     if months < 1 or months > 24:
         raise HttpError(422, "months debe estar entre 1 y 24")
     return radar_svc.sector_rotation(months=months)
+
+
+@router.get("/calendar/upcoming")
+def calendar_upcoming(request, days_ahead: int = 45):
+    """Calendario de eventos próximos (F52): ex-dividendos proyectados y
+    ventanas esperadas del próximo filing sobre posiciones unido con watchlist.
+    Todo estimado desde historial local — jamás presentado como dato cierto."""
+    if days_ahead < 1 or days_ahead > 180:
+        raise HttpError(422, "days_ahead debe estar entre 1 y 180")
+    return calendar_svc.upcoming_events(days_ahead=days_ahead)

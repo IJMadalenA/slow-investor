@@ -1,0 +1,38 @@
+{% extends "unfold/layouts/base_simple.html" %}
+
+{% load i18n unfold %}
+
+{% block content %}
+    {% component "unfold/components/container.html" %}
+        <div class="mb-6">
+            <h1 class="text-xl font-semibold">{{ title }}</h1>
+            <p class="text-font-subtle">Próximos {{ days_ahead }} días · proyección determinista desde historial local — todo estimado (F52)</p>
+        </div>
+
+        <div class="mb-8">
+            <h2 class="mb-3 text-lg font-semibold">Ex-dividendos proyectados</h2>
+            {% if has_dividends %}
+                {% include "unfold/components/table.html" with table=dividends_table %}
+            {% else %}
+                {% component "unfold/components/card.html" %}
+                    {% component "unfold/components/text.html" %}
+                        Ningún ex-dividendo estimado cae en la ventana.
+                    {% endcomponent %}
+                {% endcomponent %}
+            {% endif %}
+        </div>
+
+        <div>
+            <h2 class="mb-3 text-lg font-semibold">Ventanas de resultados esperadas</h2>
+            {% if has_filings %}
+                {% include "unfold/components/table.html" with table=filings_table %}
+            {% else %}
+                {% component "unfold/components/card.html" %}
+                    {% component "unfold/components/text.html" %}
+                        Ninguna ventana de filing dentro de la ventana.
+                    {% endcomponent %}
+                {% endcomponent %}
+            {% endif %}
+        </div>
+    {% endcomponent %}
+{% endblock %}

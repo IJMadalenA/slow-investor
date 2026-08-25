@@ -209,3 +209,106 @@ def test_radar_panel_view(client: Client, db, admin_user) -> None:
     assert "Candidatos" in content
     assert "RADA" in content
     assert "Rotación sectorial" in content
+
+
+# --- 52.4 Calendario de eventos próximos ---
+
+
+def _payment(company: Company, ex_date: date) -> None:
+    from apps.market.models import DividendPayment
+
+    DividendPayment.objects.create(company=company, ex_date=ex_date, amount=0.5)
+
+
+def _filing(company: Company, form_type: str, filing_date: date) -> None:
+    from apps.filings.models import Filing
+
+    Filing.objects.create(
+        company=company,
+        accession_number=f"{company.ticker}-{form_type}-{filing_date}",
+        form_type=form_type,
+        filing_date=filing_date,
+    )
+
+
+def test_projected_ex_date_regular_payer() -> None:
+    """Pagador regular anual: hueco mediano ~365d → próximo año misma fecha."""
+    from apps.market.services.calendar import _projected_ex_date
+
+    projected, gap = _projected_ex_date([date(2023, 9, 15), date(2024, 9, 13), date(2025, 9, 12)])
+    assert gap == 364.0  # ambos huecos de 364d
+    assert projected == date(2026, 9, 11)
+
+
+def test_filing_window_by_form_type() -> None:
+    from apps.market.services.calendar import _filing_window
+
+    expected_10k, tolerance = _filing_window(date(2025, 2, 20), "10-K")
+    assert expected_10k == date(2026, 2, 21)  # +366d (2025 no bisiesto en tramo)
+    assert tolerance == 14
+    expected_10q, tolerance_q = _filing_window(date(2025, 11, 1), "10-Q")
+    assert expected_10q is not None
+    assert (expected_10q - date(2025, 11, 1)).days == 95
+    assert tolerance_q == 14
+
+
+@pytest.mark.django_db
+def test_upcoming_events_full_flow() -> None:
+    """Ex-div en ventana + filing en ventana aparecen; fuera de ella no."""
+    from apps.core.services.margin_watch import WATCHLIST_PATH
+    from apps.filings.models import Company
+
+    company = Company.objects.create(ticker="CALC", cik="0000000099")
+    today = date.today()
+    last_ex = today - timedelta(days=360)
+    _payment(company, last_ex - timedelta(days=365))
+    _payment(company, last_ex)
+    _filing(company, "10-K", today + timedelta(days=30))  # esperado: +366 → lejos
+
+    # Watchlist manual apunta a CALC (única vía sin Position).
+    WATCHLIST_PATH.write_text('{"tickers": ["CALC"]}', encoding="utf-8")
+    try:
+        from apps.market.services.calendar import upcoming_events
+
+        events = upcoming_events(days_ahead=45)
+
+        assert len(events["dividends"]) == 1
+        div = events["dividends"][0]
+        assert div["ticker"] == "CALC"
+        assert div["estimated"] is True
+        assert div["has_position"] is False
+        assert div["estimated_ex_date"] == str(last_ex + timedelta(days=365))
+
+        # El 10-K acaba de presentarse → su ventana cae fuera del horizonte.
+        assert events["filings"] == []
+
+        # Un 10-Q viejo sí proyecta ventana dentro del horizonte.
+        _filing(company, "10-Q", today - timedelta(days=100))  # +95d → dentro
+        events2 = upcoming_events(days_ahead=45)
+        forms = [f["form_type"] for f in events2["filings"]]
+        assert "10-Q" in forms
+    finally:
+        WATCHLIST_PATH.unlink(missing_ok=True)
+
+
+@pytest.mark.django_db
+def test_upcoming_events_empty_universe_is_quiet(db) -> None:
+    from apps.core.services.margin_watch import WATCHLIST_PATH
+    from apps.market.services.calendar import upcoming_events
+
+    WATCHLIST_PATH.write_text('{"tickers": []}', encoding="utf-8")
+    try:
+        events = upcoming_events()
+        assert events == {"dividends": [], "filings": []}
+    finally:
+        WATCHLIST_PATH.unlink(missing_ok=True)
+
+
+@pytest.mark.django_db
+def test_calendar_endpoint_and_panel(client: Client, admin_user) -> None:
+    assert client.get("/api/v1/calendar/upcoming?days_ahead=999").status_code == 422
+
+    client.force_login(admin_user)
+    content = client.get("/admin/calendar/").content.decode()
+    assert "Ex-dividendos proyectados" in content
+    assert "todo estimado" in content

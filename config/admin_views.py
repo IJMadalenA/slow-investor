@@ -21,11 +21,13 @@ from apps.filings.models import Company, Filing
 from apps.fundamentals.models import Statement
 from apps.fundamentals.services.trends import quality_trends
 from apps.market.models import DailyPrice
+from apps.market.services.calendar import upcoming_events
 from apps.market.services.radar import sector_rotation, sweep_compare
 from apps.supply_chain.models import Extraction
 
 TEABLE_URL = "http://localhost:8081"
 SPARK_DAYS = 180
+CALENDAR_DAYS_AHEAD = 45
 
 
 def _trends_table(trends: list[dict[str, Any]]) -> dict[str, Any]:
@@ -93,6 +95,50 @@ def radar_view(request: HttpRequest) -> HttpResponse:
             "has_compare": bool(compare),
             "rotation_table": rotation_table,
             "has_rotation": bool(rotation["weeks"]),
+        },
+    )
+
+
+def calendar_view(request: HttpRequest) -> HttpResponse:
+    """Calendario (F52): ex-dividendos proyectados y ventanas de filing."""
+    events = upcoming_events(days_ahead=CALENDAR_DAYS_AHEAD)
+
+    dividends_table = {
+        "headers": ["Ticker", "Ex-div estimado", "Gap anual", "Último real", "Posición"],
+        "rows": [
+            [
+                e["ticker"],
+                e["estimated_ex_date"],
+                _fmt(e["median_annual_gap_days"], "d"),
+                e["last_actual_ex_date"],
+                {"content": "sí", "class": "font-semibold"} if e["has_position"] else "watchlist",
+            ]
+            for e in events["dividends"]
+        ],
+    }
+    filings_table = {
+        "headers": ["Ticker", "Form", "Ventana estimada", "Último filing"],
+        "rows": [
+            [
+                f["ticker"],
+                f["form_type"],
+                f"{f['expected_window_start']} → {f['expected_window_end']}",
+                _fmt(f["last_filing_date"]),
+            ]
+            for f in events["filings"]
+        ],
+    }
+
+    return render(
+        request,
+        "admin/calendar.html",
+        {
+            "title": "Calendario",
+            "days_ahead": CALENDAR_DAYS_AHEAD,
+            "dividends_table": dividends_table,
+            "has_dividends": bool(events["dividends"]),
+            "filings_table": filings_table,
+            "has_filings": bool(events["filings"]),
         },
     )
 
