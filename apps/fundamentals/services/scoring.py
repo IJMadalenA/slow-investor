@@ -167,6 +167,25 @@ def calculate_altman_z_score(
     return round(1.2 * x1 + 1.4 * x2 + 3.3 * x3 + 0.6 * x4 + 1.0 * x5, 6)
 
 
+def missing_critical_fields(statement: dict[str, Any]) -> list[str]:
+    """Campos críticos (Piotroski y Altman) ausentes o no finitos en el dict.
+
+    Fuente única para que las herramientas que devuelven None puedan explicar
+    por qué — hallazgo del dogfood F52: trends era mudo sobre sus Nones.
+    """
+
+    def finite(value: Any) -> bool:
+        return (
+            isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+        )
+
+    return sorted(
+        field
+        for field in (*_PIOTROSKI_CRITICAL_FIELDS, *_ALTMAN_CRITICAL_FIELDS)
+        if not finite(statement.get(field))
+    )
+
+
 def altman_zone(z_score: float | None) -> str | None:
     """Zona de riesgo: safe (>2.99), grey (1.81-2.99), distress (<1.81)."""
     if z_score is None:

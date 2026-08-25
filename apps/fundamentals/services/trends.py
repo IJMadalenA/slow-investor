@@ -16,6 +16,7 @@ from apps.fundamentals.services.scoring import (
     altman_zone,
     calculate_altman_z_score,
     calculate_piotroski_f_score,
+    missing_critical_fields,
 )
 from apps.fundamentals.services.statements import common_periods
 from apps.market.models import DailyPrice
@@ -85,6 +86,9 @@ def quality_trends(ticker: str, years: int = DEFAULT_YEARS) -> list[dict[str, An
                 "piotroski_f_score": f_score,
                 "altman_z_score": round(z, 3) if z is not None else None,
                 "altman_zone": altman_zone(z),
+                # Por qué los scores son None (si lo son): campos críticos que
+                # el parser no extrajo ese año. Hallazgo del dogfood F52.
+                "data_gaps": missing_critical_fields(current),
             }
         )
     return trends
