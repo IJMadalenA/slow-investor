@@ -211,6 +211,7 @@ def test_upcoming_events_skips_unknown_and_dividendless() -> None:
     from apps.core.services.margin_watch import WATCHLIST_PATH
 
     Company.objects.create(ticker="REAL", cik="0000000077")
+    original = WATCHLIST_PATH.read_text(encoding="utf-8")
     WATCHLIST_PATH.write_text('{"tickers": ["GHOST", "REAL"]}', encoding="utf-8")
     try:
         from apps.market.services.calendar import upcoming_events
@@ -219,7 +220,7 @@ def test_upcoming_events_skips_unknown_and_dividendless() -> None:
         assert events["dividends"] == []
         assert events["filings"] == []
     finally:
-        WATCHLIST_PATH.unlink(missing_ok=True)
+        WATCHLIST_PATH.write_text(original, encoding="utf-8")
 
 
 # --- 52.2 Comparador de candidatos + 52.3 Rotación sectorial ---
@@ -372,7 +373,9 @@ def test_upcoming_events_full_flow() -> None:
     _payment(company, last_ex)
     _filing(company, "10-K", today + timedelta(days=30))  # esperado: +366 → lejos
 
-    # Watchlist manual apunta a CALC (única vía sin Position).
+    # Watchlist manual apunta a CALC (única vía sin Position). Se preserva y
+    # restaura el contenido original del fixture (es archivo trackeado).
+    original = WATCHLIST_PATH.read_text(encoding="utf-8")
     WATCHLIST_PATH.write_text('{"tickers": ["CALC"]}', encoding="utf-8")
     try:
         from apps.market.services.calendar import upcoming_events
@@ -395,7 +398,7 @@ def test_upcoming_events_full_flow() -> None:
         forms = [f["form_type"] for f in events2["filings"]]
         assert "10-Q" in forms
     finally:
-        WATCHLIST_PATH.unlink(missing_ok=True)
+        WATCHLIST_PATH.write_text(original, encoding="utf-8")
 
 
 @pytest.mark.django_db
@@ -403,12 +406,13 @@ def test_upcoming_events_empty_universe_is_quiet(db) -> None:
     from apps.core.services.margin_watch import WATCHLIST_PATH
     from apps.market.services.calendar import upcoming_events
 
+    original = WATCHLIST_PATH.read_text(encoding="utf-8")
     WATCHLIST_PATH.write_text('{"tickers": []}', encoding="utf-8")
     try:
         events = upcoming_events()
         assert events == {"dividends": [], "filings": []}
     finally:
-        WATCHLIST_PATH.unlink(missing_ok=True)
+        WATCHLIST_PATH.write_text(original, encoding="utf-8")
 
 
 @pytest.mark.django_db
