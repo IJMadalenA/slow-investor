@@ -57,6 +57,7 @@ GET  /api/v1/companies/{ticker}/brief                          # ⭐ briefing co
 POST /api/v1/nlp/headlines                                    # sentimiento de titulares (EMA + volumen)
 GET  /api/v1/portfolio/positions                               # posiciones ACTIVAS (solo lectura)
 GET  /api/v1/portfolio/positions/{ticker}                      # lotes activos de un ticker
+GET  /api/v1/portfolio/stress                                  # estrés de cartera: P/L, caps, Altman, ancla (F50)
 GET  /api/v1/tribunal/scorecard                                # precisión del Tribunal: hit-rate y alpha
 POST /api/v1/tribunal/score                                    # outcome diario + alerta misses Telegram (F43)
 POST /api/v1/reports/weekly                                    # informe semanal → Telegram (F47)
@@ -158,6 +159,12 @@ fecha de entrada, status ACTIVE/CLOSED) vía `GET /portfolio/positions` y
 `/portfolio/positions/{ticker}`. Sin endpoints de escritura: las filas se inyectan
 manualmente desde Teable (misma Postgres). El orquestador las lee para evaluar margen
 de seguridad contra `/valuation` y `/scoring`.
+
+La vista agregada `GET /portfolio/stress` (F50) compone la cartera activa en una tabla
+por ticker — lotes DCA sumados, P/L latente a precio actual (fallback coste medio si no
+hay precio), peso vs cap del nivel de veredicto (mitad en zona Altman distress), zona
+Altman y upside contra el ancla de fair value. El informe semanal añade el bloque
+compacto 💼 con totales y solo anomalías: brechas de cap ⚠️, distress 🚨 y cheap 💎.
 
 ## Calidad
 
