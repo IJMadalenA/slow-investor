@@ -60,6 +60,7 @@ GET  /api/v1/portfolio/positions/{ticker}                      # lotes activos d
 GET  /api/v1/tribunal/scorecard                                # precisión del Tribunal: hit-rate y alpha
 POST /api/v1/tribunal/score                                    # outcome diario + alerta misses Telegram (F43)
 POST /api/v1/reports/weekly                                    # informe semanal → Telegram (F47)
+POST /api/v1/margin/check                                      # vigilante de margen → Telegram (F49)
 GET  /api/docs
 ```
 
@@ -187,7 +188,7 @@ Geopolitical Analyst → Devil's Advocate → CIO Verdict, tools MCP vía FastMC
 `04_ticker_ingestion` (ETL manual: registra empresa + precios + financials
 anuales/trimestrales + contexto 10-K) y
 `05_semantic_radar` (cron 1h: RSS Yahoo por ticker → POST /api/v1/nlp/headlines),
-`06_score_verdicts` (cron 10:00 diario → outcome tracking + alerta misses) y
+`06_score_verdicts` (cron 10:00 diario → outcome tracking + alerta misses + vigilante de margen) y
 `07_weekly_report` (lunes 10:00 → informe semanal a Telegram).
 
 Para añadir una empresa nueva: ejecuta el workflow "Ticker Ingestion" en n8n

@@ -188,11 +188,12 @@ roadmap endurece lo construido y añade capacidad determinista sin esperar datos
 - **B3 [DONE]:** golden_set.json normalizado vía round-trip JSON (4.6KB→7.2KB una vez; opción A aprobada) — los futuros refresh_golden_set --write producirán diffs mínimos estables.
 - **B4 [DONE]:** check_n8n_sync con default GET + mapa 05/06/07 (ejecutado en la auditoría n8n del día).
 
-### Fase 49: Vigilante de margen (alertas de fair value) — [OPEN]
-- **What:** Job diario que computa `fair_value` para la watchlist (posiciones ACTIVE ∪ veredictos BUY_LEVELs ≤90d) y alerta Telegram cuando el upside cruza umbrales (ej. ≥25% recién barato para abrir; precio > fair×1.10 sobrevalorado para poseedores).
-- **Why:** El sistema ya calcula upside pero nadie lo vigila entre informes; cruzar el umbral de compra sin enterarse derrota el propósito del ancla.
-- **Context:** Necesita estado anti-spam (modelo pequeño `WatchAlert`: company+kind+semana unique). Disparo: extender workflow 06 o endpoint propio llamado desde él. Determinista puro.
-- **Depends:** Nada bloqueante.
+### Fase 49: Vigilante de margen (alertas de fair value) — [DONE]
+- **What:** Job diario que computa fair value sobre la watchlist y alerta Telegram cuando el upside cruza umbrales: `cheap` ≥+25% (oportunidad) · `overpaid` ≤−10% con posición activa (aviso poseedor).
+- **Why:** El sistema ya calculaba upside pero nadie lo vigilaba entre informes; cruzar el umbral de compra sin enterarse derrota el propósito del ancla.
+- **Context:** Modelo `MarginAlert` en core (unique company+kind+week_start anclada a lunes — anti-spam semanal). Servicio `apps/core/services/margin_watch.py`: watchlist = unión dedupe de 3 fuentes (`watchlist.json` manual tolerante a ausencia ∪ posiciones ACTIVE ∪ último veredicto BUY_LEVELs ≤90d con last-wins por empresa — un BUY antiguo no tapa al SELL reciente). Sin precio o sin ancla → skip contado, jamás falso positivo. Superficies: `POST /api/v1/margin/check` + workflow 06 extendido (Cron → Score → Check margins), repo JSON y live sincronizados vía MCP con re-publish.
+- **Evidence:** tests de unión de fuentes, cheap creado + anti-spam misma semana sin re-alerta, overpaid exige posición activa, zona neutra silenciosa, missing-data contado como skip, last-wins verificado. margin_watch.py 100%. Bug cazado durante el desarrollo por los propios tests: el seed del escenario cheap carecía de pares sectoriales (sin mediana no hay ancla — el vigilante se saltaba el ticker correctamente).
+- **Pendiente operativo:** ninguno nuevo (workflow 06 ya activo en la instancia viva).
 
 ### Fase 50: Estrés de cartera — [OPEN]
 - **What:** `GET /portfolio/stress` + sección opcional en el informe semanal: tabla posiciones × precio actual, P/L latente, peso actual vs cap por nivel, headroom, zona Altman, upside vs ancla.
