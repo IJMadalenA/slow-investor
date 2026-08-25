@@ -22,7 +22,8 @@ from apps.fundamentals.services.scoring import (
 from apps.market.services.fair_value import fair_value
 from apps.portfolio.models import Position
 from apps.portfolio.services.proposal import WEIGHT_CAPS_PCT, _last_close
-from apps.supply_chain.services.verdict_store import latest_verdict
+from apps.supply_chain.models import TribunalVerdict
+from apps.supply_chain.services.tribunal import BUY_LEVELS
 
 
 def _group_active_lots() -> dict[str, dict[str, Any]]:
@@ -85,6 +86,7 @@ def portfolio_stress() -> dict[str, Any]:
     breaches: list[dict[str, Any]] = []
     distress_zones: list[str] = []
     cheap_holdings: list[dict[str, Any]] = []
+    non_buy_holdings: list[dict[str, str]] = []
 
     for ticker, acc in sorted(grouped.items()):
         row_warnings: list[str] = []
@@ -96,10 +98,13 @@ def portfolio_stress() -> dict[str, Any]:
         if ticker in fallback:
             row_warnings.append("sin precio de mercado — valuado a coste medio")
 
-        verdict = latest_verdict(ticker)
+        verdict = TribunalVerdict.objects.filter(company=acc["company"]).first()
         verdict_level = verdict.verdict if verdict is not None else None
         if verdict is None:
             row_warnings.append("sin veredicto registrado")
+        elif verdict_level not in BUY_LEVELS:
+            non_buy_holdings.append({"ticker": ticker, "verdict": str(verdict_level)})
+            row_warnings.append(f"posición activa con veredicto {verdict_level}")
 
         z: float | None = None
         zone: str | None = None
@@ -111,10 +116,10 @@ def portfolio_stress() -> dict[str, Any]:
             zone = altman_zone(z)
         cap = _cap_for(verdict_level, zone, row_warnings, ticker)
 
-        weight = value / portfolio_value * 100 if portfolio_value > 0 else 0.0
+        weight = round(value / portfolio_value * 100, 2) if portfolio_value > 0 else 0.0
         headroom = round(cap - weight, 2) if cap is not None else None
         if cap is not None and weight > cap:
-            breaches.append({"ticker": ticker, "weight_pct": round(weight, 2), "cap_pct": cap})
+            breaches.append({"ticker": ticker, "weight_pct": weight, "cap_pct": cap})
 
         fair_price: Any = None
         upside: Any = None
@@ -149,7 +154,7 @@ def portfolio_stress() -> dict[str, Any]:
                 "altman_z_score": round(z, 3) if z is not None else None,
                 "altman_zone": zone,
                 "fair_value_price": fair_price,
-                "upside_pct": upside,
+                "upside_pct": round(float(upside), 2) if upside is not None else None,
                 "warnings": row_warnings,
             }
         )
@@ -174,6 +179,7 @@ def portfolio_stress() -> dict[str, Any]:
         "breaches": breaches,
         "distress_zones": distress_zones,
         "cheap_holdings": cheap_holdings,
+        "non_buy_holdings": non_buy_holdings,
         "cheap_upside_threshold_pct": CHEAP_UPSIDE_PCT,
         "warnings": warnings,
     }

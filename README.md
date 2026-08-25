@@ -164,7 +164,8 @@ La vista agregada `GET /portfolio/stress` (F50) compone la cartera activa en una
 por ticker — lotes DCA sumados, P/L latente a precio actual (fallback coste medio si no
 hay precio), peso vs cap del nivel de veredicto (mitad en zona Altman distress), zona
 Altman y upside contra el ancla de fair value. El informe semanal añade el bloque
-compacto 💼 con totales y solo anomalías: brechas de cap ⚠️, distress 🚨 y cheap 💎.
+compacto 💼 con totales y solo anomalías: brechas de cap ⚠️, posición bajo veredicto
+no-BUY 🚫, distress 🚨 y cheap 💎.
 
 ## Calidad
 

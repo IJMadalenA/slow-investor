@@ -173,6 +173,8 @@ def format_weekly_text(payload: dict[str, Any]) -> str:
             lines.append(
                 f"⚠️ {breach['ticker']} sobre cap ({breach['weight_pct']}% > {breach['cap_pct']}%)"
             )
+        for hold in stress["non_buy_holdings"]:
+            lines.append(f"🚫 {hold['ticker']} en cartera con veredicto {hold['verdict']}")
         if stress["distress_zones"]:
             lines.append("🚨 Altman distress: " + ", ".join(stress["distress_zones"]))
         for cheap in stress["cheap_holdings"]:

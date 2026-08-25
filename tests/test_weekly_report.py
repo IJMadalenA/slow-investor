@@ -145,6 +145,25 @@ def test_weekly_report_flags_distress_holdings(company: Company, monkeypatch) ->
 
 
 @pytest.mark.django_db
+def test_weekly_report_flags_non_buy_holdings(company: Company) -> None:
+    """F50: línea 🚫 cuando una posición activa queda bajo veredicto no-BUY."""
+    DailyPrice.objects.create(company=company, trade_date=dj_timezone.now().date(), close=50.0)
+    Position.objects.create(
+        company=company,
+        average_buy_price=40,
+        shares=1000,
+        entry_date=dj_timezone.now().date(),
+    )
+    _verdict(company, "SELL", days_ago=1)
+
+    payload = build_weekly_report()
+    assert payload["stress"]["non_buy_holdings"] == [{"ticker": company.ticker, "verdict": "SELL"}]
+
+    text = format_weekly_text(payload)
+    assert f"🚫 {company.ticker} en cartera con veredicto SELL" in text
+
+
+@pytest.mark.django_db
 def test_run_weekly_report_sends_via_telegram(company: Company, telegram_capture) -> None:
     from apps.core.services.weekly_report import run_weekly_report
 

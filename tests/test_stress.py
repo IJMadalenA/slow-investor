@@ -224,6 +224,8 @@ def test_non_buy_verdict_has_no_cap(companies: dict[str, Company]) -> None:
     assert row["max_weight_pct"] is None
     assert row["headroom_pct"] is None
     assert out["breaches"] == []
+    assert out["non_buy_holdings"] == [{"ticker": "MSFT", "verdict": "SELL"}]
+    assert any("posición activa con veredicto SELL" in w for w in row["warnings"])
 
 
 @pytest.mark.django_db
