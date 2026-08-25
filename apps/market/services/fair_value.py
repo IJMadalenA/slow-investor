@@ -109,6 +109,13 @@ def sector_medians(sic_key: str, *, exclude_ticker: str | None = None) -> dict[s
         key: _median_or_none(values) if len(values) >= MIN_SAMPLES else None
         for key, values in collected.items()
     }
+    import sys
+
+    print(
+        f"DBG3 {sic_key}/{excluded}: escaneadas={len(companies)} "
+        f"samples={{k: len(v) for k, v in collected.items()}}",
+        file=sys.stderr,
+    )
     cache.set(cache_key, result, CACHE_TTL)
     return result
 

@@ -40,6 +40,22 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://web:8000/api/v1/margin/check",
+        "sendBody": false,
+        "options": {
+          "timeout": 300000
+        },
+        "onError": "continueRegularOutput"
+      },
+      "id": "a1b2c3d4-0006-4000-8000-000000000003",
+      "name": "Check margins",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, 0]
     }
   ],
   "connections": {
@@ -48,6 +64,17 @@
         [
           {
             "node": "Score outcomes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Score outcomes": {
+      "main": [
+        [
+          {
+            "node": "Check margins",
             "type": "main",
             "index": 0
           }

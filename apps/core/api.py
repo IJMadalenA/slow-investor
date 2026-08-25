@@ -51,3 +51,12 @@ def weekly_report(request):
     from apps.core.services.weekly_report import run_weekly_report
 
     return run_weekly_report()
+
+
+@router.post("/margin/check", response=dict)
+def margin_check(request):
+    """Vigilante de margen (F49): cruza fair value vs precio en la watchlist
+    y alerta Telegram los umbrales nuevos. Disparo tras el scoring diario."""
+    from apps.core.services.margin_watch import run_margin_watch
+
+    return run_margin_watch()
