@@ -119,9 +119,9 @@ def valuation_snapshot(company: Any) -> dict | None:
     price_row = DailyPrice.objects.filter(company=company).order_by("-trade_date").first()
     if price_row is None or price_row.close is None:
         return None
-    income, balance, cash = (
-        latest_statement_data(company.id, stype) for stype in ("income", "balance", "cash")
-    )
+    income = latest_statement_data(company.id, "income")
+    balance = latest_statement_data(company.id, "balance")
+    cash = latest_statement_data(company.id, "cash")
     return compute_valuation(
         company.ticker,
         price_row.close,
