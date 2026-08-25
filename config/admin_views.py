@@ -19,11 +19,33 @@ from django.shortcuts import get_object_or_404, render
 from apps.core.services.weekly_report import build_weekly_report
 from apps.filings.models import Company, Filing
 from apps.fundamentals.models import Statement
+from apps.fundamentals.services.trends import quality_trends
 from apps.market.models import DailyPrice
 from apps.supply_chain.models import Extraction
 
 TEABLE_URL = "http://localhost:8081"
 SPARK_DAYS = 180
+
+
+def _trends_table(trends: list[dict[str, Any]]) -> dict[str, Any]:
+    """Serie de calidad 52.1 lista para unfold/components/table.html."""
+    headers = ["Periodo", "Revenue", "Net income", "Piotroski F", "Altman Z", "Zona"]
+    rows: list[list[dict[str, str] | str]] = []
+    for t in reversed(trends):
+        revenue = f"{t['revenue']:,.0f}" if t["revenue"] is not None else "—"
+        net_income = f"{t['net_income']:,.0f}" if t["net_income"] is not None else "—"
+        zone = t["altman_zone"] or "—"
+        rows.append(
+            [
+                str(t["period_end"]),
+                revenue,
+                net_income,
+                str(t["piotroski_f_score"]) if t["piotroski_f_score"] is not None else "—",
+                str(t["altman_z_score"]) if t["altman_z_score"] is not None else "—",
+                {"content": zone, "class": "text-orange-700"} if zone == "distress" else zone,
+            ]
+        )
+    return {"headers": headers, "rows": rows}
 
 
 def _pl_cell(pct: float | None) -> dict[str, str]:
@@ -199,6 +221,7 @@ def company_detail(request: HttpRequest, ticker: str) -> HttpResponse:
     fair_value = brief.get("fair_value") or {}
     verdict = brief.get("verdict") or {}
     proposal = brief.get("proposal") or {}
+    trends = quality_trends(symbol)
 
     return render(
         request,
@@ -221,6 +244,8 @@ def company_detail(request: HttpRequest, ticker: str) -> HttpResponse:
             "upside_pct": fair_value.get("upside_pct"),
             "sparkline": _sparkline_svg(closes, fair_value.get("fair_price")),
             "has_chart": len(closes) >= 2,
+            "trends_table": _trends_table(trends),
+            "has_trends": bool(trends),
             "quant_context": [c for c in brief.get("quant_context", []) if c],
             "rationale_max_chars": 300,
         },

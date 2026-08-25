@@ -216,6 +216,31 @@ def get_portfolio_positions(ticker: str | None = None) -> list[PositionOut]:
 
 
 @mcp.tool()
+def get_portfolio_stress() -> dict:
+    """Estrés de cartera (Fase 50): vista agregada de posiciones activas.
+
+    Por ticker: P/L latente, peso vs cap del nivel, zona Altman, upside vs
+    ancla y warnings. Agregados: valor total, brechas de cap, holdings en
+    distress y cheap (≥+25% vs ancla). Composición pura, cero red.
+    """
+    from apps.portfolio.services.stress import portfolio_stress
+
+    return portfolio_stress()
+
+
+@mcp.tool()
+def get_quality_trends(ticker: str, years: int = 5) -> list[dict]:
+    """Tendencia multi-año de calidad (Fase 52): Piotroski F y Altman Z por
+    periodo anual completo. Market cap histórico reconstruido determinísticamente
+    (shares x close cercana al period_end +/-30d); sin precio cercano el Z es None.
+    Ticker no ingerido → error."""
+    from apps.fundamentals.services.trends import quality_trends
+
+    company = _company(ticker)
+    return quality_trends(company.ticker, years=years)
+
+
+@mcp.tool()
 def search_company_news(ticker: str, company_name: str | None = None) -> list[dict[str, str]]:
     """Noticias en tiempo real de una empresa vía SearXNG interno (radar geopolítico).
 

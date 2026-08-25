@@ -23,6 +23,7 @@ from apps.fundamentals.services.scoring import (
     scoring_snapshot,
 )
 from apps.fundamentals.services.statements import common_periods, ingest_statements
+from apps.fundamentals.services.trends import quality_trends
 
 router = Router(tags=["fundamentals"])
 
@@ -152,3 +153,19 @@ def scoring(request: HttpRequest, ticker: str = TickerPath) -> ScoringOut:
         altman_zone=altman_zone(z_score),
         market_cap=snapshot.market_cap,
     )
+
+
+@router.get("/companies/{ticker}/trends")
+def trends(
+    request: HttpRequest,
+    ticker: str = TickerPath,
+    years: int = 5,
+) -> list:
+    """Serie anual de Piotroski F y Altman Z con market cap reconstruido."""
+    company = get_object_or_404(Company, ticker=ticker.upper())
+    if years < 1 or years > 20:
+        raise HttpError(422, "years debe estar entre 1 y 20")
+    try:
+        return quality_trends(company.ticker, years=years)
+    except ValueError as exc:
+        raise HttpError(404, str(exc)) from None

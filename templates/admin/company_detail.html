@@ -44,6 +44,13 @@
             {% endcomponent %}
         </div>
 
+        {% if has_trends %}
+            <div class="mb-6">
+                <h2 class="mb-3 text-lg font-semibold">Tendencia de calidad</h2>
+                {% include "unfold/components/table.html" with table=trends_table %}
+            </div>
+        {% endif %}
+
         <div class="grid grid-cols-1 gap-4 mb-6 lg:grid-cols-2">
             {% component "unfold/components/card.html" %}
                 {% component "unfold/components/title.html" %}Scoring{% endcomponent %}

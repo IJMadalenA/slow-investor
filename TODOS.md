@@ -247,3 +247,49 @@ no por invalidez. Valorar cuando el panel visual esté en uso o cambien las prem
   dashboard custom Django+HTMX (control total, más mantenimiento) y SPA React
   (desproporcionado). El híbrido elegido no cierra la puerta: las vistas custom
   podrían migrar a HTMX si crecen.
+
+## 22. Roadmap F52: análisis determinista — [EN EJECUCIÓN]
+
+Ronda sección 21 (agosto 2026): solo las herramientas financieras, cada una con
+tres superficies (endpoint REST + tool MCP + tarjeta/vista en el panel F51).
+La automatización n8n fina permanece en la cola de la sección 21.
+
+### 52.1: Tendencias multi-año de calidad — [OPEN]
+- **What:** `quality_trends(ticker, years=5)` → por periodo FY común: revenue,
+  net_income, Piotroski F y Altman Z + zona. Market cap histórico reconstruido
+  determinísticamente (shares diluted del periodo × close más cercana al period_end
+  ±30d). Superficies: GET /companies/{ticker}/trends · MCP get_quality_trends ·
+  tarjeta en company_detail.
+### 52.2: Comparador de candidatos del sweep — [OPEN]
+- **What:** `sweep_compare(days=7)` → supervivientes ordenados por fcf_yield con
+  quick_metrics existente. GET /radar/compare · MCP get_sweep_compare · vista "Radar".
+### 52.3: Rotación sectorial del radar — [OPEN]
+- **What:** `sector_rotation(months=6)` → conteos SweepSurvivor × sector_key por
+  semana. GET /radar/sectors · MCP get_sector_rotation · segunda tabla de "Radar".
+### 52.4: Calendario de eventos próximos — [OPEN]
+- **What:** `upcoming_events(days_ahead=45)` sobre posiciones ∪ watchlist:
+  ex-dividendo proyectado (hueco mediano entre pagos, siempre estimated=true) y
+  ventana esperada del próximo filing (10-K +366d / 10-Q +95d, ±14d). GET
+  /calendar/upcoming · MCP get_upcoming_events · página admin "Calendario".
+  Workflow n8n notificador: explícitamente fuera (fase 53).
+
+## 23. Deuda técnica conocida — [VIGILAR]
+
+Deudas aceptadas conscientemente en auditorías post-fase. Revisar cuando el
+contexto cambie (volumen de datos, usuarios, rendimiento percibido).
+
+- **D1 (F51):** La portada `/admin/dashboard/` ejecuta el pipeline completo en cada
+  carga (scorecard full-scan + fair_value por posición con cache 24h compartida).
+  Instantáneo con <1k outcomes; cachear payload 5-15 min con django cache cuando pese.
+- **D2 (F51):** `build_scorecard()` carga todos los outcomes MATURED a memoria por
+  llamada — crece con el outcome tracking (~feb 2027). Mismo upgrade path que D1.
+- **D3 (F51):** Badge de veredicto `UNPARSEABLE` se pinta rojo en company_detail —
+  cosmético, etiqueta neutra sería correcta.
+- **D4 (F51):** Las anomalías de cartera se renderizan en dos superficies (HTML de
+  portada y texto Telegram del informe semanal) desde la misma fuente (`stress`
+  lists) — si cambia el formato de una, vigilar divergencia con la otra.
+- **D5 (pre-F47):** Líneas 54/86-89 de weekly_report.py sin cobertura de tests.
+  Cubrir cuando se toque ese módulo por otra razón.
+- **D6 (F41):** Escaneo sectorial de fair_value en cold-cache hasta 400 empresas ×
+  4 queries — ceiling ya anotado con `ponytail:` en fair_value.py, cache 24h
+  compartida con margin_watch.
