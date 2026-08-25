@@ -130,7 +130,8 @@ class TribunalVerdictAdmin(ModelAdmin):
         "estimated_cost",
         "created_at",
     )
-    list_filter = ("verdict", "source", "created_at")
+    # ponytail: sin filtro de created_at — date_hierarchy ya lo cubre.
+    list_filter = ("verdict", "source")
     search_fields = ("company__ticker", "rationale")
     ordering = ("-created_at",)
     date_hierarchy = "created_at"

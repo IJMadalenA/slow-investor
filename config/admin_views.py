@@ -3,6 +3,10 @@
 Portada mixta (F51.2): consume el digest semanal (`build_weekly_report`) como
 única fuente de datos — cartera (estrés F50), Tribunal 7d y salud de ingesta.
 Cero lógica de negocio aquí: todo lo que se muestra ya lo calculan los services.
+
+ponytail: cada carga ejecuta el pipeline completo (scorecard full-scan +
+fair_value por posición, cache 24h compartida). Con <1k outcomes es instantáneo;
+si la portada pesa, cachear el payload 5-15 min con django cache.
 """
 
 from __future__ import annotations

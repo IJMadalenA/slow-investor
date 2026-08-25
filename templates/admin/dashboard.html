@@ -74,7 +74,9 @@
                         {% endcomponent %}
                     {% endcomponent %}
                     {% component "unfold/components/card.html" %}
-                        {% if totals.unrealized_pl_pct >= 0 %}
+                        {% if totals.unrealized_pl_pct is None %}
+                            <span class="font-semibold text-font-subtle">—</span>
+                        {% elif totals.unrealized_pl_pct >= 0 %}
                             <span class="font-semibold text-green-700">+{{ totals.unrealized_pl_pct }}%</span>
                         {% else %}
                             <span class="font-semibold text-red-600">{{ totals.unrealized_pl_pct }}%</span>

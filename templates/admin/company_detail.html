@@ -101,7 +101,7 @@
                     <p class="mt-3 font-semibold">Compras insider ({{ insiders.purchases_count }} en la ventana, ${{ insiders.total_value_usd|floatformat:"0" }})</p>
                     <ul class="mt-1 space-y-1">
                         {% for t in insider_recent %}
-                            <li class="text-sm text-font-subtle">{{ t.transaction_date }} · {{ t.reporter }}{% if t.role %} ({{ t.role }}){% endif %} · {{ t.shares }} @ {{ t.price_per_share }}</li>
+                            <li class="text-sm text-font-subtle">{{ t.transaction_date }} · {{ t.reporter }}{% if t.role %} ({{ t.role }}){% endif %} · {{ t.shares|default:"—" }} @ {{ t.price_per_share|default:"—" }}</li>
                         {% endfor %}
                     </ul>
                 {% elif dividend_pairs %}
