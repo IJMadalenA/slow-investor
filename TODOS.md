@@ -292,6 +292,14 @@ La automatización n8n fina permanece en la cola de la sección 21.
   endpoint valida rango. calendar.py **100%**. Commit `7d61f2b`.
 - **Nota de proceso:** prek bloqueó un commit por errores `ty` en tests (union
   `date | None` sin estrechar) — corregido con asserts narrowing antes de atributos.
+- **Endurecimiento post-auditoría:** (1) `_historical_market_cap` prometía la close
+  *más cercana* al period_end pero tomaba la más antigua de la ventana — ahora
+  elige min-distancia entre el último precio ≤ period_end y el primero > period_end;
+  (2) `sweep_compare` con `-fcf_yield` en Postgres ponía NULLs primero (candidato
+  sin statements encabezaba la tabla) — `F(...).desc(nulls_last=True)`; (3)
+  `quality_trends` re-mergeaba el periodo previo en cada iteración — merge único
+  por periodo. Tests de regresión que fallan con el código original para los tres.
+  Suite 641 green, trends/radar/calendar 100%. Commit `fix:` posterior a `5603afd`.
 
 ## 23. Deuda técnica conocida — [VIGILAR]
 

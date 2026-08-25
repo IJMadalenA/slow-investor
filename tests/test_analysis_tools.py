@@ -206,6 +206,39 @@ def test_trends_shares_without_nearby_price_z_is_none() -> None:
 
 
 @pytest.mark.django_db
+def test_historical_mcap_picks_closest_price_not_oldest() -> None:
+    """Auditoría F52: la ventana tiene precio a -25d y a +2d — gana el +2d.
+
+    Con order_by("trade_date").first() (bug original) habría ganado el viejo.
+    """
+    from apps.fundamentals.services.trends import _historical_market_cap
+
+    company = _company()
+    period_end = date(2024, 12, 31)
+    DailyPrice.objects.create(company=company, trade_date=date(2024, 12, 6), close=50.0)
+    DailyPrice.objects.create(company=company, trade_date=date(2025, 1, 2), close=10.0)
+
+    mcap = _historical_market_cap(company.id, period_end, 1000.0)
+
+    assert mcap == 10_000.0  # 1000 x 10.0 (close más cercana), no x 50.0
+
+
+@pytest.mark.django_db
+def test_sweep_compare_nulls_last() -> None:
+    """Auditoría F52: sin métricas no encabeza — NULLS LAST sobre fcf_yield."""
+    with_metrics = _company("METR", sic="3674")
+    without = _company("NULL", sic="3812")
+    today = date.today()
+    _survivor(without, today, None)  # sin fcf_yield
+    _survivor(with_metrics, today, 0.05)
+
+    from apps.market.services.radar import sweep_compare
+
+    rows = sweep_compare(days=7)
+    assert [r["ticker"] for r in rows] == ["METR", "NULL"]
+
+
+@pytest.mark.django_db
 def test_upcoming_events_skips_unknown_and_dividendless() -> None:
     """Ticker fantasma se salta; empresa real sin pagos no genera ex-div."""
     from apps.core.services.margin_watch import WATCHLIST_PATH
@@ -226,7 +259,7 @@ def test_upcoming_events_skips_unknown_and_dividendless() -> None:
 # --- 52.2 Comparador de candidatos + 52.3 Rotación sectorial ---
 
 
-def _survivor(company: Company, swept_at: date, fcf: float) -> None:
+def _survivor(company: Company, swept_at: date, fcf: float | None) -> None:
     from apps.market.models import SweepSurvivor
 
     SweepSurvivor.objects.create(

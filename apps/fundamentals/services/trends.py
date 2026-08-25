@@ -29,20 +29,19 @@ def _historical_market_cap(company_id: Any, period_end: Any, shares: Any) -> flo
     """Close más cercana al period_end dentro de ±30d x shares del periodo."""
     if shares is None or float(shares) <= 0:
         return None
-    row = (
-        DailyPrice.objects.filter(
-            company_id=company_id,
-            trade_date__gte=period_end - timedelta(days=PRICE_WINDOW_DAYS),
-            trade_date__lte=period_end + timedelta(days=PRICE_WINDOW_DAYS),
-            close__isnull=False,
-        )
-        .order_by("trade_date")
-        .values_list("close", flat=True)
-        .first()
+    window = DailyPrice.objects.filter(
+        company_id=company_id,
+        trade_date__gte=period_end - timedelta(days=PRICE_WINDOW_DAYS),
+        trade_date__lte=period_end + timedelta(days=PRICE_WINDOW_DAYS),
+        close__isnull=False,
     )
-    if row is None:
+    before = window.filter(trade_date__lte=period_end).order_by("-trade_date").first()
+    after = window.filter(trade_date__gt=period_end).order_by("trade_date").first()
+    candidates = [row for row in (before, after) if row is not None]
+    if not candidates:
         return None
-    return market_cap(float(row), float(shares))
+    closest = min(candidates, key=lambda row: abs((row.trade_date - period_end).days))
+    return market_cap(float(closest.close), float(shares))
 
 
 def quality_trends(ticker: str, years: int = DEFAULT_YEARS) -> list[dict[str, Any]]:
@@ -63,10 +62,14 @@ def quality_trends(ticker: str, years: int = DEFAULT_YEARS) -> list[dict[str, An
         cash = statements.get(period_end=period, statement_type="cash").data
         return {**balance, **income, **cash}
 
+    # Merge único por periodo: sin él, cada iteración re-consultaría el periodo
+    # previo que la vuelta anterior ya trajo.
+    merged_by_period = {period: merged(period) for period in periods}
+
     trends: list[dict[str, Any]] = []
     for index, period in enumerate(periods):
-        current = merged(period)
-        previous = merged(periods[index - 1]) if index > 0 else {}
+        current = merged_by_period[period]
+        previous = merged_by_period[periods[index - 1]] if index > 0 else {}
         revenue = current.get("total_revenue")
         net_income = current.get("net_income")
         f_score = calculate_piotroski_f_score(current, previous) if previous else None

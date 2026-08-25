@@ -10,6 +10,7 @@ from __future__ import annotations
 from datetime import timedelta
 from typing import Any
 
+from django.db.models import F
 from django.utils import timezone
 
 from apps.market.models import SweepSurvivor
@@ -20,10 +21,12 @@ def sweep_compare(days: int = 7, limit: int = 12) -> list[dict[str, Any]]:
     """Últimos supervivientes del firewall ordenados por fcf_yield, con métricas
     rápidas (P/E, EV/EBITDA, FCF yield) para compararlos de un vistazo."""
     since = (timezone.now() - timedelta(days=days)).date()
+    # nulls_last: en Postgres, DESC pone NULLs primero y un candidato sin
+    # statements encabezaría la lista sin métricas que mostrar.
     rows = (
         SweepSurvivor.objects.filter(swept_at__gte=since)
         .select_related("company")
-        .order_by("-swept_at", "-fcf_yield")[:limit]
+        .order_by("-swept_at", F("fcf_yield").desc(nulls_last=True))[:limit]
     )
     candidates: list[dict[str, Any]] = []
     for row in rows:
