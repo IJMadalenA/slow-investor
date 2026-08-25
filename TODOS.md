@@ -374,3 +374,9 @@ Report del usuario: portada 500, Filing Documents sin acceso, todo editable.
   sembraba la forma real del dato (close NULL). Los tests de vistas deben cubrir
   las formas DEGRADADAS de los datos, no solo el happy path.
 - Commits: `fix:` admin hardening. Suite 666 green.
+- **Post-report (2):** calendar/radar daban TemplateDoesNotExist y el dashboard
+  cargaba "plano": `./templates` NO estaba montado en el contenedor web — servía
+  el templates/ congelado en la imagen (dashboard viejo sin estilos, páginas
+  nuevas inexistentes). Fix: volumen `- ./templates:/app/templates` +
+  `up -d --force-recreate web` (restart no relee cambios de compose). Verificado
+  con get_template() dentro del contenedor para las 4 plantillas. Commit `75985ff`.
