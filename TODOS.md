@@ -229,49 +229,69 @@ tool MCP de stress, UI custom/SPA) preservadas en la sección 21.
 Alternativas surgidas en office-hours (F51) que se descartaron POR PRIORIZACIÓN,
 no por invalidez. Valorar cuando el panel visual esté en uso o cambien las premisas.
 
-- **Más análisis determinista:** tendencias de calidad multi-año (Piotroski/Z-Score
-  por periodo), rotación sectorial del radar semántico, calendario de earnings y
-  ex-dividendos próximos, scoring comparado lado a lado entre candidatos del sweep.
-  Atractor: el motor ya tiene los datos; cada herramienta es una función pura más
-  una superficie (endpoint REST + tool MCP + tarjeta en el panel).
+- **Más análisis determinista** — [CONSUMIDO por Fase 52]: tendencias multi-año
+  (52.1), comparador de candidatos (52.2), rotación sectorial (52.3) y calendario
+  de eventos (52.4) implementadas con sus tres superficies.
 - **Más automatización n8n:** alerta de ex-dividendos próximo por posición activa
   (DividendPayment ya existe), aviso de ventana de resultados 10-K/10-Q esperada,
   clustering de insider buying multi-directivo (señal de convicción agregada),
   re-chequeo automático de tesis cuando un veredicto BUY supera N días sin refresh
   (workflow 04 dirigido). Atractor: n8n 01-07 ya cubren el ciclo; estas añaden
   proactividad fina sobre datos existentes.
-- **Tool MCP `get_portfolio_stress`:** superficie MCP de la vista F50 para subagentes
-  quant; aplazado porque el spec original pedía solo endpoint+informe. Trivial de
-  añadir (~10 líneas en mcp_server.py).
+- **Tool MCP `get_portfolio_stress`** — [HECHO en Fase 52]: superficie MCP de la
+  vista F50 añadida junto a las herramientas de análisis.
 - **Formas de UI descartadas en D4** (por si cambia la premisa single-user local):
   dashboard custom Django+HTMX (control total, más mantenimiento) y SPA React
   (desproporcionado). El híbrido elegido no cierra la puerta: las vistas custom
   podrían migrar a HTMX si crecen.
 
-## 22. Roadmap F52: análisis determinista — [EN EJECUCIÓN]
+## 22. Roadmap F52: análisis determinista — [DONE]
 
 Ronda sección 21 (agosto 2026): solo las herramientas financieras, cada una con
 tres superficies (endpoint REST + tool MCP + tarjeta/vista en el panel F51).
 La automatización n8n fina permanece en la cola de la sección 21.
 
-### 52.1: Tendencias multi-año de calidad — [OPEN]
+### 52.1: Tendencias multi-año de calidad — [DONE]
 - **What:** `quality_trends(ticker, years=5)` → por periodo FY común: revenue,
   net_income, Piotroski F y Altman Z + zona. Market cap histórico reconstruido
   determinísticamente (shares diluted del periodo × close más cercana al period_end
   ±30d). Superficies: GET /companies/{ticker}/trends · MCP get_quality_trends ·
   tarjeta en company_detail.
-### 52.2: Comparador de candidatos del sweep — [OPEN]
+- **Evidence:** serie exacta multi-año con mcap reconstruido (Z real ≠ None), año
+  sin precio cercano → Z None con fila viva, recorte de ventana years, shares sin
+  precio → guard del query, ticker desconocido lanza en service y 404/422 en
+  endpoint. trends.py **100%**. Commit `52ee451` + `3faa9b2`.
+
+### 52.2: Comparador de candidatos del sweep — [DONE]
 - **What:** `sweep_compare(days=7)` → supervivientes ordenados por fcf_yield con
   quick_metrics existente. GET /radar/compare · MCP get_sweep_compare · vista "Radar".
-### 52.3: Rotación sectorial del radar — [OPEN]
+- **Context:** reutiliza `fair_value.quick_metrics` (P/E, EV/EBITDA, FCF yield —
+  función pura ya existente); métricas None cuando faltan statements, fila intacta.
+- **Evidence:** orden día+fcf_yield, ventana recorta, endpoint valida rangos,
+  panel renderiza con datos y vacío elegante.
+
+### 52.3: Rotación sectorial del radar — [DONE]
 - **What:** `sector_rotation(months=6)` → conteos SweepSurvivor × sector_key por
-  semana. GET /radar/sectors · MCP get_sector_rotation · segunda tabla de "Radar".
-### 52.4: Calendario de eventos próximos — [OPEN]
+  semana ISO. GET /radar/sectors · MCP get_sector_rotation · segunda tabla de "Radar".
+- **Bug cazado:** el `Meta.ordering` (`-fcf_yield`) se colaba en el GROUP BY de la
+  agregación y partía cada grupo en filas unitarias; además el conteo ignoraba
+  `row["n"]`. Fix canónico: `.order_by()` limpia ordering + suma `row["n"]`. Test
+  de semilla violó unique (company, swept_at) al simular dos joyas mismo
+  ticker+día — corregido con segundo ticker.
+- **Evidence:** buckets semanales exactos multi-sector/multi-semana, validación de
+  parámetros, vacío elegante. radar.py **100%**. Commit `aa72184`.
+
+### 52.4: Calendario de eventos próximos — [DONE]
 - **What:** `upcoming_events(days_ahead=45)` sobre posiciones ∪ watchlist:
-  ex-dividendo proyectado (hueco mediano entre pagos, siempre estimated=true) y
-  ventana esperada del próximo filing (10-K +366d / 10-Q +95d, ±14d). GET
+  ex-dividendo proyectado (mediana del hueco entre pagos, siempre estimated=true)
+  y ventana esperada del próximo filing (10-K +366d / 10-Q +95d, ±14d). GET
   /calendar/upcoming · MCP get_upcoming_events · página admin "Calendario".
-  Workflow n8n notificador: explícitamente fuera (fase 53).
+- **Evidence:** pagador regular proyecta a fecha exacta (assert del banker's
+  rounding documentado), ventanas dentro/fuera de horizonte, fantasma saltado,
+  empresa sin pagos no genera ex-div, watchlist manual restaurada en finally,
+  endpoint valida rango. calendar.py **100%**. Commit `7d61f2b`.
+- **Nota de proceso:** prek bloqueó un commit por errores `ty` en tests (union
+  `date | None` sin estrechar) — corregido con asserts narrowing antes de atributos.
 
 ## 23. Deuda técnica conocida — [VIGILAR]
 

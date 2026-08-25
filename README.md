@@ -58,6 +58,10 @@ POST /api/v1/nlp/headlines                                    # sentimiento de t
 GET  /api/v1/portfolio/positions                               # posiciones ACTIVAS (solo lectura)
 GET  /api/v1/portfolio/positions/{ticker}                      # lotes activos de un ticker
 GET  /api/v1/portfolio/stress                                  # estrés de cartera: P/L, caps, Altman, ancla (F50)
+GET  /api/v1/companies/{ticker}/trends?years=5                 # Piotroski F + Altman Z multi-año, mcap histórico (F52)
+GET  /api/v1/radar/compare?days=7                              # candidatos del sweep lado a lado con métricas rápidas (F52)
+GET  /api/v1/radar/sectors?months=6                            # rotación sectorial del radar por semana ISO (F52)
+GET  /api/v1/calendar/upcoming?days_ahead=45                   # ex-dividendos proyectados y ventanas de filing (estimado) (F52)
 GET  /api/v1/tribunal/scorecard                                # precisión del Tribunal: hit-rate y alpha
 POST /api/v1/tribunal/score                                    # outcome diario + alerta misses Telegram (F43)
 POST /api/v1/reports/weekly                                    # informe semanal → Telegram (F47)
@@ -183,6 +187,13 @@ El admin de Django (tema django-unfold, ya montado) es la cara del motor:
 - CRUD completo de los modelos F42-F50 registrado con listados/filtros idiomáticos:
   TribunalVerdict, VerdictOutcome, MarginAlert, IngestionRun, SweepSurvivor,
   InsiderTransaction, IngestionBlock.
+- **`/admin/radar/` — Radar (F52):** candidatos del sweep últimos 7 días con P/E,
+  EV/EBITDA y FCF yield lado a lado + rotación sectorial (joyas por SIC-2 y semana
+  ISO de los últimos 6 meses).
+- **`/admin/calendar/` — Calendario (F52):** ex-dividendos proyectados (mediana del
+  hueco anual entre pagos) y ventanas esperadas del próximo 10-K (+366d) / 10-Q
+  (+95d) sobre posiciones ∪ watchlist. Proyección determinista desde historial
+  local — siempre marcada como estimada.
 
 ## Calidad
 
