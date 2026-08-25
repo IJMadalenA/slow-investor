@@ -350,3 +350,27 @@ Consumo real de las 5 tools nuevas vía protocolo (fastmcp Client), no wrappers.
   `/mcp`) además de stdio/SSE; auth bearer extendida a http; registrado en
   opencode.json como MCP remoto `slow-investor` — disponible como agente nativo
   desde la próxima sesión de opencode.
+
+## 25. Hardening del Admin post-report — [DONE]
+
+Report del usuario: portada 500, Filing Documents sin acceso, todo editable.
+
+- **500 en /admin/dashboard/ (producción):** doble causa. (1) El contenedor `web`
+  ejecutaba código STALE — el traceback ni siquiera coincidía con el fuente actual
+  (Django muestra el .py nuevo con bytecode viejo). (2) El stub antiguo hacía
+  `float(row["close"])` sin guard y hay 2 cierres NULL entre los 674k precios
+  reales. Fix: `docker compose restart web` + test de regresión con la forma
+  exacta del dato que mataba (posición + último close NULL → 200).
+- **Filing Documents sin acceso:** el ticker era texto plano (Unfold 0.104 no
+  tiene `link=` en `@display` — lo canónico es `list_display_links`). Ahora el
+  ticker es clicable al changeform y ambas listas (Filing y FilingDocument)
+  tienen columna SEC con enlace directo al documento (`source_url`, target blank).
+- **Todo editable:** base `ReadOnlyModelAdmin` en apps/core/admin.py aplicada a
+  los 17 modelos ingestados (filings, fundamentals, market, portfolio,
+  supply_chain, core): `has_add_permission=False` + todos los campos readonly vía
+  `get_readonly_fields`. Borrar se conserva para higiene; User/Group siguen
+  editables.
+- **Lección de tests:** el crash solo existía en producción porque ningún test
+  sembraba la forma real del dato (close NULL). Los tests de vistas deben cubrir
+  las formas DEGRADADAS de los datos, no solo el happy path.
+- Commits: `fix:` admin hardening. Suite 666 green.

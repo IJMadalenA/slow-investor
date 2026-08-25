@@ -1,15 +1,15 @@
 from __future__ import annotations
 
 from django.contrib import admin
-from unfold.admin import ModelAdmin
 from unfold.decorators import display
 
+from apps.core.admin import ReadOnlyModelAdmin
 from apps.fundamentals.models import Statement
 from apps.fundamentals.services.ratios import current_ratio, debt_to_equity
 
 
 @admin.register(Statement)
-class StatementAdmin(ModelAdmin):
+class StatementAdmin(ReadOnlyModelAdmin):
     list_display = (
         "company_ticker",
         "statement_type",

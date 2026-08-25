@@ -1,14 +1,14 @@
 from __future__ import annotations
 
 from django.contrib import admin
-from unfold.admin import ModelAdmin
 from unfold.decorators import display
 
+from apps.core.admin import ReadOnlyModelAdmin
 from apps.market.models import DailyPrice, SweepSurvivor
 
 
 @admin.register(DailyPrice)
-class DailyPriceAdmin(ModelAdmin):
+class DailyPriceAdmin(ReadOnlyModelAdmin):
     list_display = ["company_ticker", "trade_date", "close", "open", "high", "low", "volume"]
     list_filter = ["trade_date"]
     search_fields = ["company__ticker"]
@@ -21,7 +21,7 @@ class DailyPriceAdmin(ModelAdmin):
 
 
 @admin.register(SweepSurvivor)
-class SweepSurvivorAdmin(ModelAdmin):
+class SweepSurvivorAdmin(ReadOnlyModelAdmin):
     list_display = (
         "company_ticker",
         "swept_at",

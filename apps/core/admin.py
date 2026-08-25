@@ -14,6 +14,21 @@ admin.site.unregister(User)
 admin.site.unregister(Group)
 
 
+class ReadOnlyModelAdmin(ModelAdmin):
+    """Admin de solo lectura para datos ingestados por pipelines.
+
+    El sistema es API-first: las escrituras vienen de la ingesta (SEC, precios,
+    Tribunal, Teable), nunca del admin. Ver sí; crear/editar jamás. Borrar se
+    conserva para higiene de datos.
+    """
+
+    def has_add_permission(self, request) -> bool:
+        return False
+
+    def get_readonly_fields(self, request, obj=None):
+        return [field.name for field in self.model._meta.fields]
+
+
 @admin.register(User)
 class UserAdmin(BaseUserAdmin, ModelAdmin):
     form = UserChangeForm
@@ -27,7 +42,7 @@ class GroupAdmin(BaseGroupAdmin, ModelAdmin):  # ty: ignore[invalid-method-overr
 
 
 @admin.register(MarginAlert)
-class MarginAlertAdmin(ModelAdmin):
+class MarginAlertAdmin(ReadOnlyModelAdmin):
     list_display = ("company_ticker", "kind", "upside_pct", "week_start", "created_at")
     list_filter = ("kind", "week_start")
     search_fields = ("company__ticker",)
@@ -39,7 +54,7 @@ class MarginAlertAdmin(ModelAdmin):
 
 
 @admin.register(IngestionRun)
-class IngestionRunAdmin(ModelAdmin):
+class IngestionRunAdmin(ReadOnlyModelAdmin):
     list_display = ("ticker", "ok_steps", "total_steps", "corrupt_rejections", "created_at")
     list_filter = ("created_at",)
     search_fields = ("ticker",)

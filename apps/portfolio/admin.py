@@ -1,15 +1,15 @@
 from __future__ import annotations
 
 from django.contrib import admin
-from unfold.admin import ModelAdmin
 from unfold.decorators import display
 
+from apps.core.admin import ReadOnlyModelAdmin
 from apps.market.models import DailyPrice
 from apps.portfolio.models import Position
 
 
 @admin.register(Position)
-class PositionAdmin(ModelAdmin):
+class PositionAdmin(ReadOnlyModelAdmin):
     list_display = [
         "company_ticker",
         "average_buy_price",

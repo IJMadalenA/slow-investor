@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 from django.contrib import admin
-from unfold.admin import ModelAdmin, TabularInline
+from unfold.admin import TabularInline
 from unfold.decorators import display
 
+from apps.core.admin import ReadOnlyModelAdmin
 from apps.supply_chain.models import (
     CustomerMention,
     Extraction,
@@ -45,7 +46,7 @@ class RiskMentionInline(TabularInline):
 
 
 @admin.register(Extraction)
-class ExtractionAdmin(ModelAdmin):
+class ExtractionAdmin(ReadOnlyModelAdmin):
     list_display = [
         "company_ticker",
         "filing_form",
@@ -81,7 +82,7 @@ class ExtractionAdmin(ModelAdmin):
 
 
 @admin.register(SupplierMention)
-class SupplierMentionAdmin(ModelAdmin):
+class SupplierMentionAdmin(ReadOnlyModelAdmin):
     list_display = ["name", "extraction_ticker", "material_or_service", "confidence"]
     search_fields = ["name", "extraction__company__ticker"]
     ordering = ["-extraction__created_at"]
@@ -93,7 +94,7 @@ class SupplierMentionAdmin(ModelAdmin):
 
 
 @admin.register(CustomerMention)
-class CustomerMentionAdmin(ModelAdmin):
+class CustomerMentionAdmin(ReadOnlyModelAdmin):
     list_display = ["name", "extraction_ticker", "concentration_pct", "confidence"]
     search_fields = ["name", "extraction__company__ticker"]
     ordering = ["-extraction__created_at"]
@@ -105,7 +106,7 @@ class CustomerMentionAdmin(ModelAdmin):
 
 
 @admin.register(RiskMention)
-class RiskMentionAdmin(ModelAdmin):
+class RiskMentionAdmin(ReadOnlyModelAdmin):
     list_display = ["category", "extraction_ticker", "summary", "severity_label"]
     search_fields = ["summary", "extraction__company__ticker"]
     ordering = ["-extraction__created_at"]
@@ -121,7 +122,7 @@ class RiskMentionAdmin(ModelAdmin):
 
 
 @admin.register(TribunalVerdict)
-class TribunalVerdictAdmin(ModelAdmin):
+class TribunalVerdictAdmin(ReadOnlyModelAdmin):
     list_display = (
         "company_ticker",
         "verdict",
@@ -142,7 +143,7 @@ class TribunalVerdictAdmin(ModelAdmin):
 
 
 @admin.register(VerdictOutcome)
-class VerdictOutcomeAdmin(ModelAdmin):
+class VerdictOutcomeAdmin(ReadOnlyModelAdmin):
     list_display = (
         "company_ticker",
         "verdict_level",

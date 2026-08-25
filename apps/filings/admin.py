@@ -3,9 +3,9 @@ from __future__ import annotations
 from django.contrib import admin
 from django.urls import reverse
 from django.utils.html import format_html
-from unfold.admin import ModelAdmin
 from unfold.decorators import display
 
+from apps.core.admin import ReadOnlyModelAdmin
 from apps.filings.models import (
     Company,
     Filing,
@@ -16,7 +16,7 @@ from apps.filings.models import (
 
 
 @admin.register(Company)
-class CompanyAdmin(ModelAdmin):
+class CompanyAdmin(ReadOnlyModelAdmin):
     list_display = ("panorama_link", "ticker", "cik", "name", "exchange", "sic")
 
     @display(description="Panorama")
@@ -29,34 +29,56 @@ class CompanyAdmin(ModelAdmin):
 
 
 @admin.register(Filing)
-class FilingAdmin(ModelAdmin):
+class FilingAdmin(ReadOnlyModelAdmin):
     list_display = (
         "company_ticker",
         "form_type",
         "filing_date",
         "period_of_report",
-        "accession_number",
+        "sec_link",
     )
     list_filter = ("form_type", "filing_date")
     search_fields = ("company__ticker", "accession_number")
     ordering = ("-filing_date",)
+    list_display_links = ("company_ticker",)
     compressed_fields = True
 
     @display(description="Ticker", ordering="company__ticker")
     def company_ticker(self, obj: Filing) -> str:
         return obj.company.ticker
 
+    @display(description="SEC")
+    def sec_link(self, obj: Filing) -> str:
+        if not obj.source_url:
+            return "—"
+        return format_html(
+            '<a href="{}" target="_blank" rel="noopener">abrir ↗</a>', obj.source_url
+        )
+
 
 @admin.register(FilingDocument)
-class FilingDocumentAdmin(ModelAdmin):
-    list_display = ("filing_ticker", "document_type", "char_count", "created_at")
+class FilingDocumentAdmin(ReadOnlyModelAdmin):
+    list_display = (
+        "filing_ticker",
+        "document_type",
+        "sec_link",
+        "char_count",
+        "created_at",
+    )
     search_fields = ("filing__company__ticker",)
-    readonly_fields = ("full_text",)
+    list_display_links = ("filing_ticker",)
     compressed_fields = True
 
     @display(description="Ticker", ordering="filing__company__ticker")
     def filing_ticker(self, obj: FilingDocument) -> str:
         return obj.filing.company.ticker
+
+    @display(description="SEC")
+    def sec_link(self, obj: FilingDocument) -> str:
+        url = obj.filing.source_url
+        if not url:
+            return "—"
+        return format_html('<a href="{}" target="_blank" rel="noopener">abrir ↗</a>', url)
 
     @display(description="Chars")
     def char_count(self, obj: FilingDocument) -> int:
@@ -64,7 +86,7 @@ class FilingDocumentAdmin(ModelAdmin):
 
 
 @admin.register(InsiderTransaction)
-class InsiderTransactionAdmin(ModelAdmin):
+class InsiderTransactionAdmin(ReadOnlyModelAdmin):
     list_display = (
         "company_ticker",
         "transaction_date",
@@ -84,7 +106,7 @@ class InsiderTransactionAdmin(ModelAdmin):
 
 
 @admin.register(IngestionBlock)
-class IngestionBlockAdmin(ModelAdmin):
+class IngestionBlockAdmin(ReadOnlyModelAdmin):
     list_display = ("ticker", "reason", "created_at")
     list_filter = ("reason",)
     search_fields = ("ticker",)

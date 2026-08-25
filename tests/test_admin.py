@@ -125,6 +125,107 @@ def test_dashboard_flags_cap_breach(client: Client, db, admin_user: User) -> Non
     assert "100.0%" in content
 
 
+def test_dashboard_survives_null_close(client: Client, db, admin_user: User) -> None:
+    """Regresión producción: cierres NULL en DailyPrice mataban la portada.
+
+    El stub antiguo hacía float(row["close"]) sin guard y había 2 filas con
+    close NULL entre 674k precios reales → TypeError al abrir /admin/dashboard/.
+    """
+    from apps.filings.models import Company
+    from apps.market.models import DailyPrice
+    from apps.portfolio.models import Position
+
+    company = Company.objects.create(ticker="NULLC")
+    DailyPrice.objects.create(company=company, trade_date="2026-08-20", close=None)
+    Position.objects.create(
+        company=company,
+        average_buy_price="50",
+        shares="10",
+        entry_date="2026-01-15",
+    )
+    client.force_login(admin_user)
+    response = client.get("/admin/dashboard/")
+    assert response.status_code == 200
+
+
+def test_filing_document_links_and_changeform(client: Client, db, admin_user: User) -> None:
+    """Regresión UX: el ticker de FilingDocument era texto plano — sin acceso.
+
+    Ahora el ticker es clicable (changeform) y hay enlace directo al documento
+    en SEC vía source_url del filing padre.
+    """
+    from apps.filings.models import Company, Filing, FilingDocument
+
+    company = Company.objects.create(ticker="DOCU")
+    filing = Filing.objects.create(
+        company=company,
+        accession_number="0000000000-26-000001",
+        form_type="10-K",
+        filing_date="2026-02-10",
+        source_url="https://www.sec.gov/Archives/edgar/data/1/000000000026000001/doc.htm",
+    )
+    document = FilingDocument.objects.create(
+        filing=filing,
+        document_type="10-K",
+        full_text="x" * 500,
+    )
+    client.force_login(admin_user)
+
+    listing = client.get("/admin/filings/filingdocument/").content.decode()
+    assert "/admin/filings/filingdocument/" in listing
+    assert "sec.gov" in listing  # enlace directo al documento
+
+    response = client.get(f"/admin/filings/filingdocument/{document.pk}/change/")
+    assert response.status_code == 200
+
+    filings_listing = client.get("/admin/filings/filing/").content.decode()
+    assert "sec.gov" in filings_listing
+
+
+READ_ONLY_MODEL_PATHS = [
+    ("filings", "company"),
+    ("filings", "filing"),
+    ("filings", "filingdocument"),
+    ("filings", "insidertransaction"),
+    ("filings", "ingestionblock"),
+    ("fundamentals", "statement"),
+    ("market", "dailyprice"),
+    ("market", "sweepsurvivor"),
+    ("portfolio", "position"),
+    ("supply_chain", "extraction"),
+    ("supply_chain", "suppliermention"),
+    ("supply_chain", "customermention"),
+    ("supply_chain", "riskmention"),
+    ("supply_chain", "tribunalverdict"),
+    ("supply_chain", "verdictoutcome"),
+    ("core", "marginalert"),
+    ("core", "ingestionrun"),
+]
+
+
+@pytest.mark.parametrize(("app_label", "model_name"), READ_ONLY_MODEL_PATHS)
+def test_ingested_models_are_read_only(
+    client: Client, db, admin_user: User, app_label: str, model_name: str
+) -> None:
+    """Todo dato ingestado es de solo lectura: ni crear ni editar campos.
+
+    Borrar se conserva para higiene. User/Group siguen editables.
+    """
+    from django.contrib import admin as django_admin
+    from django.test import RequestFactory
+
+    model_obj = next(
+        m
+        for m, model_admin in django_admin.site._registry.items()
+        if m._meta.app_label == app_label and m._meta.model_name == model_name
+    )
+    model_admin = django_admin.site._registry[model_obj]
+    request = RequestFactory().get("/")
+    assert model_admin.has_add_permission(request) is False
+    readonly = model_admin.get_readonly_fields(request)
+    assert "id" in readonly
+
+
 def test_company_detail_requires_login(client: Client, db) -> None:
     response = client.get("/admin/panorama/empresa/AAPL/")
     assert response.status_code == 302
