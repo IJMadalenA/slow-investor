@@ -37,6 +37,7 @@ services:
       - ./config:/app/config
       - ./apps:/app/apps
       - ./tests:/app/tests
+      - ./templates:/app/templates
       - ./manage.py:/app/manage.py
     command: ["python", "manage.py", "runserver", "0.0.0.0:8000", "--noreload"]
     depends_on:
