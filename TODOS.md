@@ -321,3 +321,32 @@ contexto cambie (volumen de datos, usuarios, rendimiento percibido).
 - **D6 (F41):** Escaneo sectorial de fair_value en cold-cache hasta 400 empresas ×
   4 queries — ceiling ya anotado con `ponytail:` en fair_value.py, cache 24h
   compartida con margin_watch.
+
+## 24. Dogfood MCP post-F52 — [DONE]
+
+Consumo real de las 5 tools nuevas vía protocolo (fastmcp Client), no wrappers.
+
+- **Sonda live contra la instancia viva (:8002):** 22 tools tras restart del
+  contenedor (hallazgo #1: el bind-mount actualiza el archivo pero el proceso
+  Python importa al arranque — cambios de tools exigen `docker compose restart mcp`).
+  Latencias: stress/sweep/rotación 3-6ms · trends 37ms · upcoming 135ms · brief F46
+  control 1.5s. Cartera real vacía → estado vacío elegante; calendar detectó la
+  ventana estimada del 10-Q de NVDA con datos reales.
+- **Hallazgo #2 (fix incluido):** `get_quality_trends(NUE)` devolvía F/Z None en
+  todos los años sin explicar por qué — los statements reales del parser SEC no
+  traen `total_current_assets/liabilities`, `total_gross_profit`,
+  `total_operating_income` para esa empresa. El None defensivo era correcto pero
+  la tool era muda. Fix: `missing_critical_fields()` en scoring.py (fuente única)
+  y campo `data_gaps` por fila en trends — un subagente ahora ve "Z=None porque
+  faltan X".
+- **Hallazgo #3 (semántica fastmcp 3):** los errores de tool llegan al consumidor
+  como excepción `ToolError` envuelta ("Error calling tool ...: <mensaje>"), no
+  como resultado con flag. Documentado en el smoke.
+- **Smoke permanente:** `tests/test_mcp_protocol.py` — Client in-memory contra
+  `mcp_server.mcp`: registro de las 5 tools, shapes con seeds no vacíos, error
+  controlado de ticker desconocido. Requiere `transactional_db` (las tools corren
+  en otro hilo via anyio y solo ven datos commiteados). Commit `a942f4a`.
+- **Infra:** server ahora sirve streamable-http (`--transport http`, endpoint
+  `/mcp`) además de stdio/SSE; auth bearer extendida a http; registrado en
+  opencode.json como MCP remoto `slow-investor` — disponible como agente nativo
+  desde la próxima sesión de opencode.

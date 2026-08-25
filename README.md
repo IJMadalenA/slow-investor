@@ -115,9 +115,11 @@ python manage.py sweep_sec --offset 3000 --chunk 1000   # lote nocturno (n8n cro
 `fetch_sec_tickers` usa `company_tickers_exchange.json` de la SEC (gratis, sin key)
 y solo rellena campos vacíos: no pisa metadatos enriquecidos por FMP.
 
-## MCP (FastMCP :8002, stdio/SSE)
+## MCP (FastMCP :8002, stdio/SSE/streamable-http)
 
-14 tools para subagentes LLM — wrappers finos sobre los services:
+22 tools para subagentes LLM — wrappers finos sobre los services. En docker
+corre con `--transport http` (endpoint `http://localhost:8002/mcp`, consumible
+por opencode/Claude como MCP remoto); stdio y SSE siguen disponibles.
 
 | Tool | Qué da |
 |---|---|
@@ -138,8 +140,13 @@ y solo rellena campos vacíos: no pisa metadatos enriquecidos por FMP.
 | `get_insider_activity(ticker, days?)` | Compras Form 4 de insiders + nota para el Quant (Fase 44) |
 | `get_dividend_profile(ticker)` | Racha, payout y etiqueta aristócrata (Fase 45) |
 | `get_company_brief(ticker, days?)` | ⭐ TODO el contexto del Quant en una llamada (Fase 46) |
+| `get_portfolio_stress()` | Estrés de cartera: P/L, caps, Altman, ancla (F50) |
+| `get_quality_trends(ticker, years?)` | Piotroski F + Altman Z multi-año con mcap histórico (F52) |
+| `get_sweep_compare(days?, limit?)` | Candidatos del sweep lado a lado (F52) |
+| `get_sector_rotation(months?)` | Deriva sectorial del radar por semana ISO (F52) |
+| `get_upcoming_events(days_ahead?)` | Ex-divs proyectados y ventanas de filing (F52) |
 
-Auth opcional SSE: `MCP_AUTH_TOKEN=<token>` en `.env` → exige
+Auth opcional SSE/http: `MCP_AUTH_TOKEN=<token>` en `.env` → exige
 `Authorization: Bearer <token>`. Sin variable, LAN abierta como siempre.
 Cliente stdio local no requiere token.
 

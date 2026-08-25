@@ -72,7 +72,7 @@ services:
       - ./config:/app/config
       - ./apps:/app/apps
       - ./mcp_server.py:/app/mcp_server.py
-    command: ["python", "mcp_server.py", "--transport", "sse", "--host", "0.0.0.0", "--port", "8002"]
+    command: ["python", "mcp_server.py", "--transport", "http", "--host", "0.0.0.0", "--port", "8002"]
     depends_on:
       db:
         condition: service_healthy

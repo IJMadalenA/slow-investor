@@ -450,16 +450,20 @@ def evaluate_ticker(ticker: str, model: str | None = None) -> EvaluateOut:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Servidor MCP slow-investor")
-    parser.add_argument("--transport", default="stdio", choices=["stdio", "sse"])
+    parser.add_argument("--transport", default="stdio", choices=["stdio", "sse", "http"])
     parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=8002)
     args = parser.parse_args()
     token = os.environ.get("MCP_AUTH_TOKEN")
-    if token and args.transport == "sse":
+    if token and args.transport in ("sse", "http"):
         mcp.auth = _StaticTokenVerifier(token)
-        print(f"MCP: bearer auth activo en SSE ({args.host}:{args.port})")
+        print(f"MCP: bearer auth activo en {args.transport} ({args.host}:{args.port})")
     if args.transport == "sse":
         mcp.run(transport="sse", host=args.host, port=args.port)
+    elif args.transport == "http":
+        # Streamable-http: el transport que consumen los clientes MCP remotos
+        # modernos (opencode, Claude, etc.). Endpoint en /mcp.
+        mcp.run(transport="http", host=args.host, port=args.port)
     else:
         mcp.run(transport="stdio")
 
