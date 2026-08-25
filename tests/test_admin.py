@@ -86,7 +86,40 @@ def test_dashboard_renders(client: Client, db, admin_user: User) -> None:
     assert response.status_code == 200
     content = response.content.decode()
     assert "Panorama" in content
+    assert "Cartera" in content
     assert "AAPL" in content
-    assert "150.2500" in content
+    assert "150.25" in content  # sin precio de mercado → valuado a coste medio
     assert "Abrir Teable" in content
     assert "http://localhost:8081" in content
+
+
+def test_dashboard_empty_portfolio_message(client: Client, db, admin_user: User) -> None:
+    client.force_login(admin_user)
+    content = client.get("/admin/dashboard/").content.decode()
+    assert "Sin posiciones activas" in content
+
+
+def test_dashboard_flags_cap_breach(client: Client, db, admin_user: User) -> None:
+    """F51.2: la portada hereda las anomalías del estrés F50 (brecha de cap)."""
+    from apps.filings.models import Company
+    from apps.portfolio.models import Position
+    from apps.supply_chain.models import TribunalVerdict
+
+    company = Company.objects.create(ticker="MSFT")
+    Position.objects.create(
+        company=company,
+        average_buy_price="350",
+        shares="100",
+        entry_date="2026-01-15",
+    )
+    TribunalVerdict.objects.create(
+        company=company,
+        source="hunt",
+        verdict="STRONG_BUY",
+        rationale="r",
+        model="deepseek/deepseek-v4-flash",
+    )
+    client.force_login(admin_user)
+    content = client.get("/admin/dashboard/").content.decode()
+    assert "sobre cap" in content
+    assert "100.0%" in content

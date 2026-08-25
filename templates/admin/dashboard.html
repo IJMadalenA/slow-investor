@@ -1,7 +1,6 @@
 {% extends "unfold/layouts/base_simple.html" %}
 
 {% load i18n unfold %}
-
 {% block content %}
     {% component "unfold/components/container.html" %}
         <div class="mb-6 flex items-center justify-between">
@@ -55,9 +54,52 @@
         </div>
 
         <div class="mb-8">
-            <h2 class="mb-3 text-lg font-semibold">Posiciones activas</h2>
+            <h2 class="mb-3 text-lg font-semibold">Cartera</h2>
             {% if has_positions %}
+                <div class="grid grid-cols-2 gap-4 mb-4 lg:grid-cols-4">
+                    {% component "unfold/components/card.html" %}
+                        {% component "unfold/components/title.html" %}
+                            {{ totals.tickers }}
+                        {% endcomponent %}
+                        {% component "unfold/components/text.html" %}
+                            Tick · {{ totals.lots }} lotes
+                        {% endcomponent %}
+                    {% endcomponent %}
+                    {% component "unfold/components/card.html" %}
+                        {% component "unfold/components/title.html" %}
+                            ${{ totals.portfolio_value|floatformat:"0" }}
+                        {% endcomponent %}
+                        {% component "unfold/components/text.html" %}
+                            Valor de mercado
+                        {% endcomponent %}
+                    {% endcomponent %}
+                    {% component "unfold/components/card.html" %}
+                        {% if totals.unrealized_pl_pct >= 0 %}
+                            <span class="font-semibold text-green-700">+{{ totals.unrealized_pl_pct }}%</span>
+                        {% else %}
+                            <span class="font-semibold text-red-600">{{ totals.unrealized_pl_pct }}%</span>
+                        {% endif %}
+                        {% component "unfold/components/text.html" %}
+                            P/L latente
+                        {% endcomponent %}
+                    {% endcomponent %}
+                    {% component "unfold/components/card.html" %}
+                        {% component "unfold/components/title.html" %}
+                            {{ anomalies|length }}
+                        {% endcomponent %}
+                        {% component "unfold/components/text.html" %}
+                            Anomalías activas
+                        {% endcomponent %}
+                    {% endcomponent %}
+                </div>
                 {% include "unfold/components/table.html" with table=portfolio_table %}
+                {% if anomalies %}
+                    <div class="mt-3 space-y-1">
+                        {% for a in anomalies %}
+                            <p class="{{ a.class }}">{{ a.icon }} {{ a.text }}</p>
+                        {% endfor %}
+                    </div>
+                {% endif %}
             {% else %}
                 {% component "unfold/components/card.html" %}
                     {% component "unfold/components/text.html" %}
@@ -67,16 +109,43 @@
             {% endif %}
         </div>
 
-        <div>
-            <h2 class="mb-3 text-lg font-semibold">Últimos veredictos LLM</h2>
-            {% if has_verdicts %}
-                {% include "unfold/components/table.html" with table=verdicts_table %}
-            {% else %}
+        <div class="mb-8">
+            <h2 class="mb-3 text-lg font-semibold">Tribunal — últimos 7 días</h2>
+            <div class="grid grid-cols-1 gap-4 lg:grid-cols-3">
                 {% component "unfold/components/card.html" %}
+                    {% component "unfold/components/title.html" %}
+                        {{ verdicts.total }}
+                    {% endcomponent %}
                     {% component "unfold/components/text.html" %}
-                        Sin análisis todavía. Ejecuta el workflow del comité de inversión en n8n.
+                        Veredictos emitidos
                     {% endcomponent %}
                 {% endcomponent %}
+                {% component "unfold/components/card.html" %}
+                    {% component "unfold/components/title.html" %}
+                        {{ outcomes.hits }}✓ / {{ outcomes.misses }}✗
+                    {% endcomponent %}
+                    {% component "unfold/components/text.html" %}
+                        Outcomes vencidos
+                        {% if outcomes.global_hit_rate_pct is not None %}
+                            · hit global {{ outcomes.global_hit_rate_pct }}%
+                        {% endif %}
+                    {% endcomponent %}
+                {% endcomponent %}
+                {% component "unfold/components/card.html" %}
+                    {% component "unfold/components/title.html" %}
+                        {{ funnel.runs }}{% if funnel.ok_pct is not None %} ({{ funnel.ok_pct }}% OK){% endif %}
+                    {% endcomponent %}
+                    {% component "unfold/components/text.html" %}
+                        Ingestas 7d · BUDA {{ funnel.buda_interceptions }} · +{{ funnel.statements_created }} statements
+                    {% endcomponent %}
+                {% endcomponent %}
+            </div>
+            {% if verdicts.drift %}
+                <div class="mt-3 space-y-1">
+                    {% for change in verdicts.drift %}
+                        <p class="text-font-subtle">🔀 {{ change.ticker }}: {{ change.old }} → {{ change.new }}</p>
+                    {% endfor %}
+                </div>
             {% endif %}
         </div>
     {% endcomponent %}
