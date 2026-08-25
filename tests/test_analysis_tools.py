@@ -115,6 +115,113 @@ def test_trends_endpoint_validates_years_and_404(client: Client) -> None:
     assert client.get("/api/v1/companies/NOPE9/trends").status_code == 404
 
 
+@pytest.mark.django_db
+def test_trends_reconstructs_mcap_and_scores_full_statements() -> None:
+    """Con shares y campos Altman completos: mcap histórico → Z real, no None."""
+    company = _company()
+    period_end = date(2024, 12, 31)
+    common = {
+        "total_assets": 5000.0,
+        "total_liabilities": 2000.0,
+        "total_current_assets": 1500.0,
+        "total_current_liabilities": 800.0,
+        "retained_earnings": 1200.0,
+    }
+    Statement.objects.create(
+        company=company,
+        statement_type="income",
+        period_end=period_end,
+        fiscal_period="FY",
+        data={
+            **common,
+            "total_revenue": 4000.0,
+            "total_operating_income": 600.0,
+            "weighted_ave_diluted_shares_os": 1000.0,
+        },
+    )
+    Statement.objects.create(
+        company=company,
+        statement_type="balance",
+        period_end=period_end,
+        fiscal_period="FY",
+        data={**common, "total_equity": 3000.0},
+    )
+    Statement.objects.create(
+        company=company,
+        statement_type="cash",
+        period_end=period_end,
+        fiscal_period="FY",
+        data={"net_cash_from_operating_activities": 700.0},
+    )
+    # Close 5 días después del period_end, dentro de la ventana ±30d.
+    DailyPrice.objects.create(company=company, trade_date=date(2025, 1, 5), close=3.0)
+
+    from apps.fundamentals.services.trends import quality_trends
+
+    row = quality_trends("TND")[0]
+    assert row["revenue"] == 4000.0
+    assert row["altman_z_score"] is not None  # mcap = 1000 x 3.0 reconstruido
+    assert row["altman_zone"] in ("safe", "grey", "distress")
+
+
+@pytest.mark.django_db
+def test_trends_unknown_ticker_raises() -> None:
+    from apps.fundamentals.services.trends import quality_trends
+
+    with pytest.raises(ValueError, match="empresa no ingerida"):
+        quality_trends("GHOST")
+
+
+@pytest.mark.django_db
+def test_trends_shares_without_nearby_price_z_is_none() -> None:
+    """Shares presentes pero sin precio en ±30d → mcap None → Z None."""
+    company = _company()
+    period_end = date(2024, 12, 31)
+    Statement.objects.create(
+        company=company,
+        statement_type="income",
+        period_end=period_end,
+        fiscal_period="FY",
+        data={"total_revenue": 4000.0, "weighted_ave_diluted_shares_os": 1000.0},
+    )
+    Statement.objects.create(
+        company=company,
+        statement_type="balance",
+        period_end=period_end,
+        fiscal_period="FY",
+        data={},
+    )
+    Statement.objects.create(
+        company=company,
+        statement_type="cash",
+        period_end=period_end,
+        fiscal_period="FY",
+        data={},
+    )
+    DailyPrice.objects.create(company=company, trade_date=date(2024, 6, 1), close=9.0)
+
+    from apps.fundamentals.services.trends import quality_trends
+
+    assert quality_trends("TND")[0]["altman_z_score"] is None
+
+
+@pytest.mark.django_db
+def test_upcoming_events_skips_unknown_and_dividendless() -> None:
+    """Ticker fantasma se salta; empresa real sin pagos no genera ex-div."""
+    from apps.core.services.margin_watch import WATCHLIST_PATH
+
+    Company.objects.create(ticker="REAL", cik="0000000077")
+    WATCHLIST_PATH.write_text('{"tickers": ["GHOST", "REAL"]}', encoding="utf-8")
+    try:
+        from apps.market.services.calendar import upcoming_events
+
+        events = upcoming_events(days_ahead=30)
+        assert events["dividends"] == []
+        assert events["filings"] == []
+    finally:
+        WATCHLIST_PATH.unlink(missing_ok=True)
+
+
 # --- 52.2 Comparador de candidatos + 52.3 Rotación sectorial ---
 
 
