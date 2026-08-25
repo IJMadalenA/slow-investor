@@ -21,6 +21,9 @@ REPO_TO_LIVE = {
     "02_investment_committee.json": "2 - Investment Committee",
     "03_portfolio_monitor.json": "3 - Portfolio Monitor",
     "04_ticker_ingestion.json": "4 - Ticker Ingestion",
+    "05_semantic_radar.json": "5 - Semantic Radar (NLP)",
+    "06_score_verdicts.json": "6 - Tribunal Outcome Scoring",
+    "07_weekly_report.json": "7 - Weekly Report",
 }
 
 CRITICAL_PARAMS = {
@@ -48,12 +51,16 @@ d.all("SELECT name, nodes FROM workflow_entity", (e, rows) => {
 
 
 def _critical(node: dict) -> dict:
-    """Subconjunto de parameters relevantes para detectar drift."""
+    """Subconjunto de parameters relevantes para detectar drift.
+
+    `method` ausente en vivo = GET (default del nodo httpRequest): se aplica
+    el default antes de comparar para no flaggear equivalencias funcionales.
+    """
     params = node.get("parameters", {})
     picked = {}
     for key in CRITICAL_PARAMS:
-        if key in params:
-            value = params[key]
+        if key in params or (key == "method" and node.get("type") == "n8n-nodes-base.httpRequest"):
+            value = params.get(key, "GET") if key == "method" else params[key]
             picked[key] = (
                 value
                 if isinstance(value, (str, int, float, bool))

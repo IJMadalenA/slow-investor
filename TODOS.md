@@ -175,3 +175,27 @@ precio objetivo fusionadas: es un mismo cálculo). Orden por ROI.
 - **Evidence:** tests de drift BUY→SELL detectado, semana vacía silenciosa pero completa, joyas ordenadas por FCF, Telegram capturado, endpoint 200, workflow validado por el test estructural n8n.
 - **Pendiente operativo:** importar `07_weekly_report.json` a la instancia n8n viva y activarlo.
 - **Depends:** Nada. Roadmap F41-F47 COMPLETO.
+
+## 19. Roadmap de endurecimiento y expansión II — [EN EJECUCIÓN]
+
+Auditoría post-F47: el bucle completo funciona; las evoluciones con mayor valor
+están bloqueadas por DATOS (outcomes madurando ~feb 2027), no por código. Este
+roadmap endurece lo construido y añade capacidad determinista sin esperar datos.
+
+### Fase 48: Micro-lote de endurecimiento — [NEXT]
+- **B1**: consolidar extracción per-type de statements (`valuation._latest_statement_data` + `fair_value._latest_data`) en UN helper compartido en `statements.py` (semántica per-type preservada; `screener._db_metrics` queda fuera: su forma multi-periodo es distinta).
+- **B2**: `insider.ingest_insiders` cutoff `date.today()` → `timezone.now().date()` (coherencia TZ con conviction_note).
+- **B3**: pre-normalizar `tests/fixtures/golden_set.json` vía round-trip JSON — el primer `refresh_golden_set --write` dejará un diff mínimo en vez de reformatear el archivo entero (D5 de F41).
+- **B4**: `scripts/check_n8n_sync.py`: default GET del httpRequest aplicado antes de comparar (mata los 4 falsos positivos detectados en auditoría real) + mapa REPO_TO_LIVE completado con 05/06/07.
+
+### Fase 49: Vigilante de margen (alertas de fair value) — [OPEN]
+- **What:** Job diario que computa `fair_value` para la watchlist (posiciones ACTIVE ∪ veredictos BUY_LEVELs ≤90d) y alerta Telegram cuando el upside cruza umbrales (ej. ≥25% recién barato para abrir; precio > fair×1.10 sobrevalorado para poseedores).
+- **Why:** El sistema ya calcula upside pero nadie lo vigila entre informes; cruzar el umbral de compra sin enterarse derrota el propósito del ancla.
+- **Context:** Necesita estado anti-spam (modelo pequeño `WatchAlert`: company+kind+semana unique). Disparo: extender workflow 06 o endpoint propio llamado desde él. Determinista puro.
+- **Depends:** Nada bloqueante.
+
+### Fase 50: Estrés de cartera — [OPEN]
+- **What:** `GET /portfolio/stress` + sección opcional en el informe semanal: tabla posiciones × precio actual, P/L latente, peso actual vs cap por nivel, headroom, zona Altman, upside vs ancla.
+- **Why:** La cartera se gestiona hoy posición por posición; una vista agregada revela concentración y margen global de seguridad de golpe.
+- **Context:** Composición pura de services existentes (positions + prices + lógica de proposal). Cero modelos nuevos.
+- **Deferrals documentados (bloqueados por evidencia/datos, no por código):** backtest longitudinal (coste LLM + ausencia de datos point-in-time), optimizador multi-posición (<posiciones reales para justificarlo), parsing 10b5-1 footnotes, cascada de proveedores de dividendos, OPEN #3 normalización FMP, OPEN #4 Redis.
