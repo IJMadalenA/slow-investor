@@ -4,7 +4,13 @@ from django.contrib import admin
 from unfold.admin import ModelAdmin
 from unfold.decorators import display
 
-from apps.filings.models import Company, Filing, FilingDocument
+from apps.filings.models import (
+    Company,
+    Filing,
+    FilingDocument,
+    IngestionBlock,
+    InsiderTransaction,
+)
 
 
 @admin.register(Company)
@@ -47,3 +53,30 @@ class FilingDocumentAdmin(ModelAdmin):
     @display(description="Chars")
     def char_count(self, obj: FilingDocument) -> int:
         return len(obj.full_text)
+
+
+@admin.register(InsiderTransaction)
+class InsiderTransactionAdmin(ModelAdmin):
+    list_display = (
+        "company_ticker",
+        "transaction_date",
+        "reporter_name",
+        "reporter_role",
+        "shares",
+        "price_per_share",
+        "total_value",
+    )
+    list_filter = ("transaction_date",)
+    search_fields = ("company__ticker", "reporter_name")
+    date_hierarchy = "transaction_date"
+
+    @display(description="Ticker", ordering="company__ticker")
+    def company_ticker(self, obj: InsiderTransaction) -> str:
+        return obj.company.ticker
+
+
+@admin.register(IngestionBlock)
+class IngestionBlockAdmin(ModelAdmin):
+    list_display = ("ticker", "reason", "created_at")
+    list_filter = ("reason",)
+    search_fields = ("ticker",)

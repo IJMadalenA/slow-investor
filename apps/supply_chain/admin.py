@@ -9,6 +9,8 @@ from apps.supply_chain.models import (
     Extraction,
     RiskMention,
     SupplierMention,
+    TribunalVerdict,
+    VerdictOutcome,
 )
 
 VERDICT_LABELS = {
@@ -116,3 +118,45 @@ class RiskMentionAdmin(ModelAdmin):
     @display(description="Severidad", label=RISK_SEVERITY_LABELS)
     def severity_label(self, obj: RiskMention) -> str:
         return obj.severity or "—"
+
+
+@admin.register(TribunalVerdict)
+class TribunalVerdictAdmin(ModelAdmin):
+    list_display = (
+        "company_ticker",
+        "verdict",
+        "source",
+        "model",
+        "estimated_cost",
+        "created_at",
+    )
+    list_filter = ("verdict", "source", "created_at")
+    search_fields = ("company__ticker", "rationale")
+    ordering = ("-created_at",)
+    date_hierarchy = "created_at"
+
+    @display(description="Ticker", ordering="company__ticker")
+    def company_ticker(self, obj: TribunalVerdict) -> str:
+        return obj.company.ticker
+
+
+@admin.register(VerdictOutcome)
+class VerdictOutcomeAdmin(ModelAdmin):
+    list_display = (
+        "company_ticker",
+        "verdict_level",
+        "status",
+        "alpha_pct",
+        "base_date",
+        "final_date",
+    )
+    list_filter = ("status",)
+    search_fields = ("verdict__company__ticker",)
+
+    @display(description="Ticker", ordering="verdict__company__ticker")
+    def company_ticker(self, obj: VerdictOutcome) -> str:
+        return obj.verdict.company.ticker
+
+    @display(description="Veredicto", ordering="verdict__verdict")
+    def verdict_level(self, obj: VerdictOutcome) -> str:
+        return obj.verdict.verdict

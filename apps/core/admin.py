@@ -5,7 +5,10 @@ from django.contrib.auth.admin import GroupAdmin as BaseGroupAdmin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.contrib.auth.models import Group, User
 from unfold.admin import ModelAdmin
+from unfold.decorators import display
 from unfold.forms import AdminPasswordChangeForm, UserChangeForm, UserCreationForm
+
+from apps.core.models import IngestionRun, MarginAlert
 
 admin.site.unregister(User)
 admin.site.unregister(Group)
@@ -21,3 +24,23 @@ class UserAdmin(BaseUserAdmin, ModelAdmin):
 @admin.register(Group)
 class GroupAdmin(BaseGroupAdmin, ModelAdmin):  # ty: ignore[invalid-method-override]
     pass
+
+
+@admin.register(MarginAlert)
+class MarginAlertAdmin(ModelAdmin):
+    list_display = ("company_ticker", "kind", "upside_pct", "week_start", "created_at")
+    list_filter = ("kind", "week_start")
+    search_fields = ("company__ticker",)
+    ordering = ("-week_start",)
+
+    @display(description="Ticker", ordering="company__ticker")
+    def company_ticker(self, obj: MarginAlert) -> str:
+        return obj.company.ticker
+
+
+@admin.register(IngestionRun)
+class IngestionRunAdmin(ModelAdmin):
+    list_display = ("ticker", "ok_steps", "total_steps", "corrupt_rejections", "created_at")
+    list_filter = ("created_at",)
+    search_fields = ("ticker",)
+    ordering = ("-created_at",)
