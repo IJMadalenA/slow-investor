@@ -12,10 +12,17 @@ from ninja.errors import HttpError
 from apps.filings.models import Company
 from apps.portfolio.schemas import PositionOut
 from apps.portfolio.services import positions as positions_svc
+from apps.portfolio.services import stress as stress_svc
 
 router = Router(tags=["portfolio"])
 
 TickerPath = Path(pattern=r"^[A-Za-z0-9.\-]{1,16}$")  # ty: ignore[call-non-callable]
+
+
+@router.get("/portfolio/stress")
+def portfolio_stress(request: HttpRequest) -> dict:
+    """Vista agregada de estrés: P/L latente, pesos vs cap, Altman y ancla."""
+    return stress_svc.portfolio_stress()
 
 
 @router.get("/portfolio/positions", response=list[PositionOut])

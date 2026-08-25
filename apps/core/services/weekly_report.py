@@ -124,6 +124,8 @@ def _joyas_section(start: Any) -> list[dict[str, Any]]:
 
 def build_weekly_report() -> dict[str, Any]:
     start, end = _week_window()
+    from apps.portfolio.services.stress import portfolio_stress
+
     payload = {
         "window_start": start.isoformat(),
         "window_end": end.isoformat(),
@@ -132,6 +134,7 @@ def build_weekly_report() -> dict[str, Any]:
         "outcomes": _outcomes_section(),
         "joyas": _joyas_section(start),
         "scorecard_by_source": build_scorecard().get("by_source", {}),
+        "stress": portfolio_stress(),
     }
     return payload
 
@@ -159,6 +162,23 @@ def format_weekly_text(payload: dict[str, Any]) -> str:
     if outcomes["global_hit_rate_pct"] is not None:
         hit_rate = outcomes["global_hit_rate_pct"]
         lines.append(f"Precisión acumulada: {hit_rate}% sobre {outcomes['global_n']} medidos")
+    stress = payload["stress"]
+    totals = stress["totals"]
+    if totals["tickers"]:
+        pl = totals["unrealized_pl_pct"]
+        pl_txt = f"{pl:+.1f}%" if pl is not None else "—"
+        value = f"${totals['portfolio_value']:,.2f}"
+        lines.append(f"💼 CARTERA: {totals['tickers']} tickers · {value} · P/L latente {pl_txt}")
+        for breach in stress["breaches"]:
+            lines.append(
+                f"⚠️ {breach['ticker']} sobre cap ({breach['weight_pct']}% > {breach['cap_pct']}%)"
+            )
+        if stress["distress_zones"]:
+            lines.append("🚨 Altman distress: " + ", ".join(stress["distress_zones"]))
+        for cheap in stress["cheap_holdings"]:
+            lines.append(
+                f"💎 Cheap en cartera: {cheap['ticker']} (+{cheap['upside_pct']}% vs ancla)"
+            )
     if payload["joyas"]:
         lines.append("💎 Joyas de la semana:")
         for j in payload["joyas"]:

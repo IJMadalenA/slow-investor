@@ -13,7 +13,8 @@ from apps.core.services.weekly_report import (
     format_weekly_text,
 )
 from apps.filings.models import Company
-from apps.market.models import SweepSurvivor
+from apps.market.models import DailyPrice, SweepSurvivor
+from apps.portfolio.models import Position
 from apps.supply_chain.models import TribunalVerdict
 
 
@@ -80,6 +81,67 @@ def test_weekly_report_empty_week_is_quiet_but_complete(db) -> None:
     text = format_weekly_text(payload)
     assert "Tribunal: 0 veredictos [—]" in text
     assert "💎" not in text
+    assert "💼" not in text
+
+
+@pytest.mark.django_db
+def test_weekly_report_includes_stress_section(company: Company, monkeypatch) -> None:
+    """F50: bloque compacto de cartera con breach de cap y cheap en cartera."""
+    import apps.portfolio.services.stress as stress_mod
+
+    monkeypatch.setattr(
+        stress_mod,
+        "fair_value",
+        lambda ticker: {"fair_price": 80.0, "upside_pct": 31.0, "warnings": []},
+    )
+    _verdict(company, "BUY", days_ago=1)
+    DailyPrice.objects.create(company=company, trade_date=dj_timezone.now().date(), close=50.0)
+    Position.objects.create(
+        company=company,
+        average_buy_price=40,
+        shares=1000,
+        entry_date=dj_timezone.now().date(),
+    )
+
+    payload = build_weekly_report()
+    assert payload["stress"]["totals"]["tickers"] == 1
+    assert payload["stress"]["breaches"][0]["ticker"] == company.ticker
+
+    text = format_weekly_text(payload)
+    assert "💼 CARTERA: 1 tickers · $50,000.00 · P/L latente +25.0%" in text
+    assert f"⚠️ {company.ticker} sobre cap (100.0% > 3.0%)" in text
+    assert f"💎 Cheap en cartera: {company.ticker} (+31.0% vs ancla)" in text
+
+
+@pytest.mark.django_db
+def test_weekly_report_flags_distress_holdings(company: Company, monkeypatch) -> None:
+    """F50: línea 🚨 cuando una posición activa cae en zona Altman distress."""
+    from types import SimpleNamespace
+
+    import apps.portfolio.services.stress as stress_mod
+
+    snapshot = SimpleNamespace(current={}, market_cap=400_000_000_000)
+    monkeypatch.setattr(stress_mod, "scoring_snapshot", lambda c: snapshot)
+    monkeypatch.setattr(stress_mod, "calculate_altman_z_score", lambda current, mcap: 1.0)
+    monkeypatch.setattr(stress_mod, "altman_zone", lambda z: "distress")
+    monkeypatch.setattr(
+        stress_mod,
+        "fair_value",
+        lambda ticker: {"fair_price": None, "upside_pct": None, "warnings": []},
+    )
+    DailyPrice.objects.create(company=company, trade_date=dj_timezone.now().date(), close=50.0)
+    Position.objects.create(
+        company=company,
+        average_buy_price=40,
+        shares=1000,
+        entry_date=dj_timezone.now().date(),
+    )
+
+    payload = build_weekly_report()
+    assert payload["stress"]["distress_zones"] == [company.ticker]
+
+    text = format_weekly_text(payload)
+    assert f"🚨 Altman distress: {company.ticker}" in text
 
 
 @pytest.mark.django_db
