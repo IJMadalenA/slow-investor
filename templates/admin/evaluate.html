@@ -6,8 +6,28 @@
     {{ block.super }}
     <style>
         /* ---- F53.A MAGI deliberation — page-local, reuses nerv palette --- */
-        .magi--trio { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-        .magi__body[data-magi-lines] { min-height: 11rem; }
+        /* Legibilidad v2: aire entre columnas, más padding e interlineado. */
+        .magi--trio {
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 4px;
+            background: transparent;
+        }
+        .magi__body[data-magi-lines] {
+            min-height: 12rem;
+            padding: 1.15rem 1.25rem;
+            font-size: 0.74rem;
+            line-height: 1.75;
+        }
+        /* Cajas con poco texto: fuente mayor para eliminar espacio vacío. */
+        .magi__body--airy {
+            font-size: 0.95rem;
+            line-height: 1.9;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+        }
+        .magi__head { border-bottom-width: 1px; }
+        .magi--trio .magi__col:last-child { border-right: 0; }
         .magi__body .magi-cursor::after {
             content: "▊";
             margin-left: 1px;
@@ -46,11 +66,11 @@
             color: var(--nerv-white);
         }
         .magi-verdict__rationale {
-            max-width: 60rem;
-            margin: 1rem auto 0;
+            max-width: 56rem;
+            margin: 1.25rem auto 0;
             font-family: var(--font-body);
-            font-size: 0.95rem;
-            line-height: 1.55;
+            font-size: 1.05rem;
+            line-height: 1.7;
             color: var(--nerv-white);
             white-space: pre-wrap;
             text-align: left;
@@ -87,8 +107,8 @@
         {% if result or replay %}
             <div id="magi-runtime"
                  data-reveal="#magi-verdict,#magi-post"
-                 data-line-delay="14"
-                 data-module-pause="260">
+                 data-line-delay="5"
+                 data-module-pause="140">
                 <section class="nerv-panel mb-6">
                     <header class="nerv-panel__header">
                         <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
@@ -194,8 +214,11 @@
             // Construye la cola de líneas por módulo (el texto llega ya renderizado).
             var queue = [];
             bodies.forEach(function (body) {
-                var lines = body.textContent.split("\n").filter(function (l) { return l.length; });
+                var raw = body.textContent;
+                var lines = raw.split("\n").filter(function (l) { return l.length; });
                 var rows = [];
+                // Densidad adaptativa: caja con poco texto → fuente mayor.
+                if (raw.length < 260) body.classList.add("magi__body--airy");
                 body.textContent = "";
                 lines.forEach(function (line) {
                     var row = document.createElement("div");
@@ -238,7 +261,7 @@
                         moduleDone();
                         return;
                     }
-                    pos += 2;
+                    pos += 4;
                     target.textContent = full.slice(0, pos);
                     if (pos >= full.length) {
                         target.classList.remove("magi-cursor");
