@@ -115,7 +115,7 @@ def evaluate_now(ticker: str, model: str | None = None) -> dict[str, Any]:
     if structural:
         raise StructuralBlockError(f"bloqueo estructural: {structural}")
 
-    errors = pipeline.ensure_data(symbol)
+    errors, warnings = pipeline.ensure_data_detail(symbol)
     if errors:
         raise EvaluationError(f"ingesta incompleta para {symbol}: {errors[0]}")
 
@@ -139,6 +139,9 @@ def evaluate_now(ticker: str, model: str | None = None) -> dict[str, Any]:
         *metrics_lines(company),
         sentiment_line,
     ]
+    # Hallazgo RDDT: avisos de ingesta soft (dividendos/insiders/10-K caídos)
+    # no abortan la deliberación — se declaran en el módulo QUANT.
+    quant_lines.extend(f"WARN INGESTA: {w}" for w in warnings)
     flags = flags_lines(company, sentiment_score)
     quant_lines.extend(flags if flags else ["sin banderas del sistema"])
 
@@ -154,7 +157,11 @@ def evaluate_now(ticker: str, model: str | None = None) -> dict[str, Any]:
         "verdict": result.verdict,
         "rationale": result.rationale,
         "model": (row.model if row else None) or result.model or "",
-        "estimated_cost": float(row.estimated_cost) if row else None,
+        "estimated_cost": (
+            float(row.estimated_cost)
+            if row is not None and row.estimated_cost is not None
+            else None
+        ),
         "modules": [
             {"codename": codename, "role": role, "lines": module_reports[role]}
             for codename, role in MAGI_MODULES

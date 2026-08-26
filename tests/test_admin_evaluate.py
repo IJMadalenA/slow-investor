@@ -93,7 +93,7 @@ def test_evaluate_now_happy_path_maps_modules_and_persists(monkeypatch) -> None:
 
     Company.objects.create(ticker="FLOW", cik="0000000512")
 
-    monkeypatch.setattr(evaluation.pipeline, "ensure_data", lambda ticker: [])
+    monkeypatch.setattr(evaluation.pipeline, "ensure_data_detail", lambda ticker: ([], []))
     tribunal_calls = {"n": 0}
 
     def fake_run(ticker: str, model: str | None = None):
@@ -153,3 +153,49 @@ def test_evaluate_now_structural_block_short_circuits(monkeypatch) -> None:
 
     with pytest.raises(StructuralBlockError):
         evaluation.evaluate_now("blok")
+
+
+@pytest.mark.django_db
+def test_evaluate_now_rddt_shape_survives_dead_dividend_provider(
+    monkeypatch,
+) -> None:
+    """Regresión del caso real: RDDT sin dividendos (proveedor roto) evaluaba
+    abortada. Ahora la deliberación completa y el aviso entra al módulo QUANT."""
+    from types import SimpleNamespace
+
+    from apps.core.services import evaluation
+    from apps.filings.models import Company
+
+    Company.objects.create(ticker="RDDT", cik="0000001714", name="Reddit Inc")
+
+    def broken_dividends_pipeline(ticker: str):
+        if ticker != "RDDT":
+            raise AssertionError(f"ticker inesperado {ticker}")
+        return [], ["dividends: fetch failed after 3 attempts (no bloqueante)"]
+
+    monkeypatch.setattr(evaluation.pipeline, "ensure_data_detail", broken_dividends_pipeline)
+    monkeypatch.setattr(
+        evaluation,
+        "run_tribunal",
+        lambda ticker, model=None: SimpleNamespace(
+            quant="q",
+            supply="s",
+            geopolitical="g",
+            devil="d",
+            verdict="SPECULATIVE_BUY",
+            rationale="crecimiento puro",
+            model="m",
+        ),
+    )
+    monkeypatch.setattr(
+        evaluation.verdict_store,
+        "record_verdict",
+        lambda result, source: SimpleNamespace(model=result.model, estimated_cost=None),
+    )
+
+    out = evaluation.evaluate_now("rddt")
+
+    assert out["verdict"] == "SPECULATIVE_BUY"
+    quant = "\n".join(out["modules"][0]["lines"])
+    assert "WARN INGESTA: dividends:" in quant
+    assert "Reddit Inc" in out["modules"][0]["lines"][0]

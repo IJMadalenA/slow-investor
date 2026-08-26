@@ -46,7 +46,7 @@ def test_ensure_data_happy_path_runs_all_steps_in_order(ingest_calls, funnel_log
     ]
     messages = [r.message for r in funnel_logs.records if r.message.startswith("MSFT")]
     assert "MSFT - Ingesta OK: filings" in messages
-    assert "MSFT - Ingesta completa (8/8 pasos)" in messages
+    assert "MSFT - Ingesta completa (8/8 pasos, 0 avisos soft)" in messages
     assert all(r.levelname == "INFO" for r in funnel_logs.records)
     # Fase 37.3: telemetría de corrida persistida
     from apps.core.models import IngestionRun
@@ -106,6 +106,8 @@ def test_ensure_data_partial_failure_collects_error_and_continues(monkeypatch, f
 
 @pytest.mark.django_db
 def test_ensure_data_total_failure_lists_all_labels(monkeypatch) -> None:
+    """Wrapper compatible: solo duros. Los 8 labels completos viven en detail."""
+
     def boom(*args, **kwargs):
         raise RuntimeError("red caída")
 
@@ -117,17 +119,26 @@ def test_ensure_data_total_failure_lists_all_labels(monkeypatch) -> None:
     monkeypatch.setattr("apps.market.services.dividends.ingest_dividends", boom)
 
     errors = ensure_data("MUERTO")
-    labels = [e.split(":")[0] for e in errors]
-    assert labels == [
+    hard_labels = [e.split(":")[0] for e in errors]
+    assert hard_labels == [
         "filings",
         "financials annual",
         "financials annual",
         "financials annual",
         "prices",
-        "10-K context",
-        "insiders",
-        "dividends",
     ]
+
+    from apps.core.services.pipeline import ensure_data_detail
+
+    all_errors, warnings = ensure_data_detail("MUERTO")
+    assert [e.split(":")[0] for e in all_errors] == [
+        "filings",
+        "financials annual",
+        "financials annual",
+        "financials annual",
+        "prices",
+    ]
+    assert [w.split(":")[0] for w in warnings] == ["10-K context", "insiders", "dividends"]
 
 
 @pytest.mark.django_db
@@ -153,3 +164,75 @@ def test_ensure_data_counts_corrupt_rejections(monkeypatch) -> None:
     run = IngestionRun.objects.get(ticker="BUDA")
     assert run.corrupt_rejections == 3
     assert not IngestionBlock.objects.filter(ticker="BUDA").exists()
+
+
+# --- F53: pasos soft (10-K/insiders/dividends) no bloquean la deliberación ---
+
+
+@pytest.mark.django_db
+def test_soft_step_failure_lands_in_warnings_not_errors(monkeypatch, funnel_logs) -> None:
+    """Hallazgo RDDT: dividendo ausente (proveedor con payload roto) es
+    negocio, no ingesta rota — aviso soft, cero error duro."""
+    from apps.core.services.pipeline import ensure_data_detail
+
+    def ok(label: str):
+        def fn(*args, **kwargs):
+            return None
+
+        return fn
+
+    monkeypatch.setattr("apps.filings.services.ingestion.ingest_company", ok("filings"))
+    monkeypatch.setattr(
+        "apps.fundamentals.services.statements.ingest_statements",
+        lambda ticker, stype, *, period="annual": None,
+    )
+    monkeypatch.setattr("apps.market.services.prices.ingest_prices", ok("prices"))
+    monkeypatch.setattr("apps.filings.services.document.get_latest_annual_context", ok("10-K"))
+    monkeypatch.setattr("apps.filings.services.insider.ingest_insiders", ok("insiders"))
+
+    def dead_provider(ticker, **kwargs):
+        raise RuntimeError("fetch failed after 3 attempts")
+
+    monkeypatch.setattr("apps.market.services.dividends.ingest_dividends", dead_provider)
+
+    errors, warnings = ensure_data_detail("RDDT")
+
+    assert errors == []  # los duros no se tocan
+    assert len(warnings) == 1
+    assert "dividends" in warnings[0]
+    # Telemetría persiste igualmente (nada silencioso)
+    from apps.core.models import IngestionRun
+
+    run = IngestionRun.objects.get(ticker="RDDT")
+    assert run.ok_steps == 7
+
+
+@pytest.mark.django_db
+def test_hard_step_failure_still_blocks(monkeypatch) -> None:
+    """Precios caídos sigue siendo error duro aunque lo soft esté en avisos."""
+    from apps.core.services.pipeline import ensure_data_detail
+
+    monkeypatch.setattr("apps.filings.services.ingestion.ingest_company", lambda t: None)
+    monkeypatch.setattr(
+        "apps.fundamentals.services.statements.ingest_statements",
+        lambda ticker, stype, *, period="annual": None,
+    )
+
+    def dead_prices(ticker, **kwargs):
+        raise RuntimeError("upstream down")
+
+    monkeypatch.setattr("apps.market.services.prices.ingest_prices", dead_prices)
+    monkeypatch.setattr("apps.filings.services.document.get_latest_annual_context", lambda t: None)
+    monkeypatch.setattr("apps.filings.services.insider.ingest_insiders", lambda t: None)
+
+    def dead_dividends(ticker, **kwargs):
+        raise RuntimeError("fetch failed after 3 attempts")
+
+    monkeypatch.setattr("apps.market.services.dividends.ingest_dividends", dead_dividends)
+
+    errors, warnings = ensure_data_detail("HARD")
+
+    assert len(errors) == 1
+    assert "prices" in errors[0]
+    assert len(warnings) == 1
+    assert "dividends" in warnings[0]
