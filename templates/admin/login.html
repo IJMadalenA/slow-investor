@@ -1,0 +1,56 @@
+{% extends "unfold/layouts/unauthenticated.html" %}
+
+{% load i18n static unfold %}
+
+{% block content %}
+    {% include "unfold/helpers/messages.html" %}
+
+    <section class="nerv-panel nerv-terminal mb-4">
+        <header class="nerv-panel__header">
+            <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <h2 class="nerv-panel__title">MAGI AUTH // TOKYO-3</h2>
+            <span class="nerv-panel__meta">GEFRONT-102</span>
+        </header>
+        <div class="nerv-terminal__body">
+            <span class="bootline">&gt; MAGI SYSTEM v2.11 — AUTH GATE</span>
+            <span class="bootline">&gt; PATTERN ANALYSIS ......... BLUE</span>
+            <span class="bootline">&gt; OPERATOR ID REQUIRED<span class="nerv-terminal__cursor"></span></span>
+        </div>
+    </section>
+
+    <div class="nerv-cmd mb-6">
+        <div class="nerv-cmd__head">
+            from: <span>MAGI SYSTEM NO. 102</span><br>
+            to: <span>OPERATOR TERMINAL</span><br>
+            cmd: <span>AUTH REQUEST</span>
+        </div>
+        <span class="nerv-stamp nerv-stamp--sm nerv-stamp--pending">PENDING</span>
+    </div>
+
+    {% if form.errors %}
+        <div class="nerv-alert mb-4">
+            <div class="nerv-alert__banner nerv-alert__banner--sm">警告 REFUSED</div>
+        </div>
+        <p class="mb-4 font-mono text-xs text-[#FF2B1D]">
+            {% for field, errors in form.errors.items %}{% for error in errors %}{{ error }}<br>{% endfor %}{% endfor %}
+        </p>
+    {% endif %}
+
+    <form method="post" novalidate>
+        {% csrf_token %}
+        <input type="hidden" name="next" value="{{ next }}">
+        <div class="login-field">
+            <label class="login-label" for="{{ form.username.id_for_label }}">OPERATOR ID</label>
+            <input type="text" name="{{ form.username.html_name }}" id="{{ form.username.id_for_label }}"
+                   class="login-input" autocomplete="username" required autofocus>
+        </div>
+        <div class="login-field">
+            <label class="login-label" for="{{ form.password.id_for_label }}">PASSCODE</label>
+            <input type="password" name="{{ form.password.html_name }}" id="{{ form.password.id_for_label }}"
+                   class="login-input" autocomplete="current-password" required>
+        </div>
+        <button type="submit" class="login-submit">AUTHENTICATE</button>
+    </form>
+
+    <div class="login-hazard" aria-hidden="true"></div>
+{% endblock %}

@@ -86,7 +86,7 @@ def test_dashboard_renders(client: Client, db, admin_user: User) -> None:
     assert response.status_code == 200
     content = response.content.decode()
     assert "Panorama" in content
-    assert "Cartera" in content
+    assert "CARTERA" in content or "Cartera" in content
     assert "AAPL" in content
     assert "150.25" in content  # sin precio de mercado → valuado a coste medio
     assert "Abrir Teable" in content

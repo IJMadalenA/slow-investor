@@ -1,8 +1,19 @@
-{% extends "unfold/layouts/base_simple.html" %}
+{% extends "admin/base_site.html" %}
 
-{% load i18n unfold %}
+{% load i18n static unfold %}
+
+{% block extrastyle %}
+    {{ block.super }}
+    <script src="{% static 'js/nerv_waveform.js' %}" defer></script>
+{% endblock %}
 {% block content %}
     {% component "unfold/components/container.html" %}
+        <div class="state-{{ ui_state }}">
+        <div class="state-strip">SYSTEM STATE : {{ ui_state|upper }} {% if ui_state == 'critical' %}緊急{% elif ui_state == 'alert' %}警告{% elif ui_state == 'caution' %}注意{% else %}平常{% endif %}</div>
+        {% if ui_state == 'critical' %}
+            <div class="hazard-stripe mb-4"><span class="hazard-stripe__label">CRITICAL // 緊急 — MAGI INTERVENTION REQUIRED</span></div>
+        {% endif %}
+
         <div class="mb-6 flex items-center justify-between">
             <h1 class="text-xl font-semibold">{{ title }}</h1>
             {% component "unfold/components/button.html" with href=teable_url attrs=teable_attrs %}
@@ -10,145 +21,217 @@
             {% endcomponent %}
         </div>
 
-        <div class="grid grid-cols-2 gap-4 mb-6 lg:grid-cols-5">
-            {% component "unfold/components/card.html" %}
-                {% component "unfold/components/title.html" %}
-                    {{ stats.companies }}
-                {% endcomponent %}
-                {% component "unfold/components/text.html" %}
-                    Empresas
-                {% endcomponent %}
-            {% endcomponent %}
-            {% component "unfold/components/card.html" %}
-                {% component "unfold/components/title.html" %}
-                    {{ stats.filings }}
-                {% endcomponent %}
-                {% component "unfold/components/text.html" %}
-                    Filings SEC
-                {% endcomponent %}
-            {% endcomponent %}
-            {% component "unfold/components/card.html" %}
-                {% component "unfold/components/title.html" %}
-                    {{ stats.statements }}
-                {% endcomponent %}
-                {% component "unfold/components/text.html" %}
-                    Estados XBRL
-                {% endcomponent %}
-            {% endcomponent %}
-            {% component "unfold/components/card.html" %}
-                {% component "unfold/components/title.html" %}
-                    {{ stats.prices }}
-                {% endcomponent %}
-                {% component "unfold/components/text.html" %}
-                    Precios diarios
-                {% endcomponent %}
-            {% endcomponent %}
-            {% component "unfold/components/card.html" %}
-                {% component "unfold/components/title.html" %}
-                    {{ stats.extractions }}
-                {% endcomponent %}
-                {% component "unfold/components/text.html" %}
-                    Análisis LLM
-                {% endcomponent %}
-            {% endcomponent %}
+        <div class="flex flex-wrap gap-6 mb-8">
+            <div class="nerv-segment nerv-segment--sm">
+                <span class="nerv-segment__label">EMPRESAS</span>
+                <span class="nerv-segment__box">{{ stats.companies }}</span>
+            </div>
+            <div class="nerv-segment nerv-segment--sm">
+                <span class="nerv-segment__label">FILINGS SEC</span>
+                <span class="nerv-segment__box">{{ stats.filings }}</span>
+            </div>
+            <div class="nerv-segment nerv-segment--sm">
+                <span class="nerv-segment__label">ESTADOS XBRL</span>
+                <span class="nerv-segment__box">{{ stats.statements }}</span>
+            </div>
+            <div class="nerv-segment nerv-segment--sm">
+                <span class="nerv-segment__label">PRECIOS</span>
+                <span class="nerv-segment__box">{{ stats.prices }}</span>
+            </div>
+            <div class="nerv-segment nerv-segment--sm">
+                <span class="nerv-segment__label">ANÁLISIS LLM</span>
+                <span class="nerv-segment__box">{{ stats.extractions }}</span>
+            </div>
         </div>
 
-        <div class="mb-8">
-            <h2 class="mb-3 text-lg font-semibold">Cartera</h2>
-            {% if has_positions %}
-                <div class="grid grid-cols-2 gap-4 mb-4 lg:grid-cols-4">
-                    {% component "unfold/components/card.html" %}
-                        {% component "unfold/components/title.html" %}
-                            {{ totals.tickers }}
-                        {% endcomponent %}
-                        {% component "unfold/components/text.html" %}
-                            Tick · {{ totals.lots }} lotes
-                        {% endcomponent %}
-                    {% endcomponent %}
-                    {% component "unfold/components/card.html" %}
-                        {% component "unfold/components/title.html" %}
-                            ${{ totals.portfolio_value|floatformat:"0" }}
-                        {% endcomponent %}
-                        {% component "unfold/components/text.html" %}
-                            Valor de mercado
-                        {% endcomponent %}
-                    {% endcomponent %}
-                    {% component "unfold/components/card.html" %}
-                        {% if totals.unrealized_pl_pct is None %}
-                            <span class="font-semibold text-font-subtle">—</span>
-                        {% elif totals.unrealized_pl_pct >= 0 %}
-                            <span class="font-semibold text-green-700">+{{ totals.unrealized_pl_pct }}%</span>
-                        {% else %}
-                            <span class="font-semibold text-red-600">{{ totals.unrealized_pl_pct }}%</span>
-                        {% endif %}
-                        {% component "unfold/components/text.html" %}
-                            P/L latente
-                        {% endcomponent %}
-                    {% endcomponent %}
-                    {% component "unfold/components/card.html" %}
-                        {% component "unfold/components/title.html" %}
-                            {{ anomalies|length }}
-                        {% endcomponent %}
-                        {% component "unfold/components/text.html" %}
-                            Anomalías activas
-                        {% endcomponent %}
-                    {% endcomponent %}
-                </div>
-                {% include "unfold/components/table.html" with table=portfolio_table %}
-                {% if anomalies %}
-                    <div class="mt-3 space-y-1">
-                        {% for a in anomalies %}
-                            <p class="{{ a.class }}">{{ a.icon }} {{ a.text }}</p>
-                        {% endfor %}
+        <div class="grid grid-cols-1 gap-4 mb-6 lg:grid-cols-2">
+            <section class="nerv-panel">
+                <header class="nerv-panel__header">
+                    <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                    <h2 class="nerv-panel__title">CARTERA // STRESS</h2>
+                    <span class="nerv-panel__meta">${{ totals.portfolio_value|floatformat:"0" }}</span>
+                </header>
+                <div class="nerv-panel__body grid grid-cols-[auto_1fr] gap-6 items-center">
+                    <div class="flex flex-col gap-4">
+                        <div class="nerv-segment {% if anomalies %}nerv-segment--red{% endif %}">
+                            <span class="nerv-segment__label">ANOMALÍAS</span>
+                            <span class="nerv-segment__box">{{ anomalies|length }}</span>
+                            <span class="nerv-segment__sub">activas</span>
+                        </div>
+                        <div class="font-mono text-xs text-font-subtle">
+                            {{ totals.tickers }} TICKERS · {{ totals.lots }} LOTES
+                        </div>
                     </div>
-                {% endif %}
-            {% else %}
+                    <div class="flex items-center justify-evenly gap-4">
+                        {% if pl_gauge %}
+                            <div class="measurement-overlay">
+                                <span class="crosshair" style="top:4px; left:4px"></span>
+                                <span class="crosshair" style="top:4px; right:4px"></span>
+                                {{ pl_gauge|safe }}
+                                <div class="scale-bar">P/L</div>
+                            </div>
+                        {% endif %}
+                        <dl class="font-mono text-xs leading-6">
+                            <div class="flex justify-between gap-6"><dt class="text-font-subtle">COSTE BASE</dt><dd>${{ totals.cost_basis|floatformat:"0" }}</dd></div>
+                            {% if totals.unrealized_pl_abs is not None %}
+                                <div class="flex justify-between gap-6">
+                                    <dt class="text-font-subtle">P/L LATENTE</dt>
+                                    <dd class="{% if totals.unrealized_pl_abs >= 0 %}text-[#39FF14]{% else %}text-[#FF2B1D]{% endif %}">${{ totals.unrealized_pl_abs|floatformat:"2" }}</dd>
+                                </div>
+                            {% endif %}
+                            {% if top_holding %}
+                                <div class="flex justify-between gap-6"><dt class="text-font-subtle">TOP HOLDING</dt><dd>{{ top_holding.ticker }} · {{ top_holding.current_weight_pct }}%</dd></div>
+                                <div class="flex justify-between gap-6"><dt class="text-font-subtle">VEREDICTO</dt><dd>{{ top_holding.verdict|default:"—" }}</dd></div>
+                            {% endif %}
+                        </dl>
+                    </div>
+                </div>
+            </section>
+
+            <section class="nerv-panel">
+                <header class="nerv-panel__header">
+                    <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                    <h2 class="nerv-panel__title">INGESTION FUNNEL 7D</h2>
+                    <span class="nerv-panel__meta">{{ funnel.runs }} RUNS</span>
+                </header>
+                <div class="nerv-panel__body flex items-center justify-evenly flex-wrap gap-4">
+                    {% if funnel_gauge %}
+                        <div class="measurement-overlay">
+                            <span class="crosshair" style="top:4px; left:4px"></span>
+                            <span class="crosshair" style="top:4px; right:4px"></span>
+                            {{ funnel_gauge|safe }}
+                            <div class="scale-bar">OK %</div>
+                        </div>
+                    {% endif %}
+                    <div class="flex gap-4">
+                        <div class="nerv-segment nerv-segment--sm">
+                            <span class="nerv-segment__label">BUDA</span>
+                            <span class="nerv-segment__box">{{ funnel.buda_interceptions }}</span>
+                            <span class="nerv-segment__sub">intercepciones</span>
+                        </div>
+                        <div class="nerv-segment nerv-segment--sm">
+                            <span class="nerv-segment__label">+STMTS</span>
+                            <span class="nerv-segment__box">{{ funnel.statements_created }}</span>
+                            <span class="nerv-segment__sub">creados</span>
+                        </div>
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        {% if has_positions %}
+            {% include "unfold/components/table.html" with table=portfolio_table %}
+        {% else %}
+            <div class="mb-6">
                 {% component "unfold/components/card.html" %}
                     {% component "unfold/components/text.html" %}
                         Sin posiciones activas. Inyecta filas en Teable → portfolio_position.
                     {% endcomponent %}
                 {% endcomponent %}
-            {% endif %}
-        </div>
-
-        <div class="mb-8">
-            <h2 class="mb-3 text-lg font-semibold">Tribunal — últimos 7 días</h2>
-            <div class="grid grid-cols-1 gap-4 lg:grid-cols-3">
-                {% component "unfold/components/card.html" %}
-                    {% component "unfold/components/title.html" %}
-                        {{ verdicts.total }}
-                    {% endcomponent %}
-                    {% component "unfold/components/text.html" %}
-                        Veredictos emitidos
-                    {% endcomponent %}
-                {% endcomponent %}
-                {% component "unfold/components/card.html" %}
-                    {% component "unfold/components/title.html" %}
-                        {{ outcomes.hits }}✓ / {{ outcomes.misses }}✗
-                    {% endcomponent %}
-                    {% component "unfold/components/text.html" %}
-                        Outcomes vencidos
-                        {% if outcomes.global_hit_rate_pct is not None %}
-                            · hit global {{ outcomes.global_hit_rate_pct }}%
-                        {% endif %}
-                    {% endcomponent %}
-                {% endcomponent %}
-                {% component "unfold/components/card.html" %}
-                    {% component "unfold/components/title.html" %}
-                        {{ funnel.runs }}{% if funnel.ok_pct is not None %} ({{ funnel.ok_pct }}% OK){% endif %}
-                    {% endcomponent %}
-                    {% component "unfold/components/text.html" %}
-                        Ingestas 7d · BUDA {{ funnel.buda_interceptions }} · +{{ funnel.statements_created }} statements
-                    {% endcomponent %}
-                {% endcomponent %}
             </div>
-            {% if verdicts.drift %}
-                <div class="mt-3 space-y-1">
-                    {% for change in verdicts.drift %}
-                        <p class="text-font-subtle">🔀 {{ change.ticker }}: {{ change.old }} → {{ change.new }}</p>
+        {% endif %}
+
+        {% if anomalies %}
+            <section class="nerv-alert mb-6">
+                <div class="nerv-alert__body">
+                    {% for a in anomalies %}
+                        <p class="nerv-alert__line"><span class="nerv-alert__tag">[{{ a.tag }}]</span>{{ a.text }}</p>
                     {% endfor %}
                 </div>
-            {% endif %}
+            </section>
+        {% endif %}
+
+        <section class="nerv-panel mb-6">
+            <header class="nerv-panel__header">
+                <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                <h2 class="nerv-panel__title">TRIBUNAL // 7D</h2>
+                <span class="nerv-panel__meta">{{ verdicts.total }} VEREDICTOS</span>
+            </header>
+            <div class="nerv-panel__body flex items-center flex-wrap gap-8">
+                {% if hitrate_gauge %}
+                    <div class="measurement-overlay">
+                        <span class="crosshair" style="top:4px; left:4px"></span>
+                        <span class="crosshair" style="top:4px; right:4px"></span>
+                        {{ hitrate_gauge|safe }}
+                        <div class="scale-bar">HIT RATE</div>
+                    </div>
+                {% endif %}
+                {% if verdict_bars %}<div class="flex gap-2">{{ verdict_bars|safe }}</div>{% endif %}
+                <div class="font-mono text-sm">
+                    <p>OUTCOMES VENCIDOS: <span class="text-[#39FF14]">{{ outcomes.hits }}✓</span> / <span class="text-[#FF2B1D]">{{ outcomes.misses }}✗</span></p>
+                    {% if outcomes.global_hit_rate_pct is not None %}
+                        <p class="text-font-subtle">HIT GLOBAL {{ outcomes.global_hit_rate_pct }}% SOBRE {{ outcomes.global_n }} MEDIDOS</p>
+                    {% endif %}
+                </div>
+            </div>
+        </section>
+
+        {% if has_magi %}
+            <section class="nerv-panel mb-6">
+                <header class="nerv-panel__header">
+                    <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                    <h2 class="nerv-panel__title">MAGI // OUTCOME SCORECARD</h2>
+                    <span class="nerv-panel__meta">BY SOURCE</span>
+                </header>
+                <div class="magi">
+                    {% for col in magi_sources %}
+                        <div class="magi__col">
+                            <div class="magi__head">
+                                <span class="magi__name">{{ col.name }}</span>
+                                <span class="magi__idx">0{{ forloop.counter }}</span>
+                            </div>
+                            <div class="magi__body">N = {{ col.n }}
+HITS = {{ col.hits }}
+HIT RATE = {{ col.hit_rate_pct|default:"--" }}%
+ALPHA = {{ col.median_alpha_pct|default:"--" }}%</div>
+                            <div class="magi__status magi__status--{{ col.status }}">
+                                {% if col.status == 'accepted' %}ACCEPTED{% elif col.status == 'rejected' %}REJECTED{% else %}STANDBY{% endif %}
+                            </div>
+                        </div>
+                    {% endfor %}
+                </div>
+            </section>
+        {% endif %}
+
+        <section class="nerv-panel mb-6">
+            <header class="nerv-panel__header">
+                <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                <h2 class="nerv-panel__title">SYNC WAVEFORM // DIAGNOSTIC</h2>
+                <span class="nerv-panel__meta">OSC-01</span>
+            </header>
+            <div class="waveform-container" data-canvas>
+                <svg viewBox="0 0 800 120" preserveAspectRatio="none">
+                    <g class="wave-track wave-track--cyan">
+                        <path d="M0 62 Q 40 22, 90 58 Q 120 76, 170 48 Q 220 20, 280 66 Q 330 92, 380 54 Q 430 16, 490 70 Q 540 88, 600 50 Q 650 24, 710 68 Q 750 82, 800 56"/>
+                        <path transform="translate(800)" d="M0 62 Q 40 22, 90 58 Q 120 76, 170 48 Q 220 20, 280 66 Q 330 92, 380 54 Q 430 16, 490 70 Q 540 88, 600 50 Q 650 24, 710 68 Q 750 82, 800 56"/>
+                    </g>
+                    <g class="wave-track wave-track--green">
+                        <path d="M0 58 Q 60 94, 110 64 Q 150 34, 200 72 Q 260 100, 320 58 Q 370 30, 430 74 Q 480 96, 540 62 Q 590 32, 660 78 Q 720 98, 800 60"/>
+                        <path transform="translate(800)" d="M0 58 Q 60 94, 110 64 Q 150 34, 200 72 Q 260 100, 320 58 Q 370 30, 430 74 Q 480 96, 540 62 Q 590 32, 660 78 Q 720 98, 800 60"/>
+                    </g>
+                    <g class="wave-track wave-track--amber">
+                        <path d="M0 60 Q 45 42, 95 60 Q 140 78, 190 58 Q 240 38, 300 62 Q 350 80, 400 58 Q 450 36, 510 64 Q 560 82, 620 58 Q 680 40, 740 66 Q 775 74, 800 60"/>
+                        <path transform="translate(800)" d="M0 60 Q 45 42, 95 60 Q 140 78, 190 58 Q 240 38, 300 62 Q 350 80, 400 58 Q 450 36, 510 64 Q 560 82, 620 58 Q 680 40, 740 66 Q 775 74, 800 60"/>
+                    </g>
+                </svg>
+                <span class="timecode">00:12:04.18</span>
+            </div>
+        </section>
+
+        {% if verdicts.drift %}
+            <section class="nerv-panel nerv-terminal mb-6">
+                <header class="nerv-panel__header">
+                    <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                    <h2 class="nerv-panel__title">VERDICT DRIFT</h2>
+                    <span class="nerv-panel__meta">{{ verdicts.drift|length }} CAMBIOS</span>
+                </header>
+                <div class="nerv-terminal__body">
+                    {% for change in verdicts.drift %}
+                        <div class="nerv-terminal__line"><span class="nerv-terminal__prompt">&gt;</span>{{ change.ticker }} : {{ change.old }} → {{ change.new }}</div>
+                    {% endfor %}
+                </div>
+            </section>
+        {% endif %}
         </div>
     {% endcomponent %}
 {% endblock %}

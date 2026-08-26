@@ -347,9 +347,9 @@ def test_radar_panel_view(client: Client, db, admin_user) -> None:
 
     client.force_login(admin_user)
     content = client.get("/admin/radar/").content.decode()
-    assert "Candidatos" in content
+    assert "CANDIDATES" in content or "Candidatos" in content
     assert "RADA" in content
-    assert "Rotación sectorial" in content
+    assert "ROTATION" in content or "Rotación sectorial" in content
 
 
 # --- 52.4 Calendario de eventos próximos ---
@@ -454,5 +454,5 @@ def test_calendar_endpoint_and_panel(client: Client, admin_user) -> None:
 
     client.force_login(admin_user)
     content = client.get("/admin/calendar/").content.decode()
-    assert "Ex-dividendos proyectados" in content
-    assert "todo estimado" in content
+    assert "EX-DIVIDENDS" in content or "Ex-dividendos proyectados" in content
+    assert "todo estimado" in content.lower()

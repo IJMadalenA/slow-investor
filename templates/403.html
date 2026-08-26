@@ -1,0 +1,14 @@
+{% extends "admin/base_site.html" %}
+{% load i18n %}
+{% block content %}
+<div class="command-block">
+    <div class="cmd-header">
+        from: <span>MAGI DIRECTIVE // GEFRONT-CMD NO. 102</span><br>
+        to: <span>OPERATOR TERMINAL // {{ request.path }}</span><br>
+        cmd: <span>ACCESS REQUEST</span>
+    </div>
+    <div class="cmd-stamp refused">REFUSED</div>
+</div>
+<div class="nerv-alert__banner nerv-alert__banner--sm" style="margin-top:1rem">警告 // ACCESS DENIED — INSUFFICIENT CLEARANCE</div>
+<p class="mt-4 font-mono text-sm text-font-subtle">Permiso denegado. Contacta al administrador si necesitas acceso.</p>
+{% endblock %}

@@ -1,25 +1,70 @@
-{% extends "unfold/layouts/base_simple.html" %}
+{% extends "admin/base_site.html" %}
 
 {% load i18n unfold %}
 
 {% block content %}
     {% component "unfold/components/container.html" %}
-        <div class="mb-6">
-            <h1 class="text-xl font-semibold">{{ title }}</h1>
-            <p class="text-font-subtle">{{ company.exchange|default:"—" }} · SIC {{ company.sic|default:"—" }}</p>
-        </div>
+        <div class="state-{{ ui_state }}">
+        <div class="state-strip">SYSTEM STATE : {{ ui_state|upper }} {% if ui_state == 'critical' %}緊急{% elif ui_state == 'alert' %}警告{% elif ui_state == 'caution' %}注意{% else %}平常{% endif %}</div>
+        {% if ui_state == 'critical' %}
+            <div class="hazard-stripe mb-4"><span class="hazard-stripe__label">CRITICAL // 緊急 — EVA LAUNCH REQUIRED</span></div>
+        {% endif %}
 
-        {% if verdict.verdict %}
-            <div class="mb-6">
-                <span class="px-3 py-1 rounded text-white font-semibold
-                    {% if 'BUY' in verdict.verdict and 'SELL' not in verdict.verdict %}bg-green-700{% else %}bg-red-600{% endif %}">
-                    {{ verdict.verdict }}
-                </span>
-                <span class="ml-2 text-font-subtle">via {{ verdict.source }} · {{ verdict.created_at|date:"Y-m-d" }}</span>
-                <p class="mt-2">{{ verdict.rationale }}</p>
+        <article class="nerv-pilot mb-6">
+            <span class="cam-cross" style="left:16%; top:22%"></span>
+            <span class="cam-cross" style="right:18%; bottom:26%"></span>
+            <header class="nerv-pilot__head">
+                <div class="cam-plate {% if verdict.verdict == 'TOXIC' or 'SELL' in verdict.verdict %}cam-plate--red{% endif %}">
+                    <div class="cam-plate__body">
+                        <span class="cam-meta">SUBJECT REGISTER // {{ company.exchange|default:"—" }} · SIC {{ company.sic|default:"—" }}</span>
+                        <span class="cam-title">{{ ticker }}</span>
+                        <span class="cam-detail">{{ company.name|default:"empresa" }}</span>
+                    </div>
+                </div>
+                <div class="flex flex-col items-end gap-2">
+                    {% if verdict.verdict %}
+                        <span class="nerv-stamp nerv-stamp--sm {% if 'BUY' in verdict.verdict and 'SELL' not in verdict.verdict %}nerv-stamp--approved{% elif 'SELL' in verdict.verdict or 'TOXIC' in verdict.verdict %}nerv-stamp--refused{% else %}nerv-stamp--pending{% endif %}">{{ verdict.verdict }}</span>
+                    {% endif %}
+                    <span class="cam-live">relay</span>
+                </div>
+            </header>
+            <div class="p-4 text-sm">
+                {% if verdict.verdict %}
+                    <p class="font-mono text-font-subtle">via {{ verdict.source }} · {{ verdict.created_at|date:"Y-m-d" }}</p>
+                    <p class="mt-2">{{ verdict.rationale }}</p>
+                {% else %}
+                    <p class="text-font-subtle">{{ verdict.note|default:"Sin veredicto registrado." }}</p>
+                {% endif %}
             </div>
-        {% else %}
-            <div class="mb-6 text-font-subtle">{{ verdict.note|default:"Sin veredicto registrado." }}</div>
+        </article>
+
+        {% if piotroski_gauge or altman_gauge or upside_gauge %}
+            <div class="flex flex-wrap gap-8 mb-6">
+                {% if piotroski_gauge %}
+                    <div class="measurement-overlay">
+                        <span class="crosshair" style="top:4px; left:4px"></span>
+                        <span class="crosshair" style="top:4px; right:4px"></span>
+                        {{ piotroski_gauge|safe }}
+                        <div class="scale-bar">F 0-9</div>
+                    </div>
+                {% endif %}
+                {% if altman_gauge %}
+                    <div class="measurement-overlay">
+                        <span class="crosshair" style="top:4px; left:4px"></span>
+                        <span class="crosshair" style="top:4px; right:4px"></span>
+                        {{ altman_gauge|safe }}
+                        <div class="scale-bar">Z 0-8</div>
+                    </div>
+                {% endif %}
+                {% if upside_gauge %}
+                    <div class="measurement-overlay">
+                        <span class="crosshair" style="top:4px; left:4px"></span>
+                        <span class="crosshair" style="top:4px; right:4px"></span>
+                        {{ upside_gauge|safe }}
+                        <div class="scale-bar">%</div>
+                    </div>
+                {% endif %}
+            </div>
         {% endif %}
 
         <div class="mb-6">
@@ -43,6 +88,30 @@
                 {% endif %}
             {% endcomponent %}
         </div>
+
+        {% if magi_notes %}
+            <div class="mb-6">
+                <section class="nerv-panel">
+                    <header class="nerv-panel__header">
+                        <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                        <h2 class="nerv-panel__title">MAGI // QUANT CONTEXT</h2>
+                        <span class="nerv-panel__meta">SYNCED</span>
+                    </header>
+                    <div class="magi">
+                        {% for col in magi_notes %}
+                            <div class="magi__col">
+                                <div class="magi__head">
+                                    <span class="magi__name">{{ col.name }}</span>
+                                    <span class="magi__idx">0{{ forloop.counter }}</span>
+                                </div>
+                                <div class="magi__body">{{ col.text }}</div>
+                                <div class="magi__status magi__status--standby">SYNCED</div>
+                            </div>
+                        {% endfor %}
+                    </div>
+                </section>
+            </div>
+        {% endif %}
 
         {% if has_trends %}
             <div class="mb-6">
@@ -135,6 +204,7 @@
                     </ul>
                 {% endif %}
             {% endcomponent %}
+        </div>
         </div>
     {% endcomponent %}
 {% endblock %}

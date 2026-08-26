@@ -1,4 +1,4 @@
-{% extends "unfold/layouts/base_simple.html" %}
+{% extends "admin/base_site.html" %}
 
 {% load i18n unfold %}
 
@@ -9,31 +9,44 @@
             <p class="text-font-subtle">Joyas del sweep semántico — comparación y deriva sectorial (F52)</p>
         </div>
 
-        <div class="mb-8">
-            <h2 class="mb-3 text-lg font-semibold">Candidatos últimos 7 días</h2>
-            {% if has_compare %}
-                {% include "unfold/components/table.html" with table=compare_table %}
-            {% else %}
-                {% component "unfold/components/card.html" %}
-                    {% component "unfold/components/text.html" %}
-                        Sin joyas recientes. Ejecuta el workflow de barrida (05) en n8n.
-                    {% endcomponent %}
-                {% endcomponent %}
-            {% endif %}
-        </div>
+        <section class="nerv-panel mb-6">
+            <header class="nerv-panel__header">
+                <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                <h2 class="nerv-panel__title">CANDIDATES // 7D</h2>
+                <span class="nerv-panel__meta">SWEEP F52</span>
+            </header>
+            <div class="nerv-panel__body">
+                {% if has_compare %}
+                    {% include "unfold/components/table.html" with table=compare_table %}
+                {% else %}
+                    <p class="text-font-subtle">Sin joyas recientes. Ejecuta el workflow de barrida (05) en n8n.</p>
+                {% endif %}
+            </div>
+        </section>
 
-        <div>
-            <h2 class="mb-3 text-lg font-semibold">Rotación sectorial — 6 meses</h2>
-            {% if has_rotation %}
-                <p class="mb-3 text-font-subtle">Nº de joyas por sector (SIC-2) y semana ISO.</p>
-                {% include "unfold/components/table.html" with table=rotation_table %}
-            {% else %}
-                {% component "unfold/components/card.html" %}
-                    {% component "unfold/components/text.html" %}
-                        Sin historial de barridas en la ventana.
-                    {% endcomponent %}
-                {% endcomponent %}
-            {% endif %}
-        </div>
+        <section class="nerv-panel">
+            <header class="nerv-panel__header">
+                <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                <h2 class="nerv-panel__title">ROTATION // 6M</h2>
+                <span class="nerv-panel__meta">SIC-2 / SEMANA ISO</span>
+            </header>
+            <div class="nerv-panel__body" style="position:relative">
+                <div class="hex-grid" aria-hidden="true" style="position:absolute; inset:0; opacity:.10; pointer-events:none">
+                    <div class="hex-cell"></div><div class="hex-cell"></div><div class="hex-cell"></div><div class="hex-cell"></div>
+                    <div class="hex-cell"></div><div class="hex-cell alert"></div><div class="hex-cell"></div><div class="hex-cell"></div>
+                    <div class="hex-cell"></div><div class="hex-cell"></div><div class="hex-cell"></div><div class="hex-cell"></div>
+                    <div class="hex-cell"></div><div class="hex-cell alert"></div><div class="hex-cell"></div><div class="hex-cell"></div>
+                    <div class="hex-cell"></div><div class="hex-cell"></div><div class="hex-cell"></div><div class="hex-cell"></div>
+                    <div class="hex-cell"></div><div class="hex-cell"></div><div class="hex-cell"></div><div class="hex-cell"></div>
+                </div>
+                <div style="position:relative; z-index:1">
+                {% if has_rotation %}
+                    {% include "unfold/components/table.html" with table=rotation_table %}
+                {% else %}
+                    <p class="text-font-subtle">Sin historial de barridas en la ventana.</p>
+                {% endif %}
+                </div>
+            </div>
+        </section>
     {% endcomponent %}
 {% endblock %}
