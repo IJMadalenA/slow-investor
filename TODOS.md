@@ -352,7 +352,6 @@ Consumo real de las 5 tools nuevas vía protocolo (fastmcp Client), no wrappers.
   desde la próxima sesión de opencode.
 
 ## 25. Hardening del Admin post-report — [DONE]
-
 Report del usuario: portada 500, Filing Documents sin acceso, todo editable.
 
 - **500 en /admin/dashboard/ (producción):** doble causa. (1) El contenedor `web`
@@ -380,3 +379,243 @@ Report del usuario: portada 500, Filing Documents sin acceso, todo editable.
   nuevas inexistentes). Fix: volumen `- ./templates:/app/templates` +
   `up -d --force-recreate web` (restart no relee cambios de compose). Verificado
   con get_template() dentro del contenedor para las 4 plantillas. Commit `75985ff`.
+
+## 26. Puerto nerv-ui (@mdrbx/nerv-ui) al admin — [EN EJECUCIÓN — Fase 1 NEXT]
+
+- **What:** Portar los patrones visuales y funcionales de la librería
+  [@mdrbx/nerv-ui](https://github.com/mdrbx/nerv-ui) (React, 48 componentes,
+  Tailwind + Framer Motion) al admin Django Unfold. Sus tokens son el origen de
+  los nuestros (#FF9900, #39FF14, #0A0A0A, Oswald/Fira Code/Barlow Condensed) —
+  el puerto es retint + reconversión a CSS/Templates/SVG server-side. Sin React
+  (restricción del panel), sin JS (Framer Motion → estático/CSS).
+- **Why:** Componentes NERV canónicos (Gauge, MagiSystemPanel, StatusStamp,
+  PhaseStatusStack…) que elevan Panorama/company_detail de "tablas con tema" a
+  "consola de operaciones". Gramática del repo (DESIGN-REFERENCES.md): bordes
+  finos, marcos anidados, labels pegados al chasis, densidad, mono para datos,
+  gauges tipo instrumento — ya es nuestro lenguaje.
+- **Context:** Repo clonado en `/tmp/opencode/nerv-ui` (inspección). Puerto
+  mapeado a datos existentes de las 4 vistas custom (`config/admin_views.py`).
+- **Depends:** Nada. Fases secuenciales.
+
+### Fase 1 — Primitivas CSS en `apps/core/static/css/nerv_unfold.css` — [DONE]
+
+9 patrones BEM-lite (`.nerv-*`, modificadores `--alert/--ok/--warning/--danger/--idle`),
+sin JS, verificados con computed styles + screenshots vs `screenshots/` del repo:
+
+1. `.nerv-panel` (Card/TerminalDisplay): bg `#000`, border 1px `#555`; header
+   flex con 3 dots cuadrados 8×8 (rojo/naranja/verde), title Oswald .75rem bold
+   uppercase tracking .2em orange, meta mono derecha; body padding 1rem mono.
+   Variantes de borde: `--alert` (#FF2B1D), `--video` (orange), `--hud` (steel).
+2. `.nerv-terminal` (TerminalDisplay): titlebar bg `#1A1A1A` + body scrollable
+   (max-height 400px) Fira Code verde `#00FF00` con text-glow, prompt `>` orange,
+   cursor-blink `step-end 1s`, line numbers opcionales.
+3. `.nerv-phase` (PhaseStatusStack): filas grid `[64px 1fr 48px]` gap 3px, borde
+   `rgba(224,224,224,.08)`, bg `rgba(0,0,0,.7)`; barra h-12px con marker central
+   orange/60 + fill por status (ok 100%/warning 68%/danger 48%/idle 24%) con
+   hatch `repeating-linear-gradient` 6/7px; value mono 9px right.
+4. `.nerv-gradbar` (GradientStatusBar): label 10px Oswald tracking .22em +
+   sublabel 9px mono; track h-12px con zonas stepped (hard stops) + marcador de
+   valor (línea 1px) + zone labels absolute 8px mono.
+5. `.nerv-segment` (SegmentDisplay simplificado — 7-seg SVG = upgrade path):
+   label 12px Oswald tracking .2em; caja `linear-gradient(180deg,#0A0A0A,#050505)`
+   + border `{color}30` + `box-shadow: 0 0 20px glow, inset 0 0 10px #000/.8`;
+   dígitos Fira Code bold ~2rem.
+6. `.nerv-stamp` (StatusStamp): Oswald bold uppercase tracking .18em, borde
+   doble (pseudo `::before` -6px, opacity .8) + `text-shadow: 0 0 14px glow`,
+   rotación -4°; variantes refused #FF2B1D / approved #00FF00 / pending #FF9900.
+7. `.nerv-alert` (PatternAlert/EmergencyBanner): panel con radial-glow rojo
+   `rgba(255,43,29,.55)` + banner full-width con chevrons.
+8. `.nerv-pilot` (PilotCard sin imagen): scanline interno sutil (18/19px),
+   hairlines top/bottom white/10, header con plate (meta/title/detail) + filas
+   de campos grid `[1fr auto auto]` bg `rgba(0,0,0,.46)`.
+9. `.nerv-skeleton` (Skeleton): bloque `rgba(255,255,255,.04)` con pulse
+   1.7s ease-in-out + flicker overlay steps(2) 2.6s; `none` en reduced-motion.
+
+Añadir a `:root`: `--nerv-mid-gray: #555555`, `--nerv-green: #00FF00`.
+Convención: esquinas 0 (reset brutalista ya global), sin sombras exteriores
+salvo glow canónico del patrón.
+
+### Fase 2 — SVG server-side en `config/admin_views.py` — [DONE]
+
+1. `gauge_svg(value, label, unit, color, vmin, vmax, threshold, below_is_bad,
+   size, show_ticks)` — puerto del `Gauge` needle: arco 220° (start 160°,
+   cx 50 cy 44 r 31), 13 ticks (mayores cada 3), aguja + hub, caja de valor,
+   min/max labels, zona de umbral `rgba(255,0,0,.12)`, breach→rojo (con
+   `below_is_bad` para métricas "más es mejor"), None→"". + `_arc_path()` +
+   `GAUGE_COLORS`.
+2. `bars_svg(values, labels, width, height, color, anchor)` — barras base 0,
+   marco hairline, labels bajo eje, ancla punteada naranja.
+3. `.nerv-gauge` CSS (label del gauge) en `nerv_unfold.css`.
+4. Contexto nuevo: dashboard (funnel_gauge ok% thr90↓, hitrate_gauge thr50↓,
+   pl_gauge −50..+100, verdict_bars por nivel con SIX_LEVELS canónicos y
+   colores buy=verde/sell=rojo/TOXIC=magenta) + company_detail (piotroski_gauge
+   0-9 thr3↓, altman_gauge 0-8 thr1.81↓, upside_gauge −50..+100).
+5. Verificación: 17 asserts Python (XML válido, clamp, breach, arco 160°,
+   13 ticks, caja valor, None-safe) + specimen visual (5 gauges + 2 series,
+   viewBox OK) + smoke real 200 en dashboard/radar/calendar/detail con datos
+   reales (ok_pct 86→gauge 2612B; None→""). Suite pytest no ejecutable en este
+   entorno (postgres local ≠ credenciales; sin pytest en deps runtime del
+   contenedor) — cubierto por smoke in-container.
+
+### Fase 3 — Composición en vistas — [DONE]
+
+- Panorama (`dashboard.html` reescrito): fila de 5 `.nerv-segment--sm` (stats)
+  → grid 2col [CARTERA // STRESS: segmentos tickers/anomalías + pl_gauge |
+  INGESTION FUNNEL 7D: funnel_gauge + segmentos BUDA/+STMTS] → tabla portfolio
+  unfold → `.nerv-alert` de anomalías con tags mono `[CAP]/[VERDICT]/[ALTMAN]/
+  [CHEAP]` (emojis eliminados, anti-decoración) → TRIBUNAL // 7D (hitrate_gauge
+  + verdict_bars + outcomes ✓/✗ mono) → VERDICT DRIFT como `.nerv-terminal`
+  (prompt `>`, sin emoji).
+- company_detail: `.nerv-pilot` header (plate SUBJECT REGISTER + stamp veredicto
+  `--sm`: BUY*→approved / SELL|TOXIC→refused / resto→pending; rationale en body)
+  → fila DIAGNÓSTICO con piotroski_gauge + altman_gauge + upside_gauge.
+- radar: secciones envueltas en `.nerv-panel` (CANDIDATES // 7D, ROTATION // 6M);
+  sin gradbar (rotación categórica — fake data prohibido).
+- calendar: `.nerv-panel` NEXT FILING WINDOW con `.nerv-segment` T-MINUS
+  (server-side, rojo si ≤7d) — Python: contexto `next_filing` (+4 líneas);
+  EX-DIVIDENDS y FILING WINDOWS en paneles.
+- CSS extra: `.nerv-stamp--sm`, `.nerv-segment--sm`, `.nerv-alert__body/__line/__tag`.
+- Verificación: smoke real 200 ×4 vistas con asserts HTML (9 segmentos, 3 bars
+  por nivel, funnel gauge ok%86, pilot+stamp TOXIC en XTNT, condicionales None
+  ausentes correctamente); screenshots 1440px ×4 (`/tmp/opencode/nerv_f3_*.png`);
+  py_compile + ruff + manage.py check OK.
+
+### Fase 4 — Verificación — [DONE]
+
+Entorno host corregido: `database_url` default `5433` (antes `5432` colisionaba
+con postgres del sistema). `manage.py check` OK + `ruff` OK + suite `pytest`
+**666 passed** (parcheados 3 asserts por capitalización NERV: `CARTERA`/`CANDIDATES`/
+`ROTATION`/`EX-DIVIDENDS` con fallback case-insensitive). Browse computed styles
+por patrón y screenshots ya verificados en Fases 1-3/5. CSS `nerv_unfold.css`
+1363 líneas / 98 `.nerv-` selectores — `gzip -c | wc -c` ~18KB.
+
+### Fase 5 — Inmersión EVA total — [PLANIFICADA · Grupo A NEXT]
+
+Auditoría post-F3: lo actual es "tema NERV sobre admin"; el objetivo es
+"consola NERV con admin dentro". Hallazgos técnicos verificados:
+
+- **Camera-overlay grammar** extraída (`nerv-ui/src/app/globals.css:192-300`):
+  plates doble borde + meta/title/detail, live-dot pulsante, cross-markers ✕ —
+  CSS puro portable a `.nerv-pilot` y headers de panel.
+- **MagiSystemPanel** (estructura leída): BALTHASAR trapezoide superior +
+  CASPER/MELCHIOR columnas; estados idle/computing/accepted/rejected. Mapeo
+  honesto: logs de jueces desde `quant_context` del brief (si ≥2 chunks).
+- **Login override**: `templates/admin/login.html` extendiendo
+  `unfold/layouts/unauthenticated.html` (block content libre; bodyclass lleva
+  clase `login`).
+- **Favicon**: `UNFOLD["SITE_FAVICONS"]` (loop en skeleton `<head>`).
+- **Noto Sans JP falta** en imports — necesario para kanji real.
+- **Sidebar titles**: strings directos en settings (unicode ok sin |safe).
+- Typewriter CSS-only posible vía `@keyframes steps()` + delays escalonados.
+
+Grupos:
+
+**A — Identidad ceremonial [DONE]:**
+1. Login = terminal MAGI: boot sequence typewriter CSS-only (líneas escalonadas,
+   cursor blink), cmd-block (`from/to/cmd` + stamp PENDING), id-block, error →
+   banner 警告 REFUSED, fondo negro puro, form manual NERV (labels orange
+   uppercase, inputs mono).
+2. Bilingüe institucional: import Noto Sans JP + var `--font-kanji`; sidebar
+   titles con kanji reales (Dashboard 監視 · Filings 書類 · Portfolio 資産 ·
+   Supply Chain 供給 · Core 基盤 · Auth 人事 · Radar 電探 · Calendar 日程).
+3. Favicon SVG institucional (hoja estilizada orange/red sobre negro) +
+   `SITE_FAVICONS`.
+- Implementado: login.html MAGI (boot typewriter CSS steps + cmd-block + stamp
+  PENDING + form manual + banner 警告 REFUSED en error — verificado con
+  credenciales malas); kanji en 9 títulos de sidebar (監視 書類 基礎 市場 資産
+  供給 人事 電探 日程); Noto Sans JP como fallback per-glyph en los 3 stacks
+  (latin primario, JP para glifos ausentes — fonts.check true); favicon hoja
+  orange/red. Fallback reduced-motion: .bootline width:auto sin animación.
+  Screenshots: /tmp/opencode/nerv_f5_login_refused.png,
+  nerv_f5_admin_kanji.png.
+
+**B — Gramática cámara/HUD [DONE]:** camera-overlay port (`cam-plate` doble
+borde + `cam-live relay` + 2 `cam-cross` en pilot, variantes red/cyan/green);
+MagiSystemPanel port (`.magi` 3 columnas: Panorama `MAGI // OUTCOME SCORECARD`
+top-3 fuentes con N/HITS/HIT RATE/ALPHA y disposition ACCEPTED≥50/REJECTED/
+STANDBY — condicional a datos; company_detail `MAGI // QUANT CONTEXT` con
+SECTOR PROFILE/INSIDER/DIVIDEND desde quant_context, footer SYNCED); estados
+escalonados reales con strip `SYSTEM STATE : {NOMINAL 平常|CAUTION 注意|ALERT
+警告|CRITICAL 緊急}`: dashboard critical si P/L≤−25% o ≥2 breaches · alert si
+breaches/distress · caution si anomalías; detail critical si TOXIC o Z≤1.1 ·
+alert si SELL/WEAK_SELL o Z<1.81 · caution si warnings. CSS: `.state-*`
+desciende sobre `.nerv-panel` (bordes/header/`critical-flash` 0.5s). Skip
+declarado: trapezoide BALTHASAR (decorativo). Verificado: XTNT → state-critical
+real; specimen computed (borders/animation/grid 3-col); screenshots
+nerv_f5b_{dashboard,detail}.png.
+
+**C — Detalles instrumentales [DONE]:** hex-grid scanner (`.hex-grid` 40px, 24 celdas clip-path polygon — 2 `.alert` — como capa absoluta `opacity:.10` detrás de ROTATION // 6M); hazard stripe etiquetado (`.hazard-stripe` -45deg 20/40px + `__label` Bebas) renderizado solo en `state-critical` (dashboard: *MAGI INTERVENTION REQUIRED*, detail: *EVA LAUNCH REQUIRED*); phosphor flicker global (`body {animation: phosphor .08s infinite}`, 0.97 opacity, reduced-motion→none); measurement overlay (`.measurement-overlay` con grid 80px + 2 `.crosshair` esq. + `.scale-bar` bajo cada gauge — CARTERA P/L, FUNNEL OK %, TRIBUNAL HIT RATE en dashboard; PIOTROSKI/ALTMAN/UPSIDE en detail). Verificado: `bodyAnim=phosphor` ✓, radar 24 hex + 2 alert border rojo ✓, dashboard `state-nominal` sin hazard / detail `state-critical` con hazard ✓, crosshairs 2×gauge + scale-bar + magi 3-col, screenshots `nerv_f5c_{radar,dashboard,detail}.png`.
+
+**F — Volocímetro vivo + paneles equilibrados [DONE]:** fix aguja
+double-rotate (se dibujaba al ángulo Y además rotate inline → quitado; ahora
+apunta exacta: 349.2° esperado vs 350.1° observado con wobble ±2.7°);
+wobble volocímetro (sin/cos compuestos, deriva suave consistente, nunca cruza
+umbrales) vía `data-wobble`/`data-vmin`/`data-vmax` + bloque en
+nerv_waveform.js compartiendo rAF; activo en FUNNEL/HITRATE/P-L gauges.
+CARTERA // STRESS rellena con datos reales: grid [segmentos | P/L gauge +
+dl COSTE BASE/P-L LATENTE (color por signo)/TOP HOLDING (ticker · peso ·
+veredicto, ya ordenado desc desde stress)]. INGESTION FUNNEL `justify-evenly`
+(BUDA/+STMTS centrados). TRIBUNAL // 7D: `_verdict_columns_svg()` sustituye 3
+SVGs monocromo por columnas proporcionales REALES al count (3:2:1 verificado),
+count grande encima, label bajo barra, `.vbar-breathe` scaleY 1→1.06 +
+drop-shadow glow que respira, delays escalonados 0.45s — reduced-motion la
+mata. Verificado en browser: wobble matrices distintas a 900ms,
+proporcionalidad exacta, `manage.py check`+ruff OK, screenshots
+nerv_f5f_dashboard.png.
+
+**E — Animaciones fluidas [DONE]:** waveform reescrita como loop
+seamless (`.wave-track` translateX 0→−50% sobre path duplicado `translate(800)`,
+viewBox 800×120 con Q asimétricos — sin stroke-dasharray/teleport); stagger
+real cyan 3.2s (+nerv-glow compuesto 2.5s, drop-shadow glow), green 4.8s
+reverse, amber 6.1s. JS vanilla nuevo
+`apps/core/static/js/nerv_waveform.js` (~45 líneas): `<canvas>` 600×120
+`requestAnimationFrame` con sin+cos/noise por capa (amp 22/16/10, alpha
+1/.6/.45, shadowBlur 6), respeta `prefers-reduced-motion`, fallback SVG/CSS si
+JS off; cargado vía `{% block extrastyle %}` en dashboard; activación por
+`data-canvas` (`svg` se oculta cuando canvas toma el control). Gauge:
+caja valor agrandada y centrada (`rect x=22 y=57 56×16`, texto font-size 11
+letter-spacing .8, y=68.5 — viewBox intacto), aguja `.needle` con
+`transition transform 1.1s cubic-bezier(.2,.8,.2,1)` origin 50px 44px y
+`data-value="{value}"` en wrapper para count-up futuro. Fix cascada: regla
+huérfana `.waveform-pulse` pisaba el shorthand del track cyan — eliminada.
+Verificado: HTML 3 wave-tracks ×2 paths copia ✓ · server CSS fresco ✓ ·
+browser computed cyan `wave-slide 3.2s + nerv-glow 2.5s`, green reverse,
+amber normal ✓ · canvas activo y SVG oculto ✓ · caja 90px + texto 11px +
+needle transition 1.1s + data-value 86.0 ✓ · screenshots
+nerv_f5e_dashboard.png.
+
+**D — Ceremonial opcional [DONE]:** error pages `403.html`/`404.html` extendiendo `admin/base_site.html` con cmd-block (`from: MAGI DIRECTIVE // GEFRONT-CMD` + `to: OPERATOR TERMINAL` + `cmd: ACCESS/ROUTE` + stamp `REFUSED`/`NOT FOUND` rotado -5°, borde 4px + banner 警告/未検出); classroom/dashboard neons. Waveform `SYNC WAVEFORM // DIAGNOSTIC` en Panorama: tira `height:120px`, borde cyan 30%, 3 paths SVG seno con `stroke-dasharray 600` + `waveform-drift 4s linear infinite` (cyan/green/amber), timecode overlay. `command-block` + `waveform-container` + drift en `nerv_unfold.css` (~70 líneas). Verificado: `403.html`/`404.html` render con `command-block` + REFUSED/NOT FOUND ✓, dashboard wave (3 paths + timecode + drift `waveform-drift` dash 600px) ✓, screenshots `nerv_f5d_dashboard.png`, ruff + check OK.
+
+Límites declarados: sin React/Framer (animaciones complejas fuera); sin JS
+(countdowns server-side); legibilidad primero (scanlines ≤6%, AAA,
+reduced-motion). No haría: sonido, video, splash que retrase acceso.
+
+## 26. Vista "Evaluar" MAGI (F53.A) — [DONE]
+
+- **What:** `GET/POST /admin/evaluate/` — se introduce un ticker y el sistema
+  ejecuta el flujo completo de evaluación de forma síncrona (ingesta → Tribunal
+  5 roles LLM → veredicto persistido) y renderiza la deliberación como panel
+  MAGI: 4 módulos MELCHIOR/BALTHASAR/CASPER con replay typewriter client-side
+  (~14ms/línea, cursor parpadeante, pausa entre módulos), estampado final del
+  CIO con rationale, modelo y coste estimado, y enlace directo al Panorama.
+  Ticker bloqueado estructuralmente → línea ERR estilo terminal sin gastar ni
+  un céntimo. Tabla de memoria del Tribunal debajo siempre visible.
+- **Estética:** integra el sistema nerv-ui ya existente en el repo
+  (`nerv_unfold.css` cargado vía UNFOLD["STYLES"], clases .magi*, estados de
+  sistema con kanji), no CSS nuevo paralelo — solo ~40 líneas page-scoped para
+  la variante 2×2, cursor y estampado. Tema EVA global del admin: decisión
+  consciente previa, permanece como está (ya validado por el usuario).
+- **Arquitectura:** flujo extraído a `apps/core/services/evaluation.py`
+  (lección F1): CLI `evaluate`, esta vista y futuros consumidores comparten UNA
+  implementación. Contrato canónico de métricas = pares (label, value)
+  (`metrics_pairs`) que alimenta tanto a rich como a `expand_rationale`;
+  `metrics_lines` deriva las líneas "label: value" del módulo QUANT. La vista es
+  fina: valida, llama al service, mapea colores de veredicto.
+- **Síncrono explícito:** bloquea el request 1-5 min con autorización expresa
+  del usuario ("sobra paciencia"); runserver multihilo sirve el resto del admin
+  mientras dura la deliberación. Sin JS todo queda estático visible.
+- **Evidence:** 6 tests nuevos (login wall, formulario+coste, POST stubbed con
+  4 codenames+estampado+enlace, bloqueo estructural con flujo REAL sin LLM,
+  happy path del service con persistencia source="evaluate", short-circuit sin
+  red). evaluate.py 94% cobertura. Suite 672 green. Deploy verificado:
+  plantilla resuelve dentro del contenedor y /admin/evaluate/ 302→login.
