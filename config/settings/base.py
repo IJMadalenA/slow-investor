@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from urllib.parse import urlparse
 
+from django.templatetags.static import static
 from django.urls import reverse_lazy
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
@@ -15,7 +16,7 @@ class Env(BaseSettings):
     secret_key: str = "insecure-dev-only-secret-key"
     debug: bool = False
     api_key: str = ""
-    database_url: str = "postgres://slow_investor:slow_investor@localhost:5432/slow_investor"
+    database_url: str = "postgres://slow_investor:slow_investor@localhost:5433/slow_investor"
     allowed_hosts: str = "*"
     openrouter_api_key: str = ""
     openrouter_model: str = "deepseek/deepseek-v4-flash"
@@ -106,13 +107,55 @@ TEMPLATES = [
 ]
 
 UNFOLD = {
-    "SITE_TITLE": "slow-investor",
-    "SITE_HEADER": "slow-investor",
-    "SITE_SUBHEADER": "Data Engine — Deep Value",
-    "SITE_SYMBOL": "database",
+    "SITE_TITLE": "NERV",
+    "SITE_HEADER": "SLOW-INVESTOR",
+    "SITE_SUBHEADER": "特務機関 // DEEP VALUE DATA ENGINE",
+    "SITE_SYMBOL": "radar",
+    "SITE_FAVICONS": [
+        {"rel": "icon", "href": "/static/img/nerv_favicon.svg", "type": "image/svg+xml"},
+    ],
     "SHOW_HISTORY": True,
     "SHOW_VIEW_ON_SITE": False,
-    "THEME": None,
+    "THEME": "dark",
+    # NERV Operations Console — OKLCH ramps anchored at canonical hexes:
+    # base 800=#1A1A1A 900=#0A0A0A 950=#000000 100=#E0E0E0 · primary 500=#FF9900
+    "COLORS": {
+        "base": {
+            "50": "oklch(98.5% 0.000 0)",
+            "100": "oklch(90.7% 0.000 0)",
+            "200": "oklch(80.8% 0.000 0)",
+            "300": "oklch(71.0% 0.000 0)",
+            "400": "oklch(61.1% 0.000 0)",
+            "500": "oklch(51.3% 0.000 0)",
+            "600": "oklch(41.5% 0.000 0)",
+            "700": "oklch(31.6% 0.000 0)",
+            "800": "oklch(21.8% 0.000 0)",
+            "900": "oklch(14.5% 0.000 0)",
+            "950": "oklch(0% 0.000 0)",
+        },
+        "primary": {
+            "50": "oklch(99% 0.068 64.6)",
+            "100": "oklch(99% 0.091 64.6)",
+            "200": "oklch(99% 0.113 64.6)",
+            "300": "oklch(94.2% 0.134 64.6)",
+            "400": "oklch(85.7% 0.154 64.6)",
+            "500": "oklch(77.2% 0.174 64.6)",
+            "600": "oklch(69.7% 0.154 64.6)",
+            "700": "oklch(62.2% 0.134 64.6)",
+            "800": "oklch(55.7% 0.113 64.6)",
+            "900": "oklch(49.2% 0.091 64.6)",
+            "950": "oklch(40.7% 0.068 64.6)",
+        },
+        "font": {
+            "subtle-light": "var(--color-base-500)",
+            "subtle-dark": "var(--color-base-500)",
+            "default-light": "var(--color-base-200)",
+            "default-dark": "var(--color-base-300)",
+            "important-light": "var(--color-base-900)",
+            "important-dark": "var(--color-base-100)",
+        },
+    },
+    "STYLES": [lambda request: static("css/nerv_unfold.css")],
     "SITE_LINKS": [
         {
             "name": "Teable",
@@ -124,7 +167,7 @@ UNFOLD = {
     "SIDEBAR": {
         "navigation": [
             {
-                "title": "Dashboard",
+                "title": "Dashboard 監視",
                 "separator": True,
                 "items": [
                     {
@@ -133,19 +176,24 @@ UNFOLD = {
                         "link": "/admin/dashboard/",
                     },
                     {
-                        "title": "Radar",
+                        "title": "Radar 電探",
                         "icon": "radar",
                         "link": "/admin/radar/",
                     },
                     {
-                        "title": "Calendario",
-                        "icon": "calendar",
+                        "title": "Calendario 日程",
+                        "icon": "calendar_month",
                         "link": "/admin/calendar/",
+                    },
+                    {
+                        "title": "Evaluar 判定",
+                        "icon": "psychology",
+                        "link": "/admin/evaluate/",
                     },
                 ],
             },
             {
-                "title": "Filings",
+                "title": "Filings 書類",
                 "separator": True,
                 "items": [
                     {
@@ -166,7 +214,7 @@ UNFOLD = {
                 ],
             },
             {
-                "title": "Fundamentals",
+                "title": "Fundamentals 基礎",
                 "separator": True,
                 "items": [
                     {
@@ -177,7 +225,7 @@ UNFOLD = {
                 ],
             },
             {
-                "title": "Market",
+                "title": "Market 市場",
                 "separator": True,
                 "items": [
                     {
@@ -188,7 +236,7 @@ UNFOLD = {
                 ],
             },
             {
-                "title": "Portfolio",
+                "title": "Portfolio 資産",
                 "separator": True,
                 "items": [
                     {
@@ -199,7 +247,7 @@ UNFOLD = {
                 ],
             },
             {
-                "title": "Supply Chain",
+                "title": "Supply Chain 供給",
                 "separator": True,
                 "items": [
                     {
@@ -225,7 +273,7 @@ UNFOLD = {
                 ],
             },
             {
-                "title": "Accesos",
+                "title": "Accesos 人事",
                 "separator": True,
                 "items": [
                     {

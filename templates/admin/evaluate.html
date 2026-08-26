@@ -1,0 +1,266 @@
+{% extends "admin/base_site.html" %}
+
+{% load i18n static unfold %}
+
+{% block extrastyle %}
+    {{ block.super }}
+    <style>
+        /* ---- F53.A MAGI deliberation — page-local, reuses nerv palette --- */
+        .magi--quad { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .magi__body[data-magi-lines] { min-height: 11rem; }
+        .magi__body .magi-cursor::after {
+            content: "▊";
+            margin-left: 1px;
+            color: var(--nerv-lcd-green);
+            animation: magi-blink 0.9s steps(1) infinite;
+        }
+        @keyframes magi-blink { 50% { opacity: 0; } }
+
+        .magi-verdict {
+            display: none;
+            padding: 2.5rem 1rem;
+            border: 3px double var(--nerv-orange);
+            background: #000;
+            text-align: center;
+            font-family: var(--font-display);
+            letter-spacing: 0.25em;
+        }
+        .magi-verdict__label {
+            font-size: 0.75rem;
+            font-weight: 700;
+            color: var(--nerv-mid-gray);
+            text-transform: uppercase;
+        }
+        .magi-verdict__stamp {
+            margin: 0.75rem 0 1rem;
+            font-size: clamp(2rem, 6vw, 4.5rem);
+            font-weight: 700;
+            line-height: 1.05;
+            color: var(--nerv-orange);
+        }
+        .magi-verdict__stamp.is-buy { color: var(--nerv-lcd-green); }
+        .magi-verdict__stamp.is-sell { color: var(--nerv-accent-red); }
+        .magi-verdict__meta {
+            font-family: var(--font-mono);
+            font-size: 0.7rem;
+            color: var(--nerv-white);
+        }
+        .magi-verdict__rationale {
+            max-width: 60rem;
+            margin: 1rem auto 0;
+            font-family: var(--font-body);
+            font-size: 0.95rem;
+            line-height: 1.55;
+            color: var(--nerv-white);
+            white-space: pre-wrap;
+            text-align: left;
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .magi__body .magi-cursor::after { animation: none; }
+        }
+    </style>
+{% endblock %}
+
+{% block content %}
+    {% component "unfold/components/container.html" %}
+        <div class="mb-6">
+            <h1 class="text-xl font-semibold">{{ title }}</h1>
+            <p class="text-font-subtle">{{ eval_cost_hint }}</p>
+        </div>
+
+        {% if error_line %}
+            <section class="nerv-panel mb-6">
+                <header class="nerv-panel__header">
+                    <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                    <h2 class="nerv-panel__title">SISTEMA // ERROR</h2>
+                    <span class="nerv-panel__meta">ERR-01</span>
+                </header>
+                <div class="magi" style="grid-template-columns: 1fr;">
+                    <div class="magi__col">
+                        <div class="magi__body">{{ error_line }}</div>
+                        <div class="magi__status magi__status--rejected">RECHAZADO</div>
+                    </div>
+                </div>
+            </section>
+        {% endif %}
+
+        {% if result %}
+            <div id="magi-runtime"
+                 data-reveal="#magi-verdict,#magi-post"
+                 data-line-delay="14"
+                 data-module-pause="260">
+                <section class="nerv-panel mb-6">
+                    <header class="nerv-panel__header">
+                        <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                        <h2 class="nerv-panel__title">MAGI // DELIBERACIÓN — {{ result.company_name }}</h2>
+                        <span class="nerv-panel__meta">SESSION {{ result.session_id }} · {{ elapsed_ms }}ms</span>
+                    </header>
+                    <div class="magi magi--quad">
+                        {% for module in result.modules %}
+                            <div class="magi__col">
+                                <div class="magi__head">
+                                    <span class="magi__name">{{ module.codename }}</span>
+                                    <span class="magi__idx">0{{ forloop.counter }}</span>
+                                </div>
+                                <div class="magi__body" data-magi-lines>{% for line in module.lines %}{{ line }}
+{% endfor %}</div>
+                                <div class="magi__status magi__status--standby" data-magi-status>STANDBY</div>
+                            </div>
+                        {% endfor %}
+                    </div>
+                </section>
+
+                <div class="magi-verdict is-buy" id="magi-verdict">
+                    <p class="magi-verdict__label">VEREDICTO FINAL DEL CIO</p>
+                    <p class="magi-verdict__stamp {% if 'SELL' in result.verdict %}is-sell{% elif 'BUY' in result.verdict %}is-buy{% endif %}">{{ result.verdict }}</p>
+                    <p class="magi-verdict__meta">
+                        {{ result.ticker }} · {{ result.model }}
+                        {% if result.estimated_cost is not None %} · coste estimado ${{ result.estimated_cost }}{% endif %}
+                        ·
+                        <a href="/admin/panorama/empresa/{{ result.ticker }}/" style="color: var(--nerv-cyan);">PANORAMA ↗</a>
+                    </p>
+                    <p class="magi-verdict__rationale">{{ result.rationale }}</p>
+                </div>
+            </div>
+        {% endif %}
+
+        <form method="post" class="nerv-panel mb-6 p-4 flex items-end gap-3" style="background:#000;">
+            {% csrf_token %}
+            <label class="text-sm font-semibold uppercase tracking-widest" for="ticker-input">Ticker</label>
+            <input
+                id="ticker-input"
+                name="ticker"
+                required
+                maxlength="16"
+                pattern="[A-Za-z0-9.\-]{1,16}"
+                placeholder="RDDT"
+                value="{{ request.POST.ticker }}"
+                class="bg-black border border-[color:var(--nerv-mid-gray)] px-3 py-2 w-40 text-center"
+                style="font-family: var(--font-mono); color: var(--nerv-lcd-green);"
+            />
+            {% component "unfold/components/button.html" with submit="1" %}
+                INICIAR DELIBERACIÓN
+            {% endcomponent %}
+            <span class="text-xs text-font-subtle ml-auto">Flujo idéntico a `manage.py evaluate` · persiste en TribunalVerdict</span>
+        </form>
+
+        <section class="nerv-panel mb-6">
+            <header class="nerv-panel__header">
+                <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                <h2 class="nerv-panel__title">MEMORIA DEL TRIBUNAL</h2>
+                <span class="nerv-panel__meta">ÚLTIMOS VEREDICTOS</span>
+            </header>
+            <div class="p-4">
+                {% include "unfold/components/table.html" with table=recent_table %}
+            </div>
+        </section>
+    {% endcomponent %}
+{% endblock %}
+
+{% block footer %}
+    {% if result and not error_line %}
+        <script>
+        (function () {
+            "use strict";
+            var runtime = document.getElementById("magi-runtime");
+            if (!runtime) return;
+
+            var bodies = Array.prototype.slice.call(
+                runtime.querySelectorAll("[data-magi-lines]")
+            );
+            var reveal = runtime.getAttribute("data-reveal");
+            var lineDelay = parseInt(runtime.getAttribute("data-line-delay"), 10) || 12;
+            var modulePause = parseInt(runtime.getAttribute("data-module-pause"), 10) || 250;
+            var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+            var targets = reveal ? reveal.split(",") : [];
+            var hidden = [];
+            targets.forEach(function (sel) {
+                Array.prototype.forEach.call(document.querySelectorAll(sel), function (el) {
+                    if (getComputedStyle(el).display !== "none") {
+                        el.style.display = "none";
+                        hidden.push(el);
+                    }
+                });
+            });
+
+            // Construye la cola de líneas por módulo (el texto llega ya renderizado).
+            var queue = [];
+            bodies.forEach(function (body) {
+                var lines = body.textContent.split("\n").filter(function (l) { return l.length; });
+                var rows = [];
+                body.textContent = "";
+                lines.forEach(function (line) {
+                    var row = document.createElement("div");
+                    row.className = "magi-cursor";
+                    body.appendChild(row);
+                    rows.push({ row: row, text: line });
+                });
+                queue.push(rows);
+            });
+            var stampIndex = queue.length; // tras el último módulo → veredicto
+
+            function finishModule(index) {
+                var col = bodies[index].closest(".magi__col");
+                var status = col && col.querySelector("[data-magi-status]");
+                if (status) {
+                    status.classList.remove("magi__status--standby");
+                    status.classList.add("magi__status--accepted");
+                    status.textContent = "REPORTED";
+                }
+            }
+
+            function revealAll() {
+                hidden.forEach(function (el) { el.style.display = ""; });
+            }
+
+            function nextLine() {
+                if (!queue.length) {
+                    revealAll();
+                    return;
+                }
+                var rows = queue[0];
+                var item = rows.shift();
+                var target = item.row;
+                var full = item.text;
+                var pos = 0;
+                (function tick() {
+                    if (reduced) {
+                        target.textContent = full;
+                        target.classList.remove("magi-cursor");
+                        moduleDone();
+                        return;
+                    }
+                    pos += 2;
+                    target.textContent = full.slice(0, pos);
+                    if (pos >= full.length) {
+                        target.classList.remove("magi-cursor");
+                        setTimeout(moduleDone, lineDelay * 3);
+                    } else {
+                        setTimeout(tick, lineDelay);
+                    }
+                })();
+            }
+
+            function moduleDone() {
+                if (!queue[0] || !queue[0].length) {
+                    finishModule(queue.length ? bodies.length - queue.length : bodies.length - 1);
+                    queue.shift();
+                    setTimeout(nextLine, modulePause);
+                } else {
+                    setTimeout(nextLine, lineDelay);
+                }
+            }
+
+            if (reduced) {
+                queue = [];
+                revealAll();
+                // restaura estatus sin animación
+                bodies.forEach(function (_, i) { finishModule(i); });
+            } else {
+                setTimeout(nextLine, 400);
+            }
+        })();
+        </script>
+    {% endif %}
+{% endblock %}

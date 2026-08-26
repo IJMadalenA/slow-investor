@@ -20,6 +20,11 @@ from rich.table import Table
 from rich.text import Text
 
 from apps.core.services import pipeline
+from apps.core.services.evaluation import (
+    collect_sentiment,
+    flags_lines,
+    metrics_pairs,
+)
 from apps.core.utils.logs import restore_log_levels, silence_transport_logs
 from apps.supply_chain.services import verdict_store
 from apps.supply_chain.services.tribunal import expand_rationale, run_tribunal
@@ -33,52 +38,6 @@ VERDICT_COLORS = {
     "TOXIC": "red",
     "UNPARSEABLE": "magenta",
 }
-
-
-def _fmt_money(value: float | None) -> str:
-    if value is None:
-        return "—"
-    return f"${value / 1e9:.1f}B"
-
-
-def _fmt_pct(value: float | None) -> str:
-    if value is None:
-        return "—"
-    return f"{value * 100:.1f}%"
-
-
-def _metrics_rows(company) -> list[tuple[str, str]]:
-    from apps.fundamentals.models import Statement
-    from apps.fundamentals.services.derivatives import derivatives_snapshot
-    from apps.fundamentals.services.ratios import _div
-
-    snap = derivatives_snapshot(company)
-    debt_to_equity: float | None = None
-    balance = (
-        Statement.objects.filter(company=company, statement_type="balance", fiscal_period="FY")
-        .order_by("-period_end")
-        .first()
-    )
-    if balance:
-        debt_to_equity = _div(
-            (balance.data or {}).get("total_liabilities"),
-            (balance.data or {}).get("total_equity"),
-        )
-    return [
-        ("FCF (último FY)", _fmt_money(snap["fcf"])),
-        ("Revenue CAGR 3Y", _fmt_pct(snap["revenue_cagr_3y"])),
-        ("Revenue CAGR 5Y", _fmt_pct(snap["revenue_cagr_5y"])),
-        ("Margen operativo", _fmt_pct(snap["operating_margin"])),
-        ("FCF / Net Income", _fmt_pct(snap["fcf_to_net_income"])),
-        ("Deuda / Equity", _fmt_pct(debt_to_equity)),
-    ]
-
-
-def _flags_lines(company, sentiment_score: float | None) -> list[str]:
-    from apps.fundamentals.services.derivatives import sentiment_flags, system_flags
-
-    raw = system_flags(company) + sentiment_flags(company, sentiment_score)
-    return [line.strip() for line in raw.splitlines() if "[SYSTEM FLAG" in line]
 
 
 def _try_expand(
@@ -132,13 +91,12 @@ class Command(BaseCommand):
             raise CommandError(f"ingesta incompleta para {symbol}: {errors[0]}")
 
         from apps.filings.models import Company
-        from apps.nlp.models import CompanySentiment
 
         company = Company.objects.filter(ticker=symbol).first()
         if company is None:
             raise CommandError(f"ticker no ingerido: {symbol}")
 
-        sentiment = CompanySentiment.objects.filter(company=company).first()
+        score, sentiment_line = collect_sentiment(company)
 
         console.print(
             Panel(
@@ -155,24 +113,20 @@ class Command(BaseCommand):
         table = Table(title="MÉTRICAS CLAVE", show_header=False, box=None)
         table.add_column(style="dim")
         table.add_column(style="bold", justify="right")
-        metrics = _metrics_rows(company)
-        for label, value in metrics:
-            table.add_row(label, value)
+        metrics = metrics_pairs(company)
+        for row_label, row_value in metrics:
+            table.add_row(row_label, row_value)
         console.print(table)
 
-        if sentiment is not None:
-            score = sentiment.sentiment_score
-            color = "green" if score >= 0.15 else "red" if score <= -0.15 else "yellow"
-            console.print(
-                Text(
-                    f"SENTIMIENTO (FinBERT): {score:+.2f}  [{sentiment.polarity}]",
-                    style=color,
-                )
+        if "sin datos" not in sentiment_line:
+            color = (
+                "green" if (score or 0) >= 0.15 else "red" if (score or 0) <= -0.15 else "yellow"
             )
+            console.print(Text(sentiment_line, style=color))
         else:
-            console.print(Text("SENTIMIENTO (FinBERT): sin datos de radar", style="dim"))
+            console.print(Text(sentiment_line, style="dim"))
 
-        flags = _flags_lines(company, sentiment.sentiment_score if sentiment else None)
+        flags = flags_lines(company, score)
         console.print(Text("BANDERAS DEL SISTEMA:", style="bold"))
         if flags:
             for flag in flags:

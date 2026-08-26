@@ -32,11 +32,14 @@ def test_evaluate_command_full_report(monkeypatch) -> None:
         ),
     )
     monkeypatch.setattr(
-        "apps.core.management.commands.evaluate._metrics_rows",
-        lambda company: [("FCF (último FY)", "$4.5B"), ("Revenue CAGR 3Y", "2.1%")],
+        "apps.core.management.commands.evaluate.metrics_pairs",
+        lambda company: [
+            ("FCF (último FY)", "$4.5B"),
+            ("Revenue CAGR 3Y", "2.1%"),
+        ],
     )
     monkeypatch.setattr(
-        "apps.core.management.commands.evaluate._flags_lines",
+        "apps.core.management.commands.evaluate.flags_lines",
         lambda company, score: ["[SYSTEM FLAG: DECLINING VALUE TRAP]"],
     )
     monkeypatch.setattr(
@@ -79,9 +82,9 @@ def test_evaluate_command_without_sentiment(monkeypatch) -> None:
             rationale="búnker dominante",
         ),
     )
-    monkeypatch.setattr("apps.core.management.commands.evaluate._metrics_rows", lambda company: [])
+    monkeypatch.setattr("apps.core.management.commands.evaluate.metrics_pairs", lambda company: [])
     monkeypatch.setattr(
-        "apps.core.management.commands.evaluate._flags_lines", lambda company, score: []
+        "apps.core.management.commands.evaluate.flags_lines", lambda company, score: []
     )
     monkeypatch.setattr(
         "apps.core.management.commands.evaluate.expand_rationale",
@@ -187,8 +190,8 @@ def test_evaluate_command_shows_dependency_panel(monkeypatch) -> None:
             rationale="búnker",
         ),
     )
-    monkeypatch.setattr("apps.core.management.commands.evaluate._metrics_rows", lambda c: [])
-    monkeypatch.setattr("apps.core.management.commands.evaluate._flags_lines", lambda c, s: [])
+    monkeypatch.setattr("apps.core.management.commands.evaluate.metrics_pairs", lambda c: [])
+    monkeypatch.setattr("apps.core.management.commands.evaluate.flags_lines", lambda c, s: [])
     monkeypatch.setattr(
         "apps.core.management.commands.evaluate.expand_rationale",
         lambda *args, **kwargs: "analysis",
