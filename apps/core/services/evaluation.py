@@ -7,20 +7,30 @@ Errores de dominio como excepciones propias con mensaje seguro para mostrar.
 
 from __future__ import annotations
 
+import logging
 import re
 from typing import Any
 
 from apps.core.services import pipeline
 from apps.core.utils.logs import restore_log_levels, silence_transport_logs
+from apps.supply_chain.models import TribunalVerdict
 from apps.supply_chain.services import verdict_store
 from apps.supply_chain.services.tribunal import run_tribunal
 
+logger = logging.getLogger(__name__)
+
 MAGI_MODULES: list[tuple[str, str]] = [
     ("MELCHIOR-1", "QUANT ANALYST"),
-    ("BALTHASAR-2", "SUPPLY CHAIN"),
-    ("CASPER-3", "GEOPOLÍTICO"),
-    ("MELCHIOR-4", "ABOGADO DEL DIABLO"),
+    ("BALTHASAR-2", "ENTORNO · SUPPLY + GEOPOLÍTICO"),
+    ("CASPER-3", "RESUMEN DE DECISIÓN"),
 ]
+
+CONCLUSION_FALLBACK_LABELS = (
+    "DECISION:",
+    "WHY:",
+    "KEY RISK:",
+    "INVALIDATION:",
+)
 
 
 class EvaluationError(Exception):
@@ -93,8 +103,35 @@ def flags_lines(company: Any, sentiment_score: float | None) -> list[str]:
     return [line.strip() for line in raw.splitlines() if "[SYSTEM FLAG" in line]
 
 
+_MD_PATTERNS = (
+    ("###", ""),
+    ("##", ""),
+    ("#", ""),
+    ("**", ""),
+    ("__", ""),
+    ("`", ""),
+    ("|", " "),
+)
+
+
+def _strip_markdown(line: str) -> str:
+    """Limpieza de markdown para el render de estética terminal (F53.A-bis).
+
+    La plataforma no renderiza markdown: `**negrita**`, cabeceras y tablas se
+    veían como ruido. Los guiones de lista sí son lenguaje terminal legítimo.
+    """
+    out = line
+    for token, replacement in _MD_PATTERNS:
+        out = out.replace(token, replacement)
+    return out.strip()
+
+
 def _split_report(text: str | None) -> list[str]:
-    lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
+    lines = [
+        clean
+        for clean in (_strip_markdown(line.strip()) for line in (text or "").splitlines())
+        if clean
+    ]
     return lines or ["(sin informe generado por este módulo)"]
 
 
@@ -145,11 +182,52 @@ def evaluate_now(ticker: str, model: str | None = None) -> dict[str, Any]:
     flags = flags_lines(company, sentiment_score)
     quant_lines.extend(flags if flags else ["sin banderas del sistema"])
 
+    # F53.A-bis: entorno fusionado (supply+geo) y devil delimitado a cabecera.
+    entorno_lines = [
+        *_split_report(result.supply)[:5],
+        "--- GEO ---",
+        *_split_report(result.geopolitical)[:5],
+    ]
+
+    # Nodo de conclusión: una llamada LLM más (~$0.001-0.004) que comprime los
+    # informes técnicos en DECISIÓN/POR QUÉ/RIESGO/INVALIDACIÓN. Degenera al
+    # rationale del CIO si falla (el veredicto ya está persistido, jamás se pierde).
+    conclusion_text = ""
+    try:
+        from apps.supply_chain.services.tribunal import synthesize_conclusion
+
+        previous_syn = silence_transport_logs()
+        try:
+            conclusion_text = synthesize_conclusion(
+                symbol,
+                result.verdict,
+                result.rationale,
+                result.quant,
+                result.supply,
+                result.geopolitical,
+                result.devil,
+            )
+        finally:
+            restore_log_levels(previous_syn)
+    except Exception:
+        logger.warning(
+            "%s - nodo conclusión falló; degrada al rationale del CIO", symbol, exc_info=True
+        )
+
+    if row is not None and conclusion_text and getattr(row, "pk", None):
+        TribunalVerdict.objects.filter(pk=row.pk).update(conclusion=conclusion_text)
+
+    if conclusion_text:
+        decision_lines = [
+            _strip_markdown(line.strip()) for line in conclusion_text.splitlines() if line.strip()
+        ]
+    else:
+        decision_lines = ["FALLBACK — sin nodo de conclusión disponible", result.rationale]
+
     module_reports = {
         "QUANT ANALYST": quant_lines,
-        "SUPPLY CHAIN": _split_report(result.supply),
-        "GEOPOLÍTICO": _split_report(result.geopolitical),
-        "ABOGADO DEL DIABLO": _split_report(result.devil),
+        "ENTORNO · SUPPLY + GEOPOLÍTICO": entorno_lines,
+        "RESUMEN DE DECISIÓN": decision_lines,
     }
     return {
         "ticker": symbol,

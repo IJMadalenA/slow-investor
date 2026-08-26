@@ -82,6 +82,9 @@ class TribunalVerdict(TimeStampedUUIDModel):
     source = models.CharField(max_length=16)  # hunt | monitor | evaluate | calibrate
     verdict = models.CharField(max_length=32)  # escala oficial o UNPARSEABLE
     rationale = models.TextField()
+    conclusion = models.TextField(
+        blank=True
+    )  # F53.A-bis: memo DECISIÓN/POR QUÉ/RIESGO/INVALIDACIÓN
     quant_report = models.TextField(blank=True)
     supply_report = models.TextField(blank=True)
     geopolitical_report = models.TextField(blank=True)

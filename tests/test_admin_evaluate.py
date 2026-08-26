@@ -94,6 +94,12 @@ def test_evaluate_now_happy_path_maps_modules_and_persists(monkeypatch) -> None:
     Company.objects.create(ticker="FLOW", cik="0000000512")
 
     monkeypatch.setattr(evaluation.pipeline, "ensure_data_detail", lambda ticker: ([], []))
+    monkeypatch.setattr(
+        "apps.supply_chain.services.tribunal.synthesize_conclusion",
+        lambda *args: (
+            "DECISION: BUY\nWHY: tesis solida\nKEY RISK: ejecucion\nINVALIDATION: caida ingresos"
+        ),
+    )
     tribunal_calls = {"n": 0}
 
     def fake_run(ticker: str, model: str | None = None):
@@ -129,12 +135,18 @@ def test_evaluate_now_happy_path_maps_modules_and_persists(monkeypatch) -> None:
     assert out["model"] == "grok-4-fast"
     assert out["estimated_cost"] == 0.004
 
+    assert len(out["modules"]) == 3  # F53.A-bis: mapa MAGI 3x1
+
     by_role = {m["role"]: m for m in out["modules"]}
     quant_body = "\n".join(by_role["QUANT ANALYST"]["lines"])
     assert "OBJETIVO:" in quant_body
     assert "FCF (último FY)" in quant_body
-    assert len(by_role["SUPPLY CHAIN"]["lines"]) == 1
-    assert by_role["ABOGADO DEL DIABLO"]["lines"] == ["objecion-diablo"]
+    entorno_body = "\n".join(by_role["ENTORNO · SUPPLY + GEOPOLÍTICO"]["lines"])
+    assert "reporte-supply" in entorno_body
+    assert "--- GEO ---" in entorno_body
+    decision_body = by_role["RESUMEN DE DECISIÓN"]["lines"]
+    assert decision_body[0] == "DECISION: BUY"
+    assert any("KEY RISK" in line for line in decision_body)
 
 
 @pytest.mark.django_db
@@ -175,6 +187,13 @@ def test_evaluate_now_rddt_shape_survives_dead_dividend_provider(
 
     monkeypatch.setattr(evaluation.pipeline, "ensure_data_detail", broken_dividends_pipeline)
     monkeypatch.setattr(
+        "apps.supply_chain.services.tribunal.synthesize_conclusion",
+        lambda *args: (
+            "DECISION: SPECULATIVE_BUY\nWHY: crecimiento puro\n"
+            "KEY RISK: lock-up\nINVALIDATION: DAU cae"
+        ),
+    )
+    monkeypatch.setattr(
         evaluation,
         "run_tribunal",
         lambda ticker, model=None: SimpleNamespace(
@@ -199,3 +218,89 @@ def test_evaluate_now_rddt_shape_survives_dead_dividend_provider(
     quant = "\n".join(out["modules"][0]["lines"])
     assert "WARN INGESTA: dividends:" in quant
     assert "Reddit Inc" in out["modules"][0]["lines"][0]
+
+
+# --- F53.A-bis: nodo conclusión, replay y strip markdown ---
+
+
+@pytest.mark.django_db
+def test_evaluate_now_conclusion_failure_degrades_to_rationale(monkeypatch) -> None:
+    """Si el nodo conclusión falla, la evaluación completa con rationale CIO."""
+    from types import SimpleNamespace
+
+    from apps.core.services import evaluation
+    from apps.filings.models import Company
+
+    Company.objects.create(ticker="DEGR", cik="0000000513")
+    monkeypatch.setattr(evaluation.pipeline, "ensure_data_detail", lambda ticker: ([], []))
+    monkeypatch.setattr(
+        "apps.supply_chain.services.tribunal.synthesize_conclusion",
+        lambda *args: (_ for _ in ()).throw(RuntimeError("LLM caído")),
+    )
+    monkeypatch.setattr(
+        evaluation,
+        "run_tribunal",
+        lambda t, model=None: SimpleNamespace(
+            quant="q",
+            supply="s",
+            geopolitical="g",
+            devil="d",
+            verdict="HOLD",
+            rationale="esperar confirmación",
+            model="m",
+        ),
+    )
+    monkeypatch.setattr(
+        evaluation.verdict_store,
+        "record_verdict",
+        lambda result, source: SimpleNamespace(model=result.model, estimated_cost=None),
+    )
+
+    out = evaluation.evaluate_now("degr")
+
+    assert out["verdict"] == "HOLD"
+    decision = "\n".join(out["modules"][2]["lines"])
+    assert "FALLBACK" in decision
+    assert "esperar confirmación" in decision
+
+
+@pytest.mark.django_db
+def test_replay_renders_historical_execution(client: Client, admin_user) -> None:
+    """?verdict=<pk> re-muestra una ejecución desde TribunalVerdict (REPLAY)."""
+    from apps.filings.models import Company
+    from apps.supply_chain.models import TribunalVerdict
+
+    company = Company.objects.create(ticker="OLDC", cik="0000000514")
+    row = TribunalVerdict.objects.create(
+        company=company,
+        source="evaluate",
+        verdict="BUY",
+        rationale="veredicto histórico",
+        supply_report="SUP-1\n**negrita sucia**\nSUP-2",
+        geopolitical_report="GEO-1",
+        conclusion="DECISION: BUY\nWHY: memoria OK",
+        model="deepseek/deepseek-v4-flash",
+        estimated_cost=0.0031,
+    )
+    client.force_login(admin_user)
+    response = client.get(f"/admin/evaluate/?verdict={row.pk}")
+    assert response.status_code == 200
+
+    content = response.content.decode()
+    assert "REPLAY" in content
+    assert "OLDC" in content
+    assert "BUY" in content
+    assert "DECISION: BUY" in content
+    assert "negrita sucia" in content  # markdown pelado en render terminal
+
+
+@pytest.mark.django_db
+def test_split_report_strips_markdown_noise() -> None:
+    """El render de estética terminal no debe verse con ruido markdown."""
+    from apps.core.services.evaluation import _split_report
+
+    lines = _split_report("# Título\n## Sub\n**negrita** y `código`\n| a | b |\nlimpia")
+    assert all(not line.startswith("#") for line in lines)
+    assert "**negrita**" not in lines[1]
+    assert "`código`" not in lines[1]
+    assert lines[-1] == "limpia"

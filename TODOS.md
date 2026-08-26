@@ -619,3 +619,27 @@ reduced-motion). No haría: sonido, video, splash que retrase acceso.
   happy path del service con persistencia source="evaluate", short-circuit sin
   red). evaluate.py 94% cobertura. Suite 672 green. Deploy verificado:
   plantilla resuelve dentro del contenedor y /admin/evaluate/ 302→login.
+
+## 27. MAGI v2 — F53.A-bis — [DONE]
+
+- **Feedback del usuario:** 4 cajas con la última larguísima, markdown sin
+  render, falta un resumen claro de decisión. Petición: 3 recuadros con nodo de
+  conclusión y ejecuciones re-visualizables.
+- **Nodo de conclusión:** `tribunal.synthesize_conclusion()` — una llamada LLM
+  extra (~$0.001-0.004, total evaluación <1¢) que comprime los informes técnicos
+  en 4 líneas fijas: DECISIÓN / POR QUÉ / RIESGO CLAVE / INVALIDACIÓN. El Abogado
+  del Diablo entra al prompt con peso explícito ("must be weighed") y su texto
+  íntegro vive en Panorama/TribunalVerdict. Degradación elegante: si falla el
+  nodo, la caja muestra el rationale del CIO con etiqueta FALLBACK.
+- **Mapa 3×1:** MELCHIOR-1 QUANT (métricas+banderas+avisos) · BALTHASAR-2
+  ENTORNO (supply[:5] + geo[:5] fusionados con separador) · CASPER-3 RESUMEN DE
+  DECISIÓN. `_split_report` pela markdown (#/**/`/tablas) — fin del ruido en
+  estética terminal.
+- **Ejecuciones persistentes + replay:** migración aditiva
+  `TribunalVerdict.conclusion`; cada evaluación persiste su memo; MEMORIA DEL
+  TRIBUNAL pasa a tabla con botón REPLAY ▶ → `/admin/evaluate/?verdict=<pk>`
+  re-renderiza la ceremonia completa desde datos históricos (módulo QUANT
+  reconstruido de rationale, conclusión o fallback para rows antiguas).
+- **Evidence:** 10 tests de vista/service incluidos happy path con conclusión,
+  fallback LLM caído, replay histórico con strip verificable, forma exacta de
+  los 3 módulos. Suite 678 green · evaluation.py 95% · ty/ruff limpios.

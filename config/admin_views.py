@@ -21,6 +21,7 @@ from django.contrib import admin
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, render
 from django.utils import timezone
+from django.utils.html import format_html
 
 from apps.core.services.evaluation import EvaluationError, StructuralBlockError, evaluate_now
 from apps.core.services.weekly_report import build_weekly_report
@@ -738,7 +739,7 @@ def _recent_verdicts_table(limit: int = 8) -> dict[str, Any]:
     from apps.supply_chain.models import TribunalVerdict
 
     rows = TribunalVerdict.objects.select_related("company").order_by("-created_at")[:limit]
-    headers = ["Ticker", "Veredicto", "Fuente", "Modelo", "Fecha"]
+    headers = ["Ticker", "Veredicto", "Fuente", "Fecha"]
     body: list[list[dict[str, str] | str]] = []
     for v in rows:
         verdict_cell = {
@@ -752,25 +753,88 @@ def _recent_verdicts_table(limit: int = 8) -> dict[str, Any]:
                 v.company.ticker,
                 verdict_cell,
                 v.source,
-                v.model or "—",
                 timezone.localtime(v.created_at).strftime("%Y-%m-%d %H:%M"),
+                format_html('<a href="/admin/evaluate/?verdict={}">REPLAY ▶</a>', v.pk),
             ]
         )
     return {"headers": headers, "rows": body}
 
 
+MAGI_REPLAY_ROLES = (
+    ("MELCHIOR-1", "QUANT ANALYST"),
+    ("BALTHASAR-2", "ENTORNO · SUPPLY + GEOPOLÍTICO"),
+    ("CASPER-3", "RESUMEN DE DECISIÓN"),
+)
+
+
+def _replay_result(verdict_pk: str) -> dict[str, Any] | None:
+    """Ceremonia estática desde una fila histórica del Tribunal (F53.A-bis)."""
+    from uuid import UUID
+
+    from apps.core.services.evaluation import _split_report
+    from apps.supply_chain.models import TribunalVerdict
+
+    try:
+        row = TribunalVerdict.objects.select_related("company").get(pk=UUID(verdict_pk))
+    except (TribunalVerdict.DoesNotExist, ValueError, AttributeError):
+        return None
+
+    conclusion_lines = (
+        _split_report(row.conclusion)
+        if row.conclusion
+        else ["FALLBACK — evaluación previa sin nodo de conclusión", row.rationale]
+    )
+    module_reports = {
+        "QUANT ANALYST": [
+            *["OBJETIVO: " + (row.company.name or row.company.ticker)],
+            *[line.strip() for line in row.rationale.splitlines() if line.strip()][:5],
+        ],
+        "ENTORNO · SUPPLY + GEOPOLÍTICO": [
+            *_split_report(row.supply_report)[:5],
+            "--- GEO ---",
+            *_split_report(row.geopolitical_report)[:5],
+        ],
+        "RESUMEN DE DECISIÓN": conclusion_lines,
+    }
+    session_ts = timezone.localtime(row.created_at).strftime("%Y%m%d-%H%M")
+    return {
+        "ticker": row.company.ticker,
+        "company_name": row.company.name or row.company.ticker,
+        "verdict": row.verdict,
+        "rationale": row.rationale,
+        "conclusion": "\n".join(conclusion_lines),
+        "model": row.model or "—",
+        "estimated_cost": float(row.estimated_cost) if row.estimated_cost is not None else None,
+        "verdict_pk": str(row.pk),
+        "session_id": session_ts,
+        "modules": [
+            {"codename": codename, "role": role, "lines": module_reports[role]}
+            for codename, role in MAGI_REPLAY_ROLES
+        ],
+    }
+
+
 def evaluate_view(request: HttpRequest) -> HttpResponse:
     """Vista MAGI (F53.A): lanza el Tribunal síncronamente y reproduce la
-    deliberación de los módulos con replay typewriter client-side."""
+    deliberación con replay typewriter. `?verdict=<pk>` re-muestra una
+    ejecución histórica en modo REPLAY (estático desde TribunalVerdict)."""
     import random
 
     context: dict[str, Any] = {
         "title": "Evaluar",
         "result": None,
+        "replay": False,
         "error_line": None,
         "recent_table": _recent_verdicts_table(),
-        "eval_cost_hint": "~$0.004 · Tribunal 5 roles LLM · espera 1-5 min",
+        "eval_cost_hint": "~$0.004-0.008 · Tribunal 5 roles LLM · espera 1-5 min",
     }
+
+    replay_pk = (request.GET.get("verdict") or "").strip()
+    if replay_pk:
+        context["result"] = _replay_result(replay_pk)
+        context["replay"] = True
+        if not context["result"]:
+            context["error_line"] = "ERR // EJECUCIÓN NO ENCONTRADA EN MEMORIA"
 
     if request.method == "POST":
         ticker = (request.POST.get("ticker") or "").strip()

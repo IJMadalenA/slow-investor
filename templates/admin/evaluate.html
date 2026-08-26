@@ -6,7 +6,7 @@
     {{ block.super }}
     <style>
         /* ---- F53.A MAGI deliberation — page-local, reuses nerv palette --- */
-        .magi--quad { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .magi--trio { grid-template-columns: repeat(3, minmax(0, 1fr)); }
         .magi__body[data-magi-lines] { min-height: 11rem; }
         .magi__body .magi-cursor::after {
             content: "▊";
@@ -84,7 +84,7 @@
             </section>
         {% endif %}
 
-        {% if result %}
+        {% if result or replay %}
             <div id="magi-runtime"
                  data-reveal="#magi-verdict,#magi-post"
                  data-line-delay="14"
@@ -92,10 +92,10 @@
                 <section class="nerv-panel mb-6">
                     <header class="nerv-panel__header">
                         <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
-                        <h2 class="nerv-panel__title">MAGI // DELIBERACIÓN — {{ result.company_name }}</h2>
-                        <span class="nerv-panel__meta">SESSION {{ result.session_id }} · {{ elapsed_ms }}ms</span>
+                        <h2 class="nerv-panel__title">MAGI // DELIBERACIÓN — {{ result.company_name }}{% if replay %} · REPLAY{% endif %}</h2>
+                        <span class="nerv-panel__meta">SESSION {{ result.session_id }}{% if not replay %} · {{ elapsed_ms }}ms{% endif %}</span>
                     </header>
-                    <div class="magi magi--quad">
+                    <div class="magi magi--trio">
                         {% for module in result.modules %}
                             <div class="magi__col">
                                 <div class="magi__head">
@@ -119,7 +119,14 @@
                         ·
                         <a href="/admin/panorama/empresa/{{ result.ticker }}/" style="color: var(--nerv-cyan);">PANORAMA ↗</a>
                     </p>
-                    <p class="magi-verdict__rationale">{{ result.rationale }}</p>
+                    {% if replay %}
+                        <p class="magi-verdict__rationale">{{ result.rationale }}</p>
+                    {% else %}
+                        <p class="magi-verdict__rationale">{{ result.conclusion }}</p>
+                    {% endif %}
+                </div>
+                <div id="magi-post" class="mb-6 text-center">
+                    <a href="/admin/evaluate/?verdict={{ result.verdict_pk }}" style="color: var(--nerv-cyan); font-family: var(--font-mono); font-size: 0.7rem;">↳ REPRODUCIR ESTA DELIBERACIÓN DESDE MEMORIA</a>
                 </div>
             </div>
         {% endif %}

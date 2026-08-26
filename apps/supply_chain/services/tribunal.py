@@ -632,6 +632,46 @@ def expand_rationale(
     return output.strip()
 
 
+def synthesize_conclusion(
+    ticker: str,
+    verdict: str,
+    rationale: str,
+    quant: str,
+    supply: str,
+    geo: str,
+    devil: str,
+) -> str:
+    """Resumen de decisión legible por humanos (F53.A-bis): 4 líneas fijas.
+
+    Nodo de conclusión del Tribunal: comprime los informes técnicos en
+    DECISIÓN/POR QUÉ/RIESGO CLAVE/INVALIDACIÓN — texto plano sin markdown.
+    Regla dura anti-alucinación igual que expand_rationale; si falla el LLM,
+    `evaluate_now` degrada al rationale del CIO (que siempre existe).
+    """
+    from apps.supply_chain.services.llm import complete_json
+
+    system = (
+        "You are the Chief Investment Officer writing a final decision memo. "
+        "Given your verdict and the four analyst reports, produce EXACTLY four "
+        "lines in this order, plain text, no markdown, no bullet characters:\n"
+        "DECISION: <one of BUY / SELL / HOLD-style verdict in plain words>\n"
+        "WHY: <one sentence, clear and understandable>\n"
+        "KEY RISK: <the single biggest risk to this thesis>\n"
+        "INVALIDATION: <what observed fact would break this thesis>\n"
+        'Respond with ONLY a JSON object with a single key "output".'
+    )
+    reports = (
+        f"QUANT:\n{quant[:600]}\n\nSUPPLY:\n{supply[:400]}\n\n"
+        f"GEOPOLITICAL:\n{geo[:300]}\n\nDEVIL ADVOCATE (must be weighed):\n{devil[:500]}"
+    )
+    user = f"TICKER: {ticker}\nVERDICT: {verdict}\nRATIONALE: {rationale}\n\n{reports}"
+    payload = complete_json(system, user)
+    output = payload.get("output", "")
+    if not isinstance(output, str) or not output.strip():
+        raise TribunalError("conclusión LLM sin campo 'output'")
+    return output.strip()
+
+
 # ---------------------------------------------------------------- métricas
 
 
