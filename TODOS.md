@@ -996,7 +996,9 @@ reduced-motion). No haría: sonido, video, splash que retrase acceso.
   red). evaluate.py 94% cobertura. Suite 672 green. Deploy verificado:
   plantilla resuelve dentro del contenedor y /admin/evaluate/ 302→login.
 
-## 28. ADMIN TOOLS — Rendimiento / Monitor / Supply Explorer — [PLANIFICADA]
+## 28. ADMIN TOOLS — Rendimiento / Monitor / Supply Explorer — [DONE]
+
+Construidas, testeadas y desplegadas por la sesión F54 (commits d963f14 + 6c6020e); esta marca sella las secciones que quedaron en PLANIFICADA por descuido.
 
 Tres páginas nuevas del admin para estudiar y monitorizar el sistema, con la
 misma estética nerv-ui (tokens NERV ya normalizados). Fork TheGreatGildo
@@ -1007,7 +1009,9 @@ nuevos no presentes en mdrbx: `event-log` (log con severidad/timestamp),
 Clonado en /tmp/opencode/nerv-ui-gildo. Port visual con nuestros tokens
 (no lib instalable), mismo patrón que fases anteriores.
 
-### F6.B (primera) — MONITOR DE INGESTA — [PLANIFICADA]
+### F6.B (primera) — MONITOR DE INGESTA — [DONE]
+
+Evidence: implementada tal cual el plan — /admin/monitor/ con KPI tiles, event-log de warnings, tabla de empresas problemáticas; tests en tests/test_admin_views.py (commit 6c6020e). El gap "CompanySentiment faltante" que listaba quedó cerrado por el piloto del backfill F55.4 (46+6 empresas puntuadas).
 
 - **Objetivo:** salud operativa antes de gastar en LLM. Evita evaluaciones a
   ciegas que fallan por ingesta incompleta (`EvaluationError: ingesta
@@ -1057,7 +1061,7 @@ Clonado en /tmp/opencode/nerv-ui-gildo. Port visual con nuestros tokens
 - **Fix suite:** 3 tests evaluate con mocks record_verdict sin duration_ms
   ni pk (herencia F5.AC) — firmas actualizadas → 678 passed full suite.
 
-### F6.C — EXPLORER SUPPLY CHAIN — [PLANIFICADA HISTÓRICA]
+### F6.C — EXPLORER SUPPLY CHAIN — [PLANIFICADA HISTÓRICA → implementada, ver DONE arriba]
 
 - **Objetivo:** riesgo sistémico cruzado — proveedores compartidos entre
   posiciones de cartera (ej. SPOF Belgrade/Montana afectando varias).
@@ -1075,7 +1079,9 @@ Clonado en /tmp/opencode/nerv-ui-gildo. Port visual con nuestros tokens
 - **Verificación:** proveedor único-fuente conocido (Belgrade/Montana de XTNT)
   aparece; links correctos; suite + screenshots.
 
-### F6.A — RENDIMIENTO DEL TRIBUNAL — [PLANIFICADA]
+### F6.A — RENDIMIENTO DEL TRIBUNAL — [DONE]
+
+Evidence: /admin/performance/ con magi-oracle port del scorecard por fuente (LED hit/miss), bars_svg alpha por horizonte y metrics-grid de KPIs — consumiendo build_scorecard() real; tests en test_admin_views.py (commit 6c6020e). Los re-chequeos automáticos (source=n8n, F55.3) alimentan ahora este scorecard.
 
 - **Objetivo:** saber si el Tribunal acierta, por fuente y horizonte.
 - **Endpoint:** `/admin/performance/` + template.
