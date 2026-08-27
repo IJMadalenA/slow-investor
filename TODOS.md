@@ -466,6 +466,11 @@ contexto cambie (volumen de datos, usuarios, rendimiento percibido).
 - **D6 (F41):** Escaneo sectorial de fair_value en cold-cache hasta 400 empresas ×
   4 queries — ceiling ya anotado con `ponytail:` en fair_value.py, cache 24h
   compartida con margin_watch.
+- **D7 (F56.a):** El checkpoint de `insider_backfill` solo salta empresas CON
+  transacciones — las empresas sin compras P (todas las mega-caps del universo,
+  demostrado empíricamente) se re-procesan en cada corrida. Mitigado por caches
+  (XML 30d, submissions 6h): el retrabajo real son queries + 1 JSON por empresa.
+  Si el coste se nota al escalar, ledger de "procesada" (patrón IngestionBlock).
 
 ## 24. Dogfood MCP post-F52 — [DONE]
 
@@ -1296,8 +1301,3 @@ predice alpha).
 - **Fuera de alcance:** Quiver de pago, scrape Senate EFD, ingesta de TODO el
   Congreso (piloto roster ~15 filers), señal tiempo-real.
 
-- **D7 (F56.a):** El checkpoint de `insider_backfill` solo salta empresas CON
-  transacciones — las empresas sin compras P (todas las mega-caps del universo,
-  demostrado empíricamente) se re-procesan en cada corrida. Mitigado por caches
-  (XML 30d, submissions 6h): el retrabajo real son queries + 1 JSON por empresa.
-  Si el coste se nota al escalar, ledger de "procesada" (patrón IngestionBlock).
