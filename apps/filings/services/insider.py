@@ -11,10 +11,13 @@ Nunca lanza: XML corrupto o filing inaccesible = warning y skip (regla de la cas
 
 from __future__ import annotations
 
+import json
 import logging
+import re
 import xml.etree.ElementTree as ET
 from datetime import date, timedelta
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 from django.db.models import Count, Sum
@@ -28,10 +31,18 @@ logger = logging.getLogger(__name__)
 
 SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK{cik:010d}.json"
 ARCHIVE_URL = "https://www.sec.gov/Archives/edgar/data/{cik_int}/{accession_nodash}/{doc}"
+INDEX_URL = "https://www.sec.gov/Archives/edgar/data/{cik_int}/{accession_nodash}/index.json"
 LOOKBACK_DAYS = 90
 MAX_FILINGS = 50
 SUBMISSIONS_TTL = 6 * 3600
 XML_TTL = 30 * 86_400  # un filing archivado es inmutable
+INDEX_TTL = 30 * 86_400  # idem: los accessions archivados no cambian
+
+# Hallazgo empírico 56.a: el primaryDocument de los Form 4 llega con prefijo
+# del viewer XSLT de EDGAR (xslF345X06/, xslF345X03/, ...) — descargarlo
+# devuelve HTML renderizado y ET explota con "mismatched tag". El XML crudo
+# vive en el mismo accession SIN ese segmento de path.
+_XSL_SEGMENT = re.compile(r"xslF[^/]+/")
 
 
 def _fetch_json(url: str) -> dict[str, Any]:
@@ -93,6 +104,46 @@ def _num_value(node: ET.Element | None, local_name: str) -> float | None:
         return float(raw)
     except ValueError:
         return None
+
+
+def _resolve_form4_xml_url(cik_int: int, accession: str, document: str) -> str | None:
+    """URL del XML crudo de un Form 4 (F56.a). None si no hay candidato.
+
+    1) Quita cualquier segmento de viewer XSLT (`xslF345X06/wk-form4.xml` →
+       `wk-form4.xml`) — descargaba HTML renderizado.
+    2) Si el doc resultante no es .xml (raro, pero hay primaries .html),
+       consulta index.json del accession y elige el *.xml del filing.
+    """
+    nodash = accession.replace("-", "")
+    cleaned = _XSL_SEGMENT.sub("", document).lstrip("/")
+    if cleaned.endswith(".xml"):
+        return ARCHIVE_URL.format(cik_int=cik_int, accession_nodash=nodash, doc=cleaned)
+
+    index_url = INDEX_URL.format(cik_int=cik_int, accession_nodash=nodash)
+    try:
+        payload = fetch_cached(
+            f"sec:form4index:{nodash}",
+            lambda: json.loads(_fetch_json_raw(index_url).text),
+            ttl=INDEX_TTL,
+        )
+    except Exception:
+        logger.warning("Form 4 %s: index.json inaccesible — skip", accession, exc_info=True)
+        return None
+    candidates = [
+        item.get("name", "")
+        for item in payload.get("directory", {}).get("item", [])
+        if isinstance(item, dict) and str(item.get("name", "")).lower().endswith(".xml")
+    ]
+    if not candidates:
+        return None
+    candidates.sort(key=lambda name: ("form4" not in name.lower(), name))
+    return ARCHIVE_URL.format(cik_int=cik_int, accession_nodash=nodash, doc=quote(candidates[0]))
+
+
+def _fetch_json_raw(url: str) -> httpx.Response:
+    resp = httpx.get(url, headers=SEC_USER_AGENT, timeout=30.0)
+    resp.raise_for_status()
+    return resp
 
 
 def parse_form4(xml_bytes: bytes) -> list[dict[str, Any]]:
@@ -238,14 +289,16 @@ def ingest_insiders(ticker: str) -> dict[str, int]:
     today = timezone.now().date()
     filings = _recent_form4s(company.cik, today)
     created = updated = 0
+    cik_int = int(str(company.cik))
     for entry in filings:
+        xml_url = _resolve_form4_xml_url(cik_int, entry["accession"], entry["document"])
+        if xml_url is None:
+            logger.warning("%s - Form 4 %s sin XML resoluble: skip", ticker, entry["accession"])
+            continue
         nodash = entry["accession"].replace("-", "")
-        url = ARCHIVE_URL.format(
-            cik_int=int(str(company.cik)), accession_nodash=nodash, doc=entry["document"]
-        )
         try:
             xml_bytes = fetch_cached(
-                f"sec:form4:{nodash}", lambda u=url: _fetch_xml(u), ttl=XML_TTL
+                f"sec:form4:{nodash}", lambda u=xml_url: _fetch_xml(u), ttl=XML_TTL
             )
         except Exception:
             logger.warning(
