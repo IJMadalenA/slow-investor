@@ -696,6 +696,30 @@ def compare_verdict(actual: str, expected: list[str]) -> dict[str, Any]:
     }
 
 
+N8N_WEEKLY_BUDGET = 5  # F55.3-bis: re-chequeos automáticos por semana móvil
+
+
+def n8n_rechecks_last_week() -> int:
+    """Veredictos source='n8n' de los últimos 7 días (presupuesto en curso)."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    return TribunalVerdict.objects.filter(
+        source="n8n",
+        created_at__gte=timezone.now() - timedelta(days=7),
+    ).count()
+
+
+def n8n_budget_exhausted() -> bool:
+    """True si el auto-ciclo ya consumió su presupuesto semanal.
+
+    Server-side (no en el workflow) para que el tope no dependa de que el
+    Code node se respete — el endpoint es la última palabra.
+    """
+    return n8n_rechecks_last_week() >= N8N_WEEKLY_BUDGET
+
+
 def evaluate_and_record(
     ticker: str, model: str | None = None, *, source: str = "mcp"
 ) -> dict[str, Any]:

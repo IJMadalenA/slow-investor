@@ -9,10 +9,9 @@
               "triggerTimes": {
                 "item": [
                   {
-                    "mode": "everyWeek",
-                    "weekday": 6,
+                    "mode": "everyDay",
                     "hour": 10,
-                    "minute": 0
+                    "minute": 30
                   }
                 ]
               }
@@ -21,10 +20,13 @@
         }
       },
       "id": "a1b2c3d4-0009-4000-8000-000000000001",
-      "name": "Weekly Cron Sat 10:00",
+      "name": "Daily Cron 10:30",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
-      "position": [0, 0]
+      "position": [
+        0,
+        0
+      ]
     },
     {
       "parameters": {
@@ -40,18 +42,24 @@
       "name": "Fetch Stale Buys",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [220, 0]
+      "position": [
+        220,
+        0
+      ]
     },
     {
       "parameters": {
         "mode": "runOnceForEachItem",
-        "jsCode": "// F55.3: presupuesto LLM — como mucho 5 re-chequeos por corrida\nconst body = typeof $json.body === 'object' ? $json.body : $json;\nconst stale = Array.isArray(body) ? body : (body.stale_buys || body);\nconst cap = 5;\nconst idx = $itemIndex;\nif (idx >= cap) {\n  return [];  // fuera de presupuesto\n}\nreturn $json;"
+        "jsCode": "// F55.3-bis: segunda barrera — el presupuesto real lo dicta el\n// endpoint (429 cuando 5 re-chequeos n8n en 7 días). Aquí solo\n// cortamos si el propio ciclo ya devolvió presupuesto agotado.\nconst body = typeof $json.body === 'object' ? $json.body : $json;\nconst detail = body.detail || '';\nif (String(detail).includes('presupuesto')) {\n  return [];  // presupuesto agotado: detiene el ciclo\n}\nreturn $json;"
       },
       "id": "a1b2c3d4-0009-4000-8000-000000000003",
       "name": "Cap 5 Re-checks",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [440, 0]
+      "position": [
+        440,
+        0
+      ]
     },
     {
       "parameters": {
@@ -69,21 +77,13 @@
       "name": "Re-evaluate Ticker",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [660, 0]
+      "position": [
+        660,
+        0
+      ]
     }
   ],
   "connections": {
-    "Weekly Cron Sat 10:00": {
-      "main": [
-        [
-          {
-            "node": "Fetch Stale Buys",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
     "Fetch Stale Buys": {
       "main": [
         [
@@ -100,6 +100,17 @@
         [
           {
             "node": "Re-evaluate Ticker",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily Cron 10:30": {
+      "main": [
+        [
+          {
+            "node": "Fetch Stale Buys",
             "type": "main",
             "index": 0
           }

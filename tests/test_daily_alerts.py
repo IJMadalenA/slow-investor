@@ -263,3 +263,75 @@ def test_tribunal_evaluate_422_on_failed_ingestion(monkeypatch, client: Client) 
     )
     assert response.status_code == 422
     assert "ingesta incompleta" in response.json()["detail"]
+
+
+@pytest.mark.django_db
+def test_tribunal_evaluate_weekly_budget_only_for_n8n(monkeypatch, client: Client) -> None:
+    """F55.3-bis: 429 al agotarse el presupuesto n8n semanal; manual sin tope."""
+    from datetime import timedelta
+    from types import SimpleNamespace
+
+    from django.utils import timezone
+
+    from apps.filings.models import Company
+    from apps.supply_chain.models import TribunalVerdict
+    from apps.supply_chain.services import tribunal as tribunal_mod
+    from apps.supply_chain.services import verdict_store
+    from apps.supply_chain.services.tribunal import (
+        N8N_WEEKLY_BUDGET,
+        evaluate_and_record,
+    )
+
+    company = Company.objects.create(ticker="BUXX", cik="0000000602")
+    from apps.core.services import pipeline as pipeline_mod
+
+    monkeypatch.setattr(pipeline_mod, "ensure_data", lambda ticker: [])
+    monkeypatch.setattr(
+        tribunal_mod,
+        "run_tribunal",
+        lambda t, model=None: SimpleNamespace(
+            ticker=t.upper(),
+            verdict="BUY",
+            rationale="r",
+            model="m",
+        ),
+    )
+    monkeypatch.setattr(
+        verdict_store,
+        "record_verdict",
+        lambda result, source: SimpleNamespace(model=result.model, estimated_cost=None),
+    )
+
+    def seed(source: str, days_ago: int) -> None:
+        # created_at es auto_now_add: la edad se fija post-creación.
+        row = TribunalVerdict.objects.create(
+            company=company, source=source, verdict="BUY", rationale="r", model="m"
+        )
+        TribunalVerdict.objects.filter(pk=row.pk).update(
+            created_at=timezone.now() - timedelta(days=days_ago)
+        )
+
+    # 4 veredictos n8n en 7 días → el 5º aún entra.
+    for d in range(4):
+        seed("n8n", d)
+    ok = client.post(
+        "/api/v1/tribunal/evaluate", data='{"ticker": "buxx"}', content_type="application/json"
+    )
+    assert ok.status_code == 200
+
+    # 5 en 7 días → 429 con mensaje de presupuesto.
+    seed("n8n", 5)
+    blocked = client.post(
+        "/api/v1/tribunal/evaluate", data='{"ticker": "buxx"}', content_type="application/json"
+    )
+    assert blocked.status_code == 429
+    assert "presupuesto" in blocked.json()["detail"]
+
+    # Los de hace 8 días caen fuera de la ventana móvil.
+    seed("n8n", 8)
+    assert tribunal_mod.n8n_rechecks_last_week() == N8N_WEEKLY_BUDGET
+
+    # El guard vive SOLO en el endpoint (source fijo 'n8n'): el service no
+    # raciona — evaluaciones manuales y MCP quedan intocadas.
+    out = evaluate_and_record("BUXX", source="evaluate")
+    assert out["verdict"] == "BUY"

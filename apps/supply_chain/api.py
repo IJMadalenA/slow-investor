@@ -119,7 +119,17 @@ def tribunal_evaluate(request, payload: EvaluateIn):
     """Auto-re-chequeo del loop n8n (F55.3): ingesta + Tribunal completo +
     veredicto persistido. Vía única `evaluate_and_record` (misma ruta que el
     tool MCP). SÍNCRONO: 1-5 min — el nodo n8n debe usar timeout 300s.
-    Errores de ingesta/bloqueo → 422 sin gastar LLM; fallo Tribunal → 502."""
+    Errores de ingesta/bloqueo → 422 sin gastar LLM; fallo Tribunal → 502.
+    F55.3-bis: presupuesto semanal server-side SOLO para source='n8n' — el
+    disparo automático se raciona aunque corra a diario; manual/MCP sin tope."""
+    from apps.supply_chain.services.tribunal import n8n_budget_exhausted
+
+    if n8n_budget_exhausted():
+        raise HttpError(
+            429,
+            "presupuesto semanal de re-chequeo agotado (5/7 días) — el loop "
+            "automático reintentará mañana",
+        )
     try:
         return evaluate_and_record(payload.ticker, payload.model, source="n8n")
     except ValueError as exc:

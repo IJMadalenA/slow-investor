@@ -185,12 +185,16 @@ def test_daily_alerts_syncs_teable_before_alerting(workflows) -> None:
     assert sync_main == "Build & send daily alerts"
 
 
-def test_recheck_workflow_caps_budget(workflows) -> None:
-    """F55.3: 09 re-chequea como mucho 5 tickers por corrida (presupuesto LLM)."""
+def test_recheck_workflow_runs_daily_with_budget_sentinel(workflows) -> None:
+    """F55.3-bis: 09 corre DIARIO (el sábado ya no es punto único de fallo);
+    el presupuesto semanal lo dicta el endpoint (429) y el Code node es la
+    segunda barrera que detiene el ciclo al verlo."""
     wf = next((data for name, data in workflows if name.startswith("09_")), None)
     if wf is None:
         pytest.skip("workflow 09 aún no commiteado")
+    trigger = next(n for n in wf["nodes"] if "scheduleTrigger" in n["type"])
+    item = trigger["parameters"]["rule"]["interval"][0]["triggerTimes"]["item"][0]
+    assert item["mode"] == "everyDay"
     code_nodes = [n for n in wf["nodes"] if n["type"].endswith("code")]
-    assert code_nodes, "falta el Code node del cap de presupuesto"
     joined = " ".join(n["parameters"].get("jsCode", "") for n in code_nodes)
-    assert "5" in joined
+    assert "presupuesto" in joined
