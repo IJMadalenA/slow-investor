@@ -23,7 +23,7 @@ from fastmcp.server.auth import AccessToken, TokenVerifier
 from pydantic import BaseModel
 
 from apps.core.api import HealthIngestionOut
-from apps.core.services import ingestion_telemetry, pipeline
+from apps.core.services import ingestion_telemetry
 from apps.filings.api import FilingContextOut
 from apps.filings.models import Company
 from apps.market.models import DividendPayment
@@ -52,8 +52,6 @@ from apps.supply_chain.services.extract import (
     SupplyChainResult,
     analyze_company,
 )
-from apps.supply_chain.services.llm import LLMError as TribunalLLMError
-from apps.supply_chain.services.tribunal import TribunalError, run_tribunal
 
 mcp = FastMCP(
     name="slow-investor",
@@ -431,21 +429,10 @@ def evaluate_ticker(ticker: str, model: str | None = None) -> EvaluateOut:
     LATENCIA: 1-5 minutos. COSTE: ~$0.004 por llamada en OpenRouter.
     Si el ticker tiene defecto estructural conocido o la ingesta falla,
     error sin gastar LLM."""
-    errors = pipeline.ensure_data(ticker)
-    if errors:
-        raise ValueError(f"ingesta incompleta para {ticker.upper()}: {errors[0]}")
-    try:
-        result = run_tribunal(ticker, model=model)
-    except (TribunalError, TribunalLLMError) as exc:
-        raise ValueError(f"tribunal falló: {exc}") from exc
-    row = verdict_store.record_verdict(result, source="mcp")
-    return EvaluateOut(
-        ticker=result.ticker,
-        verdict=result.verdict,
-        rationale=result.rationale,
-        model=result.model or "",
-        persisted=row is not None,
-    )
+    from apps.supply_chain.services.tribunal import evaluate_and_record
+
+    result = evaluate_and_record(ticker, model, source="mcp")
+    return EvaluateOut(**result)
 
 
 def main() -> None:

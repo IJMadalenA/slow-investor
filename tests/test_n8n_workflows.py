@@ -37,6 +37,7 @@ def test_committed_workflows(workflows) -> None:
         "06_score_verdicts.json",
         "07_weekly_report.json",
         "08_daily_alerts.json",
+        "09_recheck_stale_buys.json",
     }
 
 

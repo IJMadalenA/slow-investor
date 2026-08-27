@@ -7,7 +7,7 @@ from apps.filings.services.document import FilingNotFoundError
 from apps.supply_chain.services import extract as svc
 from apps.supply_chain.services import outcomes, verdict_store
 from apps.supply_chain.services.llm import LLMError
-from apps.supply_chain.services.tribunal import stale_buys
+from apps.supply_chain.services.tribunal import evaluate_and_record, stale_buys
 
 router = Router(tags=["supply-chain"])
 
@@ -18,6 +18,11 @@ class StaleBuyOut(Schema):
     ticker: str
     verdict: str
     age_days: int
+
+
+class EvaluateIn(Schema):
+    ticker: str
+    model: str | None = None
 
 
 class VerdictOut(Schema):
@@ -107,6 +112,21 @@ def tribunal_stale_buys(request, stale_days: int = 30):
     if stale_days < 1 or stale_days > 365:
         raise HttpError(422, "stale_days debe estar entre 1 y 365")
     return stale_buys(stale_days)
+
+
+@router.post("/tribunal/evaluate", response=dict)
+def tribunal_evaluate(request, payload: EvaluateIn):
+    """Auto-re-chequeo del loop n8n (F55.3): ingesta + Tribunal completo +
+    veredicto persistido. Vía única `evaluate_and_record` (misma ruta que el
+    tool MCP). SÍNCRONO: 1-5 min — el nodo n8n debe usar timeout 300s.
+    Errores de ingesta/bloqueo → 422 sin gastar LLM; fallo Tribunal → 502."""
+    try:
+        return evaluate_and_record(payload.ticker, payload.model, source="n8n")
+    except ValueError as exc:
+        message = str(exc)
+        if "tribunal falló" in message:
+            raise HttpError(502, message) from None
+        raise HttpError(422, message) from None
 
 
 @router.post("/tribunal/score", response=dict)

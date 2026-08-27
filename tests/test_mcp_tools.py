@@ -299,8 +299,10 @@ class TestEvaluateTicker:
             return Row()
 
         monkeypatch.setattr("apps.core.services.pipeline.ensure_data", lambda t: [])
-        monkeypatch.setattr("mcp_server.run_tribunal", lambda t, model=None: self._build())
-        monkeypatch.setattr("mcp_server.verdict_store.record_verdict", fake_record)
+        monkeypatch.setattr(
+            "apps.supply_chain.services.tribunal.run_tribunal", lambda t, model=None: self._build()
+        )
+        monkeypatch.setattr("apps.supply_chain.services.verdict_store.record_verdict", fake_record)
         out = mcp_server.evaluate_ticker("msft")
         assert out.verdict == "STRONG_BUY"
         assert out.persisted is True
@@ -315,7 +317,7 @@ class TestEvaluateTicker:
         def boom(*a, **k):
             raise AssertionError("no debe tocar el LLM")
 
-        monkeypatch.setattr("mcp_server.run_tribunal", boom)
+        monkeypatch.setattr("apps.supply_chain.services.tribunal.run_tribunal", boom)
         with pytest.raises(ValueError, match="bloqueo estructural"):
             mcp_server.evaluate_ticker("qqq")
 
@@ -329,7 +331,7 @@ class TestEvaluateTicker:
         def boom(t, model=None):
             raise TribunalError("LLM call failed") from TLLMError("x")
 
-        monkeypatch.setattr("mcp_server.run_tribunal", boom)
+        monkeypatch.setattr("apps.supply_chain.services.tribunal.run_tribunal", boom)
         with pytest.raises(ValueError, match="tribunal falló"):
             mcp_server.evaluate_ticker("MSFT")
 

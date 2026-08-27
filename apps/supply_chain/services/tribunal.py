@@ -18,7 +18,7 @@ from typing import Any
 
 from apps.core.adapters import n8n_adapter
 from apps.supply_chain.models import TribunalVerdict
-from apps.supply_chain.services.llm import complete_json
+from apps.supply_chain.services.llm import LLMError, complete_json
 
 SIX_LEVELS = ("STRONG_BUY", "BUY", "SPECULATIVE_BUY", "WEAK_SELL", "SELL", "TOXIC")
 
@@ -693,6 +693,38 @@ def compare_verdict(actual: str, expected: list[str]) -> dict[str, Any]:
         "fp_grave": (is_fp and passed is False) or is_fp,
         "fn": is_fn,
         "adjacent": actual in accepted and actual not in set(expected),
+    }
+
+
+def evaluate_and_record(
+    ticker: str, model: str | None = None, *, source: str = "mcp"
+) -> dict[str, Any]:
+    """Vía ÚNICA de evaluación completa (F55.3): ingesta → Tribunal → veredicto
+    persistido. La usan el tool MCP, el endpoint REST del loop n8n y cualquier
+    consumidor futuro — sin lógica de Tribunal duplicada en ninguna superficie.
+
+    Devuelve dict plano (sin depender de pydantic): {ticker, verdict, rationale,
+    model, persisted}. Lanza ValueError con mensaje seguro si la ingesta falla
+    (cero gasto LLM) o si el Tribunal falla.
+    """
+    from apps.core.services import pipeline
+    from apps.supply_chain.services import verdict_store
+
+    symbol = ticker.strip().upper()
+    errors = pipeline.ensure_data(symbol)
+    if errors:
+        raise ValueError(f"ingesta incompleta para {symbol}: {errors[0]}")
+    try:
+        result = run_tribunal(symbol, model=model)
+    except (TribunalError, LLMError) as exc:
+        raise ValueError(f"tribunal falló: {exc}") from exc
+    row = verdict_store.record_verdict(result, source=source)
+    return {
+        "ticker": result.ticker,
+        "verdict": result.verdict,
+        "rationale": result.rationale,
+        "model": result.model or "",
+        "persisted": row is not None,
     }
 
 

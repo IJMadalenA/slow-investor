@@ -1,0 +1,114 @@
+{
+  "name": "Recheck Stale Buys",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerTimes": {
+                "item": [
+                  {
+                    "mode": "everyWeek",
+                    "weekday": 6,
+                    "hour": 10,
+                    "minute": 0
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "id": "a1b2c3d4-0009-4000-8000-000000000001",
+      "name": "Weekly Cron Sat 10:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "http://web:8000/api/v1/tribunal/stale-buys",
+        "sendBody": false,
+        "options": {
+          "timeout": 60000
+        },
+        "onError": "continueRegularOutput"
+      },
+      "id": "a1b2c3d4-0009-4000-8000-000000000002",
+      "name": "Fetch Stale Buys",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// F55.3: presupuesto LLM — como mucho 5 re-chequeos por corrida\nconst body = typeof $json.body === 'object' ? $json.body : $json;\nconst stale = Array.isArray(body) ? body : (body.stale_buys || body);\nconst cap = 5;\nconst idx = $itemIndex;\nif (idx >= cap) {\n  return [];  // fuera de presupuesto\n}\nreturn $json;"
+      },
+      "id": "a1b2c3d4-0009-4000-8000-000000000003",
+      "name": "Cap 5 Re-checks",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=http://web:8000/api/v1/tribunal/evaluate",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ ticker: $json.ticker }) }}",
+        "options": {
+          "timeout": 300000
+        },
+        "onError": "continueRegularOutput"
+      },
+      "id": "a1b2c3d4-0009-4000-8000-000000000004",
+      "name": "Re-evaluate Ticker",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [660, 0]
+    }
+  ],
+  "connections": {
+    "Weekly Cron Sat 10:00": {
+      "main": [
+        [
+          {
+            "node": "Fetch Stale Buys",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Stale Buys": {
+      "main": [
+        [
+          {
+            "node": "Cap 5 Re-checks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cap 5 Re-checks": {
+      "main": [
+        [
+          {
+            "node": "Re-evaluate Ticker",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}

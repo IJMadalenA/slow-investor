@@ -199,3 +199,67 @@ def test_stale_buys_endpoint(client: Client) -> None:
     assert body[0]["age_days"] == 45
 
     assert client.get("/api/v1/tribunal/stale-buys?stale_days=0").status_code == 422
+
+
+@pytest.mark.django_db
+def test_tribunal_evaluate_endpoint(monkeypatch, client: Client) -> None:
+    """F55.3: POST síncrono persiste con source='n8n'; ingesta rota → 422."""
+    from types import SimpleNamespace
+
+    from apps.core.services import pipeline as pipeline_mod
+    from apps.filings.models import Company
+    from apps.supply_chain.models import TribunalVerdict
+    from apps.supply_chain.services import tribunal as tribunal_mod
+    from apps.supply_chain.services import verdict_store
+
+    company = Company.objects.create(ticker="OLDD", cik="0000000601")
+    monkeypatch.setattr(pipeline_mod, "ensure_data", lambda ticker: [])
+    monkeypatch.setattr(
+        tribunal_mod,
+        "run_tribunal",
+        lambda t, model=None: SimpleNamespace(
+            ticker=t.upper(),
+            verdict="BUY",
+            rationale="re-chequeo ok",
+            model="grok-4-fast",
+        ),
+    )
+    recorded = {}
+
+    def fake_record(result, source):
+        recorded["source"] = source
+        return TribunalVerdict.objects.create(
+            company=company,
+            source=source,
+            verdict=result.verdict,
+            rationale=result.rationale,
+            model=result.model,
+        )
+
+    monkeypatch.setattr(verdict_store, "record_verdict", fake_record)
+
+    response = client.post(
+        "/api/v1/tribunal/evaluate",
+        data='{"ticker": "oldd"}',
+        content_type="application/json",
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["ticker"] == "OLDD"
+    assert body["verdict"] == "BUY"
+    assert body["persisted"] is True
+    assert recorded["source"] == "n8n"
+
+
+@pytest.mark.django_db
+def test_tribunal_evaluate_422_on_failed_ingestion(monkeypatch, client: Client) -> None:
+    from apps.core.services import pipeline as pipeline_mod
+
+    monkeypatch.setattr(pipeline_mod, "ensure_data", lambda ticker: ["prices: upstream down"])
+    response = client.post(
+        "/api/v1/tribunal/evaluate",
+        data='{"ticker": "ROTA"}',
+        content_type="application/json",
+    )
+    assert response.status_code == 422
+    assert "ingesta incompleta" in response.json()["detail"]
