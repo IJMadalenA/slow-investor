@@ -36,6 +36,7 @@ def test_committed_workflows(workflows) -> None:
         "05_semantic_radar.json",
         "06_score_verdicts.json",
         "07_weekly_report.json",
+        "08_daily_alerts.json",
     }
 
 
@@ -166,3 +167,29 @@ def test_tribunal_agents_carry_grounding_rule(workflows) -> None:
         system = node.get("parameters", {}).get("options", {}).get("systemMessage", "")
         assert "CRITICAL GROUNDING RULE" in system, f"02: nodo {name} sin grounding rule"
         assert "Never contradict the verified metrics" in system, name
+
+
+def test_daily_alerts_syncs_teable_before_alerting(workflows) -> None:
+    """F55.1: la cartera se sincroniza ANTES de construir las alertas."""
+    wf = next(data for name, data in workflows if name.startswith("08_"))
+    nodes = {n["name"]: n for n in wf["nodes"]}
+    sync = nodes.get("Sync Teable Positions")
+    assert sync is not None, "falta el nodo de sync de Teable"
+    assert sync["parameters"]["method"] == "POST"
+    assert sync["parameters"]["onError"] == "continueRegularOutput"
+    # Orden: cron → sync → alertas
+    cron_main = wf["connections"]["Daily Cron 10:00"]["main"][0][0]["node"]
+    sync_main = wf["connections"]["Sync Teable Positions"]["main"][0][0]["node"]
+    assert cron_main == "Sync Teable Positions"
+    assert sync_main == "Build & send daily alerts"
+
+
+def test_recheck_workflow_caps_budget(workflows) -> None:
+    """F55.3: 09 re-chequea como mucho 5 tickers por corrida (presupuesto LLM)."""
+    wf = next((data for name, data in workflows if name.startswith("09_")), None)
+    if wf is None:
+        pytest.skip("workflow 09 aún no commiteado")
+    code_nodes = [n for n in wf["nodes"] if n["type"].endswith("code")]
+    assert code_nodes, "falta el Code node del cap de presupuesto"
+    joined = " ".join(n["parameters"].get("jsCode", "") for n in code_nodes)
+    assert "5" in joined

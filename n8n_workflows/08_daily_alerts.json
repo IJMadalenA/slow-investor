@@ -1,0 +1,89 @@
+{
+  "name": "Daily Alerts",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerTimes": {
+                "item": [
+                  {
+                    "mode": "everyDay",
+                    "hour": 10,
+                    "minute": 0
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "id": "a1b2c3d4-0008-4000-8000-000000000001",
+      "name": "Daily Cron 10:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://web:8000/api/v1/portfolio/sync-teable",
+        "sendBody": false,
+        "options": {
+          "timeout": 120000
+        },
+        "onError": "continueRegularOutput"
+      },
+      "id": "a1b2c3d4-0008-4000-8000-000000000003",
+      "name": "Sync Teable Positions",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "http://web:8000/api/v1/alerts/daily",
+        "sendBody": false,
+        "options": {
+          "timeout": 300000
+        },
+        "onError": "continueRegularOutput"
+      },
+      "id": "a1b2c3d4-0008-4000-8000-000000000002",
+      "name": "Build & send daily alerts",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, 0]
+    }
+  ],
+  "connections": {
+    "Daily Cron 10:00": {
+      "main": [
+        [
+          {
+            "node": "Sync Teable Positions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sync Teable Positions": {
+      "main": [
+        [
+          {
+            "node": "Build & send daily alerts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "active": false
+}
