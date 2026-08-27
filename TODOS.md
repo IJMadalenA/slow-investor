@@ -1264,7 +1264,31 @@ predice alpha).
   --limit. Verificación numérica: "X de N empresas del universo activo tienen
   compras P en 90d" — si es miserable, parar y replantear.
 
-### 56.b — Superinversores vía 13F — [PLANIFICADA]
+### 56.b — Superinversores vía 13F — [DONE]
+- **Implementado tal cual el plan + 3 hallazgos de la ejecución real:**
+  1. **Redirect 301 por CIK padded:** EDGAR archive 301-redirecta
+     `data/0001709323/...` → `data/1709323/...` y httpx no sigue redirects —
+     las URLs de archive llevan el CIK como int crudo (el submissions JSON sí
+     acepta padded).
+  2. **Reverse FK:** ty no resuelve `filer.holdings_13f` — conteo vía manager
+     directo (lección ya aprendida en F54 con tribunal_verdicts).
+  3. **Unidades: la sabiduría convencional estaba obsoleta.** El "×1000"
+     (13F en miles de USD, pre-2023) inflaba Berkshire a $101 TRILLONES.
+     Verificado contra la fila real (ALLY 12.5M shares = $577M → $46/acción):
+     la actualización técnica 2023 de la SEC cambió `value` a DÓLARES ENTEROS.
+     Re-ingesta: 721 filas actualizadas a valores reales (Berkshire ~$102B ✓).
+- **Ingesta real (13 filers, 2 trimestres):** 721 filas · Berkshire 58
+  posiciones $101.9B · Fundsmith 41/$13.6B · Pershing 11/$13.7B (Q1 — su HR
+  Q2 aún no publicada) · Fairfax 32/$2.6B · Himalaya 8/$3.7B (PDD +$820M,
+  BRK.B +$554M, NEW Tencent Music) · Scion 8/$1.4B con latest 2025Q3 (sin
+  filings recientes — real). Deltas NEW/ADDED/REDUCED/EXITED vivos.
+- **Gap conocido:** Oaktree, Gotham y Akre devuelven 0 — sus 13F se fichan
+  bajo CIKs de agentes distintos o sin filings recientes en submissions;
+  revisión de CIKs en ronda futura (no bloquea 56.c/56.d).
+- **Evidence:** 18 tests (dedupe HR/A, namespace, SH/PRN, unidades, delta
+  matrix NEW/ADDED/REDUCED/EXITED, comando ALL/CIK/nombre/filtro, wrappers
+  HTTP, fallos silenciosos, CIK malformado). whales ≥96% coverage. Suite 787
+  green. Commits: b0b6ea3 · 77f5cc5 · ce684bc.
 - **Modelos (`apps/whales`):** WatchedFiler(name, cik, kind=superinvestor|
   politician, active) · Filer13FHolding(filer, quarter, issuer_ticker,
   issuer_name, shares, value_usd) — unique(filer, quarter, issuer).
