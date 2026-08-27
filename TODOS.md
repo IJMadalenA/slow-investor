@@ -1227,17 +1227,35 @@ corroboración, no trigger; políticos 30-45d de delay; Insiders es la señal co
 base académica (Cohen/Malloy/Pomorski JFE 2012: cluster buying ≥2 insiders
 predice alpha).
 
-### 56.a — Datos de insiders primero (prerrequisito) — [EN EJECUCIÓN]
-- **Realidad verificada:** InsiderTransaction tiene 0 filas; el parser (F34)
-  rechaza masivamente Form 4 como "XML corrupto" (logs RDDT: mismatched tag).
-- **Hipótesis dominante a verificar empíricamente:** el primaryDocument de
-  muchos Form 4 lleva prefijo `xslF345X03/` (viewer HTML de EDGAR) o es .html —
-  se descarga HTML y ET.fromstring explota. Auditoría de sufijos sobre
-  submissions reales (RDDT + universo) antes de tocar código.
-- **Fix:** resolver el ownership.xml real por fichero de acceso
-  (strip de prefijo xsl / index.json del accession si no-es-.xml).
-- **Backfill:** comando `insider_backfill` (gemelo de sentiment_backfill) sobre
-  el universo activo con checkpoint natural (dedupe accession+row_index) y
+### 56.a — Datos de insiders primero (prerrequisito) — [DONE]
+- **Realidad verificada:** InsiderTransaction tenía 0 filas; el parser (F34)
+  rechazaba el 100% de los Form 4 como "XML corrupto" (logs RDDT: mismatched tag).
+- **Auditoría empírica (3 iteraciones, la verdad antes que la asunción):**
+  118 primaryDocument de RDDT+AAPL+MSFT+NVDA+CAT+KO — todos terminan en .xml
+  (hipótesis .html REFUTADA). Iteración 2: descarga real de los 28 Form 4 de
+  RDDT → 0/28 parsean, bytes iniciales = `<!DOCTYPE html>` — el primaryDocument
+  trae prefijo `xslF345X06/` (viewer XSLT de EDGAR; el auditor v1 solo buscaba
+  X03). Iteración 3: URL sin prefijo → `ownershipDocument` real (9.8KB).
+- **Fix:** `_resolve_form4_xml_url()` — strip del segmento `xslF[^/]+/` (genérico
+  X03/X05/X06...), y si el doc no es .xml (primaries .html raros) resuelve vía
+  index.json del accession (cache 30d, inmutable). Parser recibe XML real o
+  skip silencioso; nunca lanza.
+- **Backfill:** comando `insider_backfill` (gemelo de sentiment_backfill) —
+  universo activo, checkpoint natural (dedupe accession+row), --limit/--sleep
+  0.2s/--force, sobrevive a fallos de ingesta.
+- **Reporte métrico exacto (--limit 20, universo real):** 20 empresas ·
+  **394 Form 4 vistos · 0 fallos de parseo (antes: 100%)** · 0 transacciones P
+  creadas — REAL, no bug: verificado que el parser lee códigos correctamente
+  (CAT 15/15 docs, distribución 100% código 'A' grants — excluido por diseño) y
+  que los mega-caps del universo (AAPL/NVDA/CAT/KO/MSFT) no registran compras
+  open-market en 90d (los insiders venden S / reciben grants A). El
+  cluster-buying vive en small-caps — sinergia directa con el sweep semántico
+  (workflow 05): las joyas del radar son exactamente donde aparecerán los
+  clusters en su Panorama.
+- **Evidence:** 12 tests nuevos (resolución xsl/variantes/subdirs, index.json,
+  fallos silenciosos, E2E con cache-key limpia, comando con limit/checkpoint/
+  force/fallo). insider.py 98% · insider_backfill.py 98%. Suite 765 green.
+  Commits: bd5caab · 5592212 · 8b6fbc7.
   --limit. Verificación numérica: "X de N empresas del universo activo tienen
   compras P en 90d" — si es miserable, parar y replantear.
 
