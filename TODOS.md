@@ -1308,7 +1308,28 @@ predice alpha).
   alternativa. Comando `ingest_13f --filer=ALL|name` con checkpoint por
   trimestre. Tests: seeds, delta compra/venta, roster editable.
 
-### 56.c — Políticos vía Capitol Trades — [PLANIFICADA]
+### 56.c — Políticos vía Capitol Trades — [DONE]
+- **Implementado tal cual el plan refinado + 2 adaptaciones estructurales
+  aprobadas:** cik nullable (los políticos no filan en EDGAR; múltiples NULLs
+  en la unique (kind,cik) son legales en Postgres) + external_id para el
+  politicianId del proveedor (se auto-asigna al primer match por nombre).
+- **Ingesta:** fetch paginado (≤3 páginas × 100) de la ventana --days, mapper
+  puro tolerante (buy/sell→BUY/SELL; exchange y sin-ticker descartados con
+  contador; txId del proveedor o SHA-1 determinista de
+  (político,ticker,fecha,side,amount)), match por NOMBRE normalizado contra el
+  roster (desconocidos contados, jamás filers inventados), upsert idempotente
+  por transaction_id y raw_ref con el payload crudo para depurar drifts del
+  schema del proveedor.
+- **Paths defensivos testeados:** sin CAPITOL_TRADES_API_KEY →
+  skipped_no_key sin red · red caída → fetch_failed sin lanzar (cazado por
+  test: faltaba envolver fetch_trades) · dedupe de filas idénticas del
+  proveedor (segundo upsert de la misma fila no infla contadores) · filas sin
+  reportDate ignoradas · CIK malformado en el modelo rechazado por full_clean.
+- **Binding del schema v2:** PENDIENTE de verificación con la clave real del
+  usuario (la DNS de este entorno no resuelve api.capitoltrades.com) — el
+  mapper es tolerante y raw_ref permite ajustarlo sobre payload crudo real.
+- **Evidence:** 14 tests · politicians service 98% · models 100% · suite 805
+  green · ty/ruff limpios. Commits: d211a43 · 66b3f4f · 52c73f0.
 - **Requisito operativo del usuario:** clave API gratuita de capitoltrades.com
   → `.env CAPITOL_TRADES_API_KEY`. Sin ella, 56.c se construye pero no corre.
 - **Modelo:** FilerTransaction(filer→politician, ticker, side BUY/SELL, date,
