@@ -81,6 +81,7 @@ INSTALLED_APPS = [
     "apps.market",
     "apps.portfolio",
     "apps.nlp",
+    "apps.whales",
 ]
 
 MIDDLEWARE = [
