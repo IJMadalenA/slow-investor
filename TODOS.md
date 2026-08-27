@@ -1159,3 +1159,35 @@ feedback del Tribunal; C es analítica avanzada).
 - **Evidence:** 10 tests de vista/service incluidos happy path con conclusión,
   fallback LLM caído, replay histórico con strip verificable, forma exacta de
   los 3 módulos. Suite 678 green · evaluation.py 95% · ty/ruff limpios.
+
+## 28. Fase 55: Cierre del loop operativo — [DONE]
+
+De operación manual a ciclo autónomo: Teable → cartera fresca → alertas →
+re-deliberación de tesis caducadas, sin intervención humana.
+
+- **55.1 Sync en el ciclo diario:** workflow 08 reescrito — cron 10:00 →
+  `POST /portfolio/sync-teable` (onError continue) → `POST /alerts/daily`.
+  Las alertas ex-div ahora trabajan sobre la cartera del día. Test estructural
+  del orden cron→sync→alertas. Importado y PUBLICADO en n8n viva.
+- **55.2 `GET /tribunal/stale-buys`:** regla 30d extraída a
+  `tribunal.stale_buys()` (hogar natural, única fuente — daily_alerts importa);
+  endpoint con validación de rango. Daily-alerts tests migrados al nuevo hogar.
+- **55.3 `POST /tribunal/evaluate` + workflow 09:** vía ÚNICA
+  `tribunal.evaluate_and_record(ticker, model, source)` — extraída del tool MCP
+  (que ahora delega con source='mcp'); el endpoint REST persiste con
+  source='n8n' para separar el auto-ciclo en el scorecard. 422 ingesta/bloqueo
+  sin gastar LLM, 502 fallo Tribunal. Workflow `09_recheck_stale_buys.json`:
+  sábado 10:00 → stale-buys → Code cap 5 por presupuesto (≤¢2/semana) → loop
+  POST síncrono (timeout 300s, onError continue). Importado y PUBLICADO.
+  Correcciones ty heredadas de F54 (relación inversa + sort oracle).
+- **55.4 `sentiment_backfill`:** comando batch — universo activo
+  (build_watchlist), titulares vía SearXNG interno, score vía nlp_engine GPU.
+  Checkpoint natural = fila existente (reanudable gratis; --force re-analiza;
+  --limit para el piloto; --sleep SearXNG-politeness). Sin titulares → sin fila
+  (reintento natural); motor caído → sigue con el resto.
+- **Smoke E2E:** endpoints vivos en producción (:8600 — puertos F54; el :8000
+  del host lo ocupa otro proyecto, hallazgo operativo documentado). stale-buys
+  200 []; evaluate con ticker fantasma 422 sin gastar un céntimo.
+- **Evidence:** suite 753 green · ty/ruff limpios. Commits: F54 heritage
+  (d963f14, 6c6020e) · 55.1 (4883ca6) · 55.2+55.3 (72e990e, b153266) ·
+  55.4 (e818e15).

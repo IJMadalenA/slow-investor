@@ -62,6 +62,8 @@ GET  /api/v1/companies/{ticker}/trends?years=5                 # Piotroski F + A
 GET  /api/v1/radar/compare?days=7                              # candidatos del sweep lado a lado con métricas rápidas (F52)
 GET  /api/v1/radar/sectors?months=6                            # rotación sectorial del radar por semana ISO (F52)
 GET  /api/v1/calendar/upcoming?days_ahead=45                   # ex-dividendos proyectados y ventanas de filing (estimado) (F52)
+GET  /api/v1/tribunal/stale-buys?stale_days=30                 # veredictos BUY caducados, candidatos a re-chequeo (F55)
+POST /api/v1/tribunal/evaluate {ticker, model?}                # Tribunal completo síncrono (source=n8n; 1-5 min) (F55)
 GET  /api/v1/tribunal/scorecard                                # precisión del Tribunal: hit-rate y alpha
 POST /api/v1/tribunal/score                                    # outcome diario + alerta misses Telegram (F43)
 POST /api/v1/reports/weekly                                    # informe semanal → Telegram (F47)
