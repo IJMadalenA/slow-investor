@@ -5,8 +5,56 @@
 {% block extrastyle %}
     {{ block.super }}
     <style>
-        /* ---- F53.A MAGI deliberation — page-local, reuses nerv palette --- */
-        /* Legibilidad v2: aire entre columnas, más padding e interlineado. */
+        /* ---- F5.AB reloj terminal EVA (7-seg DS-Digital, del screensaver
+           Wandmalfarbe/evangelion-clock-screensaver) ---- */
+        @font-face {
+            font-family: 'DS-Digital';
+            src: url("{% static 'fonts/ds-digital/DS-Digital.TTF' %}") format('truetype');
+            font-weight: normal;
+            font-style: normal;
+        }
+        @font-face {
+            font-family: 'DS-Digital';
+            src: url("{% static 'fonts/ds-digital/DS-Digital-Bold.TTF' %}") format('truetype');
+            font-weight: bold;
+            font-style: normal;
+        }
+        .eva-clock {
+            grid-column: 2/3; grid-row: 1/2;
+            align-self: start;
+            justify-self: center;
+            margin-top: 2.2rem;
+            margin-left: -1.5rem;
+            display: flex;
+            align-items: center;
+            gap: 0.15rem;
+            font-family: 'DS-Digital', var(--font-mono);
+            font-weight: bold;
+            font-size: clamp(1.8rem, 3.2vw, 3rem);
+            line-height: 1;
+            color: #39FF14;
+            text-shadow: 0 0 8px rgba(57, 255, 20, 0.45);
+            z-index: 2;
+            letter-spacing: 0.04em;
+        }
+        .eva-clock.eva-state-orange { color: #FFAA00; text-shadow: 0 0 8px rgba(255, 170, 0, 0.45); }
+        .eva-clock.eva-state-red    { color: #FF2B1D; text-shadow: 0 0 8px rgba(255, 43, 29, 0.5); }
+        .eva-clock .eva-digit {
+            display: inline-block;
+            min-width: 0.52em;
+            text-align: center;
+        }
+        .eva-clock .eva-colon {
+            animation: eva-blink 1s step-end infinite;
+            margin: 0 0.08em;
+        }
+        @keyframes eva-blink { 50% { opacity: 0.25; } }
+        @media (prefers-reduced-motion: reduce) {
+            .eva-clock .eva-colon { animation: none; }
+        }
+
+        /* ---- F53.A/G MAGI deliberation — page-local ---- */
+        /* Legibilidad v2: aire entre columnas. */
         .magi--trio {
             grid-template-columns: repeat(3, minmax(0, 1fr));
             gap: 4px;
@@ -18,7 +66,6 @@
             font-size: 0.74rem;
             line-height: 1.75;
         }
-        /* Cajas con poco texto: fuente mayor para eliminar espacio vacío. */
         .magi__body--airy {
             font-size: 0.95rem;
             line-height: 1.9;
@@ -26,7 +73,15 @@
             flex-direction: column;
             justify-content: center;
         }
-        .magi__head { border-bottom-width: 1px; }
+        .magi__head { border-bottom-width: 1px; align-items: center; gap: 0.5rem; }
+        .magi__idbox { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
+        .magi__role {
+            font-family: var(--font-mono);
+            font-size: 0.5625rem;
+            letter-spacing: 0.1em;
+            text-transform: uppercase;
+            color: var(--nerv-mid-gray);
+        }
         .magi--trio .magi__col:last-child { border-right: 0; }
         .magi__body .magi-cursor::after {
             content: "▊";
@@ -36,6 +91,89 @@
         }
         @keyframes magi-blink { 50% { opacity: 0; } }
 
+        /* ---- F5.G geometría MAGI (chips trapezoidales TomaszRewak) ---- */
+        .magi__head { align-items: center; gap: 0.5rem; }
+        .magi-chip {
+            width: 1.05rem;
+            height: 0.85rem;
+            background: var(--nerv-mid-gray);
+            transition: background 0.6s;
+            flex: none;
+        }
+        .magi-chip--melchior { clip-path: polygon(35% 0, 100% 0, 100% 100%, 0 100%, 0 44%); }
+        .magi-chip--balthasar { clip-path: polygon(0 0, 100% 0, 100% 80%, 75% 100%, 25% 100%, 0 80%); }
+        .magi-chip--casper { clip-path: polygon(0 0, 65% 0, 100% 44%, 100% 100%, 0 100%); }
+
+        /* Estado por columna (decisión colectiva tiñe chips) */
+        [data-verdict="buy"] [data-magi-chip]:not(.is-rejected) { background: #52e691; }
+        [data-verdict="cond"] [data-magi-chip]:not(.is-rejected) {
+            background: repeating-linear-gradient(56deg, #52e691 0 6px, #82cd68 6px 12px);
+        }
+        /* F5.AF-bis: en venta, el chip de CASPER-3 (RESUMEN DE DECISIÓN, quien
+           emite el veredicto) se tiñe de rojo; los demás reportan verde */
+        [data-verdict="sell"] [data-magi-chip]:not(.is-rejected):not(.chip-decision) { background: #52e691; }
+        [data-verdict="sell"] .chip-decision { background: var(--nerv-accent-red); }
+        .magi-chip.is-rejected { background: var(--nerv-accent-red); }
+        [data-verdict="error"] .magi-chip { background: var(--nerv-accent-red); }
+
+        /* Chip row en voting shapes */
+        .magi-chip-row { display: flex; gap: 0.5rem; margin-bottom: 0.4rem; }
+
+        /* ---- Watermark kanji en espacio muerto ---- */
+        .magi__panel-wrap { position: relative; }
+        .magi-kanji-bg {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            overflow: hidden;
+            z-index: 0;
+        }
+        .magi-kanji-bg span {
+            position: absolute;
+            right: -0.15em;
+            bottom: -0.28em;
+            font-family: var(--font-kanji);
+            font-weight: 700;
+            font-size: clamp(7rem, 16vw, 13rem);
+            line-height: 1;
+            opacity: 0.055;
+            color: var(--nerv-white);
+            white-space: nowrap;
+        }
+        .magi--trio, .nerv-verdict-box, .nerv-panel__header, .magi-meta-line, .magi-meta-grid { position: relative; z-index: 1; }
+
+        /* F5.AC: tira de información real de la empresa (sustituye al tactical) */
+        .magi-meta-line {
+            font-family: var(--font-mono);
+            font-size: 0.62rem;
+            letter-spacing: 0.14em;
+            text-transform: uppercase;
+            color: var(--nerv-mid-gray);
+            padding: 0.45rem 1rem 0;
+            display: flex;
+            gap: 1.25rem;
+            flex-wrap: wrap;
+        }
+        .magi-meta-line .magi-meta-name {
+            color: var(--nerv-orange);
+            font-weight: 700;
+            font-size: 0.68rem;
+        }
+
+        /* ---- Header táctico + meta grid ---- */
+        .magi-meta-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(11rem, auto));
+            justify-content: center;
+            gap: 0.35rem 2.5rem;
+            margin-top: 1rem;
+            font-family: var(--font-mono);
+            font-size: 0.7rem;
+            color: var(--nerv-white);
+            text-align: left;
+        }
+
+        /* ---- Veredicto (tema por data-verdict) ---- */
         .magi-verdict {
             display: none;
             padding: 2.5rem 1rem;
@@ -44,7 +182,12 @@
             text-align: center;
             font-family: var(--font-display);
             letter-spacing: 0.25em;
+            overflow: hidden;
         }
+        [data-verdict="buy"] .magi-verdict { border-color: var(--nerv-lcd-green); }
+        [data-verdict="sell"] .magi-verdict,
+        [data-verdict="error"] .nerv-panel { border-color: var(--nerv-accent-red); }
+        [data-verdict="cond"] .magi-verdict { border-color: #52e691; }
         .magi-verdict__label {
             font-size: 0.75rem;
             font-weight: 700;
@@ -57,13 +200,38 @@
             font-weight: 700;
             line-height: 1.05;
             color: var(--nerv-orange);
+            position: relative;
+            display: inline-block;
+            padding: 0 0.35em;
+        }
+        .magi-verdict__stamp::before {
+            content: attr(data-kanji);
+            position: absolute;
+            inset: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-family: var(--font-kanji);
+            font-weight: 700;
+            letter-spacing: 0;
+            font-size: clamp(4rem, 10vw, 7.5rem);
+            opacity: 0.09;
+            pointer-events: none;
         }
         .magi-verdict__stamp.is-buy { color: var(--nerv-lcd-green); }
         .magi-verdict__stamp.is-sell { color: var(--nerv-accent-red); }
-        .magi-verdict__meta {
-            font-family: var(--font-mono);
-            font-size: 0.7rem;
-            color: var(--nerv-white);
+        .magi-verdict__stamp.is-cond {
+            color: #000;
+            background: repeating-linear-gradient(56deg, #52e691 0 18px, #82cd68 18px 36px);
+            padding: 0.05em 0.6em;
+            text-shadow: 0 0 1px rgba(255,255,255,.65);
+        }
+        [data-verdict="buy"] .magi-verdict__stamp.is-buy {
+            text-shadow: 0 0 14px rgba(57, 255, 20, 0.55);
+        }
+        @keyframes sell-flash { 0%, 60%, 100% { opacity: 1; } 70% { opacity: 0.35; } }
+        [data-verdict="sell"] .magi-verdict__stamp.is-sell {
+            animation: sell-flash 1.6s ease-in-out 2;
         }
         .magi-verdict__rationale {
             max-width: 56rem;
@@ -75,8 +243,209 @@
             white-space: pre-wrap;
             text-align: left;
         }
+
+        /* ---- F5.I/J triángulo MAGI persistente ----
+           Filas iguales: balth fila 1 (centro), laterales fila 2, misma altura.
+           Conexiones: 2 diagonales ±54° cruzando el escalón + 1 horizontal tras el title. */
+        .magi-tri {
+            display: grid;
+            grid-template-columns: 20px 2fr 0.25fr 1.5fr 0.25fr 2fr 20px;
+            grid-template-rows: minmax(140px, 1fr) minmax(140px, 1fr);
+            aspect-ratio: 3.4 / 1;
+            position: relative;
+            transform: translateY(0.5rem);
+        }
+        .magi-tri > * { min-width: 0; min-height: 0; }
+        .magi-shape {
+            position: relative;
+            background: #ff8d00;
+            padding: 2px;
+            display: flex;
+        }
+        .magi-shape__inner {
+            width: 100%;
+            height: 100%;
+            background: var(--nerv-dark-gray);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            position: relative;
+        }
+        .magi-shape__inner::after {
+            font-family: var(--font-kanji);
+            font-weight: 700;
+            font-size: 2.6rem;
+            color: var(--nerv-mid-gray);
+            content: "待機";
+            transform: translateY(-0.65rem);
+        }
+        /* F5.AD: nombre del elemento bajo el kanji — letras opacas */
+        .magi-shape__label {
+            position: absolute;
+            left: 0; right: 0;
+            bottom: 19%;
+            transform: translateY(-0.65rem);
+            text-align: center;
+            font-family: var(--font-display);
+            font-size: 0.82rem;
+            font-weight: 700;
+            letter-spacing: 0.28em;
+            text-transform: uppercase;
+            color: rgba(224, 224, 216, 0.38);
+            z-index: 1;
+            pointer-events: none;
+        }
+        #magi-tri-panel[data-tri-state="voting"] .magi-shape__label,
+        #magi-tri-panel[data-tri-state="buy"] .magi-shape__label,
+        #magi-tri-panel[data-tri-state="cond"] .magi-shape__label,
+        #magi-tri-panel[data-tri-state="sell"] .magi-shape__label {
+            color: rgba(0, 0, 0, 0.52);
+        }
+        /* Laterales: invaden sutilmente el rectángulo central (mismo tamaño,
+           z1 bajo balthasar z2 — el hexágono queda limpio por encima) */
+        .magi-shape--casper { grid-column: 2/3; grid-row: 2/3; transform: translate(14px, -2.4rem); z-index: 1; }
+        .magi-shape--balthasar { grid-column: 3/6; grid-row: 1/2; transform: translateY(0.5rem); z-index: 2; }
+        .magi-shape--melchior { grid-column: 6/7; grid-row: 2/3; transform: translate(-14px, -2.4rem); z-index: 1; }
+        /* El clip-path del EXTERIOR (naranja) hace que el rim siga el contorno.
+           Cortes de balthasar con el MISMO ÁNGULO que las laterales
+           (drop de pendiente 44%/35% en px equivalentes → 57.6%/35% en este
+           shape): las tres formas se ven "acoplables". */
+        .magi-shape--casper { clip-path: polygon(0 0, 65% 0, 100% 44%, 100% 100%, 0 100%); }
+        .magi-shape--balthasar { clip-path: polygon(0 0, 100% 0, 100% 56%, 65% 100%, 35% 100%, 0 56%); }
+        .magi-shape--melchior { clip-path: polygon(35% 0, 100% 0, 100% 100%, 0 100%, 0 44%); }
+        .magi-shape--casper .magi-shape__inner { clip-path: polygon(0 0, 65% 0, 100% 44%, 100% 100%, 0 100%); }
+        .magi-shape--balthasar .magi-shape__inner { clip-path: polygon(0 0, 100% 0, 100% 56%, 65% 100%, 35% 100%, 0 56%); }
+        .magi-shape--melchior .magi-shape__inner { clip-path: polygon(35% 0, 100% 0, 100% 100%, 0 100%, 0 44%); }
+
+        /* Conexiones: SVG overlay con líneas exactas entre figuras.
+           viewBox 0 0 100 100 + preserveAspectRatio none → coords en %,
+           escalan con las figuras; vector-effect mantiene el grosor px. */
+        .magi-bars {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 0;
+            pointer-events: none;
+        }
+        .magi-bars line {
+            stroke: #ff8d00;
+            stroke-linecap: square;
+            vector-effect: non-scaling-stroke;
+        }
+        .magi-dline { stroke-width: 14; }
+        .magi-mline { stroke-width: 14; }
+
+        /* Estado (kanji + decisión): esquina superior DERECHA, hueco vacío */
+        .magi-tri-status {
+            grid-column: 6/7; grid-row: 1/2;
+            align-self: start;
+            justify-self: center;
+            margin-top: 0.4rem;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 0.4rem;
+            text-align: center;
+            z-index: 2;
+            padding: 0 1rem;
+        }
+        .magi-tri-status .magi-voting__desc {
+            font-size: 0.95rem;
+            font-weight: 700;
+            letter-spacing: 0.18em;
+            max-width: 12rem;
+            color: var(--nerv-orange);
+        }
+        #magi-tri-panel[data-tri-state="buy"] .magi-tri-status .magi-shichuu { color: #52e691; }
+        #magi-tri-panel[data-tri-state="cond"] .magi-tri-status .magi-shichuu { color: #56c271; }
+        #magi-tri-panel[data-tri-state="sell"] .magi-tri-status .magi-shichuu { color: var(--nerv-accent-red); }
+        #magi-tri-panel[data-tri-state="error"] .magi-tri-status .magi-shichuu { color: var(--nerv-mid-gray); }
+        @keyframes magi-flash { 50% { background: #a41413; } }
+        @keyframes value-flash { 50% { content: "否定"; } }
+        @keyframes shichuu-blink { 60% { visibility: hidden; } }
+        .magi-voting__desc {
+            font-size: 0.72rem;
+            color: var(--nerv-white);
+        }
+
+        /* ---- Estados del panel persistente ---- */
+
+        /* STANDBY (sin deliberación): formas grises, kanji apagado */
+        .magi-tri-status .magi-shichuu { color: var(--nerv-mid-gray); animation: none; }
+
+        /* VOTING: flash rápido desordenado por módulo */
+        #magi-tri-panel[data-tri-state="voting"] .magi-shape__inner {
+            background: #52e691;
+            animation: magi-flash 0.9s step-end infinite;
+        }
+        #magi-tri-panel[data-tri-state="voting"] .magi-shape__inner::after {
+            color: #000;
+            content: "承認";
+            animation: value-flash 0.9s step-end infinite;
+        }
+        /* F5.AD: parpadeo errático — duraciones no-armónicas (0.29/0.43/0.36
+           nunca sincronizan) + delays negativos (arrancan a mitad de ciclo) */
+        #magi-tri-panel[data-tri-state="voting"] .magi-shape--d1 .magi-shape__inner { animation-duration: 0.29s; animation-delay: -0.11s; }
+        #magi-tri-panel[data-tri-state="voting"] .magi-shape--d1 .magi-shape__inner::after { animation-duration: 0.29s; animation-delay: -0.11s; }
+        #magi-tri-panel[data-tri-state="voting"] .magi-shape--d2 .magi-shape__inner { animation-duration: 0.43s; animation-delay: -0.29s; }
+        #magi-tri-panel[data-tri-state="voting"] .magi-shape--d2 .magi-shape__inner::after { animation-duration: 0.43s; animation-delay: -0.29s; }
+        #magi-tri-panel[data-tri-state="voting"] .magi-shape--d3 .magi-shape__inner { animation-duration: 0.36s; animation-delay: -0.53s; }
+        #magi-tri-panel[data-tri-state="voting"] .magi-shape--d3 .magi-shape__inner::after { animation-duration: 0.36s; animation-delay: -0.53s; }
+        #magi-tri-panel[data-tri-state="voting"] .magi-shichuu {
+            color: var(--nerv-orange);
+            animation: shichuu-blink 1s step-end infinite;
+        }
+
+        /* RESULTADO: colores firmes según tema */
+        #magi-tri-panel[data-tri-state="buy"] .magi-shape__inner {
+            background: #52e691;
+        }
+        #magi-tri-panel[data-tri-state="buy"] .magi-shape__inner::after {
+            content: "承認";
+            color: #000;
+        }
+        #magi-tri-panel[data-tri-state="sell"] .magi-shape__inner {
+            background: #a41413;
+        }
+        #magi-tri-panel[data-tri-state="sell"] .magi-shape__inner::after {
+            content: "否定";
+            color: #000;
+        }
+        #magi-tri-panel[data-tri-state="cond"] .magi-shape__inner {
+            background: repeating-linear-gradient(56deg, #52e691 0 30px, #82cd68 30px 60px);
+        }
+        #magi-tri-panel[data-tri-state="cond"] .magi-shape__inner::after {
+            content: "状態";
+            color: #000;
+        }
+        #magi-tri-panel[data-tri-state="error"] .magi-shape__inner {
+            background: var(--nerv-dark-gray);
+            border: 2px solid var(--nerv-accent-red);
+        }
+        #magi-tri-panel[data-tri-state="error"] .magi-shape__inner::after {
+            content: "誤差";
+            color: var(--nerv-accent-red);
+        }
+
+        .magi-shichuu {
+            font-family: var(--font-kanji);
+            font-weight: 700;
+            font-size: clamp(1.4rem, 3vw, 2.2rem);
+            color: var(--nerv-orange);
+        }
+        .magi-voting__desc {
+            font-size: 0.72rem;
+            color: var(--nerv-white);
+        }
+
         @media (prefers-reduced-motion: reduce) {
             .magi__body .magi-cursor::after { animation: none; }
+            .magi-shape__inner, .magi-shape__inner::after, .magi-shichuu { animation: none !important; }
+            #magi-tri-panel[data-tri-state="voting"] .magi-shape__inner { background: var(--nerv-dark-gray); }
+            #magi-tri-panel[data-tri-state="voting"] .magi-shape__inner::after { content: "審議中"; color: var(--nerv-orange); font-size: 1.4rem; }
+            [data-verdict="sell"] .magi-verdict__stamp.is-sell { animation: none; }
         }
     </style>
 {% endblock %}
@@ -89,37 +458,124 @@
         </div>
 
         {% if error_line %}
-            <section class="nerv-panel mb-6">
+            <section class="nerv-panel mb-6 magi__panel-wrap" style="border-color: var(--nerv-accent-red);">
+                <div class="magi-kanji-bg"><span>誤差</span></div>
                 <header class="nerv-panel__header">
                     <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
-                    <h2 class="nerv-panel__title">SISTEMA // ERROR</h2>
-                    <span class="nerv-panel__meta">ERR-01</span>
+                    <h2 class="nerv-panel__title">MAGI // SYSTEM ERROR</h2>
+                    <span class="nerv-panel__meta">CODE:ERR · FILE:MAGI_SYS</span>
                 </header>
                 <div class="magi" style="grid-template-columns: 1fr;">
                     <div class="magi__col">
                         <div class="magi__body">{{ error_line }}</div>
-                        <div class="magi__status magi__status--rejected">RECHAZADO</div>
+                        <div class="magi__status magi__status--rejected">誤差 RECHAZADO</div>
                     </div>
                 </div>
             </section>
         {% endif %}
 
+        <!-- F5.J: triángulo MAGI persistente (arriba del form) -->
+        <section class="nerv-panel mb-6" id="magi-tri-panel" data-tri-state="{% if result %}{{ verdict_theme|default:'info' }}{% else %}standby{% endif %}">
+            <header class="nerv-panel__header">
+                <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                <h2 class="nerv-panel__title">MAGI // DELIBERACIÓN — <span id="magi-tri-ticker">{% if result %}{{ result.ticker }}{% else %}—{% endif %}</span></h2>
+                <span class="nerv-panel__meta">
+                    SESSION <span id="magi-session">{% if result %}{{ result.session_id }}{% else %}——{% endif %}</span> ·
+                    <a href="/admin/monitor/" style="color: var(--nerv-cyan); text-decoration: underline; text-underline-offset: 3px;">MONITOR ↗</a>
+                </span>
+            </header>
+            {% if result %}
+                <p class="magi-meta-line">
+                    <span class="magi-meta-name">{{ result.company_name }}</span>
+                    <span>{{ result.ticker }}</span>
+                    <span>{{ result.sector|default:"—" }}</span>
+                    <span>SIC {{ result.sic|default:"—" }}</span>
+                    <span>{{ result.exchange|default:"—" }}</span>
+                </p>
+            {% else %}
+                <p class="magi-meta-line"><span>INSERTA TICKER E INICIA LA DELIBERACIÓN</span></p>
+            {% endif %}
+            <div class="magi-tri">
+                <div class="eva-clock" id="eva-clock" aria-label="tiempo transcurrido"
+                     data-elapsed="{% if result %}{{ result.duration_ms|default:'' }}{% endif %}">
+                    <span class="eva-digit" id="eva-d0">0</span><span class="eva-digit" id="eva-d1">0</span>
+                    <span class="eva-colon">:</span>
+                    <span class="eva-digit" id="eva-d2">0</span><span class="eva-digit" id="eva-d3">0</span>
+                    <span class="eva-colon">:</span>
+                    <span class="eva-digit" id="eva-d4">0</span><span class="eva-digit" id="eva-d5">0</span>
+                </div>
+                <svg class="magi-bars" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                    <!-- centro del corte casper → centro del corte izq balthasar (28.2%,51.9)→(39.5%,41.5) -->
+                    <line class="magi-dline" x1="28.2" y1="51.9" x2="39.5" y2="41.5"/>
+                    <!-- centro del corte melchior → centro del corte der balthasar (71.8%,51.9)→(60.5%,41.5) -->
+                    <line class="magi-dline" x1="71.8" y1="51.9" x2="60.5" y2="41.5"/>
+                    <!-- casper↔melchior (horizontal, punto medio exacto 73.8%) -->
+                    <line class="magi-mline" x1="33.9" y1="73.8" x2="66.1" y2="73.8"/>
+                </svg>
+                <div class="magi-shape magi-shape--casper magi-shape--d1">
+                    <div class="magi-shape__inner">
+                        <span class="magi-shape__label">MELCHIOR • 1</span>
+                    </div>
+                </div>
+                <div class="magi-shape magi-shape--balthasar magi-shape--d2">
+                    <div class="magi-shape__inner">
+                        <span class="magi-shape__label">BALTHASAR • 2</span>
+                    </div>
+                </div>
+                <div class="magi-shape magi-shape--melchior magi-shape--d3">
+                    <div class="magi-shape__inner">
+                        <span class="magi-shape__label">CASPER • 3</span>
+                    </div>
+                </div>
+                <div class="magi-tri-status">
+                    <span class="magi-shichuu" id="magi-tri-kanji">{% if result %}{{ verdict_kanji|default:'情報' }}{% else %}審議中{% endif %}</span>
+                    <span class="magi-voting__desc" id="magi-tri-desc">{% if result %}{{ result.verdict }}{% else %}INSERTA TICKER{% endif %}</span>
+                </div>
+            </div>
+        </section>
+
+        <form method="post" class="nerv-panel mb-6 p-4 flex items-end gap-3" style="background:#000;" id="magi-form">
+            {% csrf_token %}
+            <label class="text-sm font-semibold uppercase tracking-widest" for="ticker-input">Ticker</label>
+            <input
+                id="ticker-input"
+                name="ticker"
+                required
+                maxlength="16"
+                pattern="[A-Za-z0-9.\-]{1,16}"
+                placeholder="CODE"
+                value="{{ request.POST.ticker }}"
+                class="bg-black border border-[color:var(--nerv-mid-gray)] px-3 py-2 w-40 text-center"
+                style="font-family: var(--font-mono); color: var(--nerv-lcd-green);"
+            />
+            {% component "unfold/components/button.html" with submit="1" %}
+                INICIAR DELIBERACIÓN
+            {% endcomponent %}
+            <span class="text-xs text-font-subtle ml-auto">Flujo idéntico a `manage.py evaluate` · persiste en TribunalVerdict</span>
+        </form>
+
         {% if result or replay %}
             <div id="magi-runtime"
                  data-reveal="#magi-verdict,#magi-post"
                  data-line-delay="5"
-                 data-module-pause="140">
-                <section class="nerv-panel mb-6">
+                 data-module-pause="140"
+                 data-verdict="{{ verdict_theme|default:'buy' }}">
+                <section class="nerv-panel mb-6 magi__panel-wrap">
+                    <div class="magi-kanji-bg" aria-hidden="true"><span>{{ verdict_kanji|default:'情報' }}</span></div>
                     <header class="nerv-panel__header">
                         <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
                         <h2 class="nerv-panel__title">MAGI // DELIBERACIÓN — {{ result.company_name }}{% if replay %} · REPLAY{% endif %}</h2>
-                        <span class="nerv-panel__meta">SESSION {{ result.session_id }}{% if not replay %} · {{ elapsed_ms }}ms{% endif %}</span>
+                        <span class="nerv-panel__meta">SESSION {{ result.session_id }}{% if not replay %} · {{ result.duration_ms|default:0 }}ms{% endif %}</span>
                     </header>
                     <div class="magi magi--trio">
                         {% for module in result.modules %}
                             <div class="magi__col">
                                 <div class="magi__head">
-                                    <span class="magi__name">{{ module.codename }}</span>
+                                    <span class="magi-chip magi-chip--{% if forloop.counter == 1 %}casper{% elif forloop.counter == 2 %}balthasar{% else %}melchior{% endif %}{% if 'CASPER' in module.codename %} chip-decision{% endif %}" data-magi-chip></span>
+                                    <span class="magi__idbox">
+                                        <span class="magi__name">{{ module.codename }}</span>
+                                        <span class="magi__role">{{ module.role }}</span>
+                                    </span>
                                     <span class="magi__idx">0{{ forloop.counter }}</span>
                                 </div>
                                 <div class="magi__body" data-magi-lines>{% for line in module.lines %}{{ line }}
@@ -130,15 +586,18 @@
                     </div>
                 </section>
 
-                <div class="magi-verdict is-buy" id="magi-verdict">
-                    <p class="magi-verdict__label">VEREDICTO FINAL DEL CIO</p>
-                    <p class="magi-verdict__stamp {% if 'SELL' in result.verdict %}is-sell{% elif 'BUY' in result.verdict %}is-buy{% endif %}">{{ result.verdict }}</p>
+                <div class="magi-verdict" id="magi-verdict" data-kanji="{{ verdict_kanji|default:'情報' }}">
+                    <p class="magi-verdict__label">VEREDICTO FINAL DEL CIO — {{ verdict_kanji|default:'情報' }}</p>
+                    <p class="magi-verdict__stamp {% if verdict_theme == 'sell' %}is-sell{% elif verdict_theme == 'cond' %}is-cond{% else %}is-buy{% endif %}" data-kanji="{{ verdict_kanji|default:'情報' }}">{{ result.verdict }}</p>
                     <p class="magi-verdict__meta">
                         {{ result.ticker }} · {{ result.model }}
                         {% if result.estimated_cost is not None %} · coste estimado ${{ result.estimated_cost }}{% endif %}
-                        ·
-                        <a href="/admin/panorama/empresa/{{ result.ticker }}/" style="color: var(--nerv-cyan);">PANORAMA ↗</a>
                     </p>
+                    <div class="magi-meta-grid">
+                        {% if not replay and result.duration_ms %}<span>DURACIÓN · {{ result.duration_ms }}ms</span>{% endif %}
+                        <span>MODULES · {{ result.modules|length }}/3 REPORTED</span>
+                        <a href="/admin/panorama/empresa/{{ result.ticker }}/" style="color: var(--nerv-cyan);">PANORAMA ↗</a>
+                    </div>
                     {% if replay %}
                         <p class="magi-verdict__rationale">{{ result.rationale }}</p>
                     {% else %}
@@ -151,31 +610,15 @@
             </div>
         {% endif %}
 
-        <form method="post" class="nerv-panel mb-6 p-4 flex items-end gap-3" style="background:#000;">
-            {% csrf_token %}
-            <label class="text-sm font-semibold uppercase tracking-widest" for="ticker-input">Ticker</label>
-            <input
-                id="ticker-input"
-                name="ticker"
-                required
-                maxlength="16"
-                pattern="[A-Za-z0-9.\-]{1,16}"
-                placeholder="RDDT"
-                value="{{ request.POST.ticker }}"
-                class="bg-black border border-[color:var(--nerv-mid-gray)] px-3 py-2 w-40 text-center"
-                style="font-family: var(--font-mono); color: var(--nerv-lcd-green);"
-            />
-            {% component "unfold/components/button.html" with submit="1" %}
-                INICIAR DELIBERACIÓN
-            {% endcomponent %}
-            <span class="text-xs text-font-subtle ml-auto">Flujo idéntico a `manage.py evaluate` · persiste en TribunalVerdict</span>
-        </form>
 
         <section class="nerv-panel mb-6">
             <header class="nerv-panel__header">
                 <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
                 <h2 class="nerv-panel__title">MEMORIA DEL TRIBUNAL</h2>
-                <span class="nerv-panel__meta">ÚLTIMOS VEREDICTOS</span>
+                <span class="nerv-panel__meta">
+                    ÚLTIMOS VEREDICTOS ·
+                    <a href="/admin/supply_chain/tribunalverdict/" style="color: var(--nerv-cyan); text-decoration: underline; text-underline-offset: 3px;">MEMORIA COMPLETA ↗</a>
+                </span>
             </header>
             <div class="p-4">
                 {% include "unfold/components/table.html" with table=recent_table %}
@@ -199,6 +642,8 @@
             var lineDelay = parseInt(runtime.getAttribute("data-line-delay"), 10) || 12;
             var modulePause = parseInt(runtime.getAttribute("data-module-pause"), 10) || 250;
             var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+            var verdictTheme = runtime.getAttribute("data-verdict") || "info";
+            var badContent = /WARN|\[SYSTEM FLAG/.test;
 
             var targets = reveal ? reveal.split(",") : [];
             var hidden = [];
@@ -211,13 +656,11 @@
                 });
             });
 
-            // Construye la cola de líneas por módulo (el texto llega ya renderizado).
             var queue = [];
             bodies.forEach(function (body) {
                 var raw = body.textContent;
                 var lines = raw.split("\n").filter(function (l) { return l.length; });
                 var rows = [];
-                // Densidad adaptativa: caja con poco texto → fuente mayor.
                 if (raw.length < 260) body.classList.add("magi__body--airy");
                 body.textContent = "";
                 lines.forEach(function (line) {
@@ -228,20 +671,44 @@
                 });
                 queue.push(rows);
             });
-            var stampIndex = queue.length; // tras el último módulo → veredicto
+
+            function applyTheme() {
+                var chips = runtime.querySelectorAll("[data-magi-chip]");
+                Array.prototype.forEach.call(chips, function (chip, i) {
+                    var colText = bodies[i] ? bodies[i].textContent : "";
+                    var flagged = /WARN|\[SYSTEM FLAG/.test(colText);
+                    var rejected = flagged && (verdictTheme === "sell" || verdictTheme === "error");
+                    if (rejected) chip.classList.add("is-rejected");
+                });
+            }
 
             function finishModule(index) {
                 var col = bodies[index].closest(".magi__col");
                 var status = col && col.querySelector("[data-magi-status]");
-                if (status) {
-                    status.classList.remove("magi__status--standby");
+                if (!status) return;
+                var colText = bodies[index].textContent;
+                var flagged = /WARN|\[SYSTEM FLAG/.test(colText);
+                var negative = verdictTheme === "sell" || verdictTheme === "error";
+                var rejected = flagged && negative && verdictTheme !== "buy";
+                status.classList.remove("magi__status--standby");
+                if (verdictTheme === "sell" || verdictTheme === "error" ? !rejected : false) {
+                    // veredicto negativo y columna SIN flags: reportó datos limpios → aceptada informativa
                     status.classList.add("magi__status--accepted");
                     status.textContent = "REPORTED";
+                } else if (rejected) {
+                    status.classList.add("magi__status--rejected");
+                    status.textContent = "否定 REJECTED";
+                } else {
+                    status.classList.add("magi__status--accepted");
+                    status.textContent = verdictTheme === "cond" ? "状 態 CONDITIONAL" : "承認 ACCEPTED";
                 }
+                var chip = col.querySelector("[data-magi-chip]");
+                if (chip && rejected) chip.classList.add("is-rejected");
             }
 
             function revealAll() {
                 hidden.forEach(function (el) { el.style.display = ""; });
+                applyTheme();
             }
 
             function nextLine() {
@@ -285,7 +752,6 @@
             if (reduced) {
                 queue = [];
                 revealAll();
-                // restaura estatus sin animación
                 bodies.forEach(function (_, i) { finishModule(i); });
             } else {
                 setTimeout(nextLine, 400);
@@ -293,4 +759,115 @@
         })();
         </script>
     {% endif %}
+    <script>
+    (function () {
+        "use strict";
+        var form = document.getElementById("magi-form");
+        var panel = document.getElementById("magi-tri-panel");
+        if (!form || !panel) return;
+
+        form.addEventListener("submit", function () {
+            var tickerInput = document.getElementById("ticker-input");
+            var ticker = ((tickerInput && tickerInput.value) || "").trim().toUpperCase() || "????";
+            if (!ticker || !/[A-Za-z0-9.\-]/.test(ticker)) return;
+
+            panel.dataset.triState = "voting";
+            document.getElementById("magi-tri-ticker").textContent = ticker;
+            document.getElementById("magi-tri-kanji").textContent = "審議中";
+            document.getElementById("magi-tri-desc").textContent =
+                "DELIBERANDO — " + ticker + " —";
+
+            var evaClock = document.getElementById("eva-clock");
+            var evaDigits = evaClock ? evaClock.querySelectorAll(".eva-digit") : [];
+            var t0 = Date.now();
+            var timer = setInterval(function () {
+                if (panel.dataset.triState !== "voting") { clearInterval(timer); return; }
+                var elapsed = Date.now() - t0;
+                var min = Math.floor(elapsed / 60000);
+                var sec = Math.floor((elapsed % 60000) / 1000);
+                var cc = Math.floor((elapsed % 1000) / 10);
+                // reloj 7-seg EVA (hueco superior izquierdo del triángulo)
+                if (evaDigits.length === 6) {
+                    var all = String(min).padStart(2, "0") + String(sec).padStart(2, "0") + String(cc).padStart(2, "0");
+                    for (var d = 0; d < 6; d++) evaDigits[d].textContent = all.charAt(d);
+                }
+                if (evaClock) evaClock.className = "eva-clock " + (
+                    elapsed < 60000 ? "" : elapsed < 180000 ? "eva-state-orange" : "eva-state-red"
+                );
+            }, 50);
+
+            panel.scrollIntoView({ behavior: "smooth", block: "center" });
+
+            var btn = form.querySelector("button[type=submit], input[type=submit]");
+            if (btn) btn.disabled = true;
+        });
+
+        /* F5.AC: congelar el reloj en el tiempo persistido (data-elapsed del
+           veredicto). Si no hay dato → 00:00:00 estático. */
+        (function freezeElapsed() {
+            var evaClock = document.getElementById("eva-clock");
+            if (!evaClock) return;
+            var ms = parseInt(evaClock.dataset.elapsed, 10);
+            if (!ms || ms <= 0) return;
+            var min = Math.floor(ms / 60000);
+            var sec = Math.floor((ms % 60000) / 1000);
+            var cc = Math.floor((ms % 1000) / 10);
+            var all = String(min).padStart(2, "0") + String(sec).padStart(2, "0") + String(cc).padStart(2, "0");
+            var digits = evaClock.querySelectorAll(".eva-digit");
+            for (var d = 0; d < 6; d++) digits[d].textContent = all.charAt(d);
+        })();
+    })();
+    </script>
+    <script>
+    /* F5.W: líneas conectoras auto-alineadas — recalculan los centros de
+       corte reales de cada figura. Conecta en cualquier tamaño de pantalla. */
+    (function () {
+        "use strict";
+
+        function relinkMagiBars() {
+            var tri = document.querySelector(".magi-tri");
+            var svg = tri && tri.querySelector(".magi-bars");
+            if (!tri || !svg) return;
+            var T = tri.getBoundingClientRect();
+            if (T.width < 1) return;
+
+            function fig(sel) {
+                var el = tri.querySelector(sel);
+                if (!el) return null;
+                var r = el.getBoundingClientRect();
+                return { x: r.left - T.left, y: r.top - T.top, w: r.width, h: r.height };
+            }
+
+            var c = fig(".magi-shape--casper");
+            var b = fig(".magi-shape--balthasar");
+            var m = fig(".magi-shape--melchior");
+            if (!c || !b || !m) return;
+
+            svg.setAttribute("viewBox", "0 0 " + T.width + " " + T.height);
+            var l = svg.querySelectorAll("line");
+            if (l.length < 3) return;
+
+            // cortes: casper (82.5%,22%) · balth-izq (17.5%,78.8%) · balth-der (82.5%,78.8%) · melch (17.5%,22%)
+            l[0].setAttribute("x1", (c.x + c.w * 0.825).toFixed(1));
+            l[0].setAttribute("y1", (c.y + c.h * 0.22).toFixed(1));
+            l[0].setAttribute("x2", (b.x + b.w * 0.175).toFixed(1));
+            l[0].setAttribute("y2", (b.y + b.h * 0.78).toFixed(1));
+
+            l[1].setAttribute("x1", (b.x + b.w * 0.825).toFixed(1));
+            l[1].setAttribute("y1", (b.y + b.h * 0.78).toFixed(1));
+            l[1].setAttribute("x2", (m.x + m.w * 0.175).toFixed(1));
+            l[1].setAttribute("y2", (m.y + m.h * 0.22).toFixed(1));
+
+            var midY = c.y + c.h * 0.70;
+            l[2].setAttribute("x1", (c.x + c.w).toFixed(1));
+            l[2].setAttribute("y1", midY.toFixed(1));
+            l[2].setAttribute("x2", m.x.toFixed(1));
+            l[2].setAttribute("y2", midY.toFixed(1));
+        }
+
+        relinkMagiBars();
+        window.addEventListener("resize", relinkMagiBars);
+        window.addEventListener("DOMContentLoaded", relinkMagiBars);
+    })();
+    </script>
 {% endblock %}

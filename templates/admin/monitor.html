@@ -1,0 +1,229 @@
+{% extends "admin/base_site.html" %}
+
+{% load i18n static unfold %}
+
+{% block extrastyle %}
+    {{ block.super }}
+    <style>
+        /* ---- F6.B monitor de ingesta — page-local ---- */
+
+        .kpi-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+            gap: 4px;
+        }
+        .kpi-cell {
+            background: var(--nerv-dark-gray);
+            border: 1px solid rgba(200, 200, 192, 0.18);
+            padding: 0.65rem 0.85rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.2rem;
+        }
+        .kpi-cell .m-label {
+            font-family: var(--font-mono);
+            font-size: 0.56rem;
+            letter-spacing: 0.16em;
+            text-transform: uppercase;
+            color: var(--nerv-orange);
+        }
+        .kpi-cell .m-value {
+            font-family: 'DS-Digital', var(--font-mono);
+            font-size: 2.3rem;
+            font-weight: bold;
+            line-height: 1;
+            color: #39FF14;
+            text-shadow: 0 0 7px rgba(57, 255, 20, 0.4);
+        }
+        .kpi-cell .m-sub {
+            font-family: var(--font-mono);
+            font-size: 0.56rem;
+            color: var(--nerv-mid-gray);
+        }
+        .kpi-cell.highlight-red { border-color: var(--nerv-accent-red); }
+        .kpi-cell.highlight-red .m-value {
+            color: #FF2B1D;
+            text-shadow: 0 0 7px rgba(255, 43, 29, 0.45);
+        }
+        .kpi-cell.dim-zero .m-value { color: var(--nerv-mid-gray); text-shadow: none; }
+
+        /* Ventanas acumulativas: tabla simple 3 col × (1 header + 5 ventanas) */
+        .win-grid {
+            display: grid;
+            grid-template-columns: repeat(3, minmax(120px, 220px));
+            font-family: var(--font-mono);
+            font-variant-numeric: tabular-nums;
+        }
+        .win-grid > div {
+            padding: 0.45rem 0.8rem;
+            border-bottom: 1px solid rgba(200, 200, 192, 0.12);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 1rem;
+            font-size: 0.78rem;
+        }
+        .win-grid .w-head {
+            background: var(--nerv-dark-gray);
+            color: var(--nerv-orange);
+            letter-spacing: 0.12em;
+            font-weight: 700;
+            font-size: 0.68rem;
+        }
+
+        /* Ingesta 30d */
+        .ing-grid {
+            display: flex;
+            gap: 4px;
+            flex-wrap: wrap;
+        }
+        .ing-grid .win-grid { flex: 1; }
+
+        /* Event log */
+        .evlog-rows { display: flex; flex-direction: column; }
+        .evlog-row {
+            display: grid;
+            grid-template-columns: 90px 100px 130px 80px 110px 1fr;
+            align-items: baseline;
+            gap: 0.7rem;
+            padding: 0.42rem 1rem;
+            border-left: 3px solid transparent;
+            border-bottom: 1px solid rgba(200, 200, 192, 0.09);
+            font-family: var(--font-mono);
+            font-size: 0.72rem;
+        }
+        .evlog-row.ev-BLOCKED,
+        .evlog-row.ev-CRITICAL { border-left-color: #FF2B1D; background: rgba(255, 43, 29, 0.06); }
+        .evlog-row.ev-STALE { border-left-color: #FFAA00; }
+        .evlog-row.ev-NOSTMT { border-left-color: #FFE820; }
+        .evlog-row .ev-tick {
+            color: var(--nerv-cyan);
+            font-weight: 700;
+            text-decoration: underline;
+            text-underline-offset: 3px;
+        }
+        .evlog-row .ev-state { font-weight: 700; letter-spacing: 0.08em; }
+        .evlog-row.ev-BLOCKED .ev-state,
+        .evlog-row.ev-CRITICAL .ev-state { color: #FF2B1D; }
+        .evlog-row.ev-STALE .ev-state { color: #FFAA00; }
+        .evlog-row.ev-NOSTMT .ev-state { color: #FFE820; }
+        .evlog-row .ev-dim { color: var(--nerv-mid-gray); }
+
+        /* Filtro */
+        .monitor-filter { margin-bottom: 0.6rem; }
+        .monitor-filter input {
+            background: #000;
+            border: 1px solid var(--nerv-mid-gray);
+            color: var(--nerv-lcd-green);
+            font-family: var(--font-mono);
+            padding: 0.35rem 0.7rem;
+        }
+        .monitor-filter input:focus { outline: none; border-color: var(--nerv-orange); }
+
+        @media (prefers-reduced-motion: reduce) {
+            * { animation: none !important; }
+        }
+    </style>
+{% endblock %}
+
+{% block content %}
+    {% component "unfold/components/container.html" %}
+        <div class="mb-6">
+            <h1 class="text-xl font-semibold">{{ title }}</h1>
+            <p class="text-font-subtle">F6.B — salud de ingesta por empresa · todo BD local, cero red · ventana fresca ≤ semana</p>
+        </div>
+
+        <!-- KPI tiles -->
+        <div class="kpi-grid mb-4">
+            <div class="kpi-cell"><span class="m-label">EMPRESAS</span><span class="m-value">{{ kpis.total }}</span><span class="m-sub">en catálogo</span></div>
+            <div class="kpi-cell {% if not kpis.ok %}dim-zero{% endif %}"><span class="m-label">OK</span><span class="m-value">{{ kpis.ok }}</span><span class="m-sub">precios ≤ sem</span></div>
+            <div class="kpi-cell {% if kpis.stale %}highlight-red{% endif %}"><span class="m-label">STALE</span><span class="m-value">{{ kpis.stale }}</span><span class="m-sub">&gt; trimestre</span></div>
+            <div class="kpi-cell {% if kpis.nostmt %}highlight-red{% endif %}"><span class="m-label">SIN BALANCE</span><span class="m-value">{{ kpis.nostmt }}</span><span class="m-sub">XBRL FY ausente</span></div>
+            <div class="kpi-cell {% if kpis.critical %}highlight-red{% endif %}"><span class="m-label">CRÍTICAS</span><span class="m-value">{{ kpis.critical }}</span><span class="m-sub">sin precios o &gt;año</span></div>
+            <div class="kpi-cell {% if kpis.blocked %}highlight-red{% endif %}"><span class="m-label">BLOQUEADAS</span><span class="m-value">{{ kpis.blocked }}</span><span class="m-sub">ledger estructural</span></div>
+        </div>
+
+        <!-- Ventanas acumulativas -->
+        <section class="nerv-panel mb-6">
+            <header class="nerv-panel__header">
+                <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                <h2 class="nerv-panel__title">RECENTED WINDOWS — ACUMULATIVO POR EMPRESA</h2>
+                <span class="nerv-panel__meta">SEMANA · MES · TRIMESTRE · SEMESTRE · AÑO</span>
+            </header>
+            <div class="win-grid p-3">
+                <div class="w-head">VENTANA</div><div class="w-head">CON PRECIO ≤</div><div class="w-head">CON BALANCE FY ≤</div>
+                {% for w in windows %}
+                    <div>{{ w.label|upper }}</div>
+                    <div style="color:#39FF14;font-weight:700;">{{ w.prices }}</div>
+                    <div style="color:#39FF14;font-weight:700;">{{ w.stmts }}</div>
+                {% endfor %}
+                <div>SIN DATOS NUNCA</div>
+                <div style="color:#FF2B1D;font-weight:700;">{{ gaps.no_prices }}</div>
+                <div style="color:#FF2B1D;font-weight:700;">{{ gaps.no_balance }}</div>
+            </div>
+        </section>
+
+        <!-- Ingesta 30d -->
+        <section class="nerv-panel mb-6">
+            <header class="nerv-panel__header">
+                <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                <h2 class="nerv-panel__title">INGESTA SEMANAL</h2>
+                <span class="nerv-panel__meta">FILINGS · PUNTOS DE PRECIO · 7D</span>
+            </header>
+            <div class="p-3 ing-grid">
+                <div class="win-grid" style="grid-template-columns: auto auto;">
+                    <div>FILINGS INGERIDOS</div><div style="color:#39FF14;font-weight:700;">{{ ingestion_week.filings }}</div>
+                    <div>PUNTOS DE PRECIO</div><div style="color:#39FF14;font-weight:700;">{{ ingestion_week.prices }}</div>
+                </div>
+            </div>
+            </div>
+        </section>
+
+        <!-- Alertas -->
+        {% if alerts %}
+            <section class="nerv-panel mb-6">
+                <header class="nerv-panel__header">
+                    <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                    <h2 class="nerv-panel__title">ALERTAS DE INGESTA</h2>
+                    <span class="nerv-panel__meta">MOSTRANDO {{ table_shown|length }} DE {{ kpis.total|add:kpis.blocked }} · FILTRA POR TICKER</span>
+                </header>
+                <div class="monitor-filter px-4 pt-3">
+                    <input id="monitor-filter-input" type="text" placeholder="filtrar por ticker…" autocomplete="off"/>
+                </div>
+                <div class="evlog-rows pb-2" id="evlog-rows" style="max-height: 460px; overflow-y: auto;">
+                    {% for a in table_shown %}
+                        <div class="evlog-row ev-{{ a.state }}">
+                            <a class="ev-tick" href="/admin/panorama/empresa/{{ a.ticker }}/">{{ a.ticker }}</a>
+                            <span class="ev-state">{{ a.state }}</span>
+                            <span class="ev-dim">últ. precio {{ a.last_price }}</span>
+                            <span>{% if a.price_age != '—' %}{{ a.price_age }}d{% else %}nunca{% endif %}</span>
+                            <span class="ev-dim">bal {{ a.last_balance }}</span>
+                            <span class="ev-msg">{% if a.reason %}{{ a.reason }}{% elif a.state == 'NOSTMT' %}sin balance FY · precios presentes{% else %}precios fuera del trimestre{% endif %} → <a href="/admin/panorama/empresa/{{ a.ticker }}/" style="color:var(--nerv-cyan)">PANORAMA ↗</a></span>
+                        </div>
+                    {% endfor %}
+                    {% if hidden_count %}
+                        <div style="padding: 0.5rem 1rem; font-family: var(--font-mono); font-size: 0.65rem; color: var(--nerv-mid-gray);">…Y {{ hidden_count }} EMPRESAS MÁS — USA EL FILTRO O MEMORIA COMPLETA</div>
+                    {% endif %}
+                </div>
+            </section>
+        {% endif %}
+    {% endcomponent %}
+{% endblock %}
+
+{% block footer %}
+    <script>
+    /* F6.B: filtro client-side por ticker sobre las alertas */
+    (function () {
+        "use strict";
+        var input = document.getElementById("monitor-filter-input");
+        if (!input) return;
+        input.addEventListener("input", function () {
+            var q = this.value.trim().toUpperCase();
+            document.querySelectorAll(".evlog-row").forEach(function (row) {
+                row.style.display =
+                    !q || row.textContent.toUpperCase().includes(q) ? "" : "none";
+            });
+        });
+    })();
+    </script>
+{% endblock %}

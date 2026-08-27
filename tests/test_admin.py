@@ -90,7 +90,7 @@ def test_dashboard_renders(client: Client, db, admin_user: User) -> None:
     assert "AAPL" in content
     assert "150.25" in content  # sin precio de mercado → valuado a coste medio
     assert "Abrir Teable" in content
-    assert "http://localhost:8081" in content
+    assert "http://localhost:8603" in content
 
 
 def test_dashboard_empty_portfolio_message(client: Client, db, admin_user: User) -> None:

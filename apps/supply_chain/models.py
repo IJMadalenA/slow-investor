@@ -91,6 +91,9 @@ class TribunalVerdict(TimeStampedUUIDModel):
     devil_report = models.TextField(blank=True)
     model = models.CharField(max_length=64, blank=True)
     estimated_cost = models.DecimalField(max_digits=10, decimal_places=4, default=0)
+    duration_ms = models.PositiveBigIntegerField(
+        null=True, blank=True
+    )  # F5.AC: tiempo real de la deliberación (para el reloj EVA congelado)
 
     class Meta:
         ordering = ["-created_at"]

@@ -116,10 +116,15 @@ def test_evaluate_now_happy_path_maps_modules_and_persists(monkeypatch) -> None:
 
     recorded = {}
 
-    def fake_record(result, source: str):
+    def fake_record(result, source: str, duration_ms=None):
         recorded["source"] = source
         recorded["result"] = result
-        return SimpleNamespace(model="grok-4-fast", estimated_cost=Decimal("0.004"))
+        return SimpleNamespace(
+            model="grok-4-fast",
+            estimated_cost=Decimal("0.004"),
+            duration_ms=1200,
+            pk="0123456789abcdef0123456789abcdef",
+        )
 
     monkeypatch.setattr(evaluation, "run_tribunal", fake_run)
     monkeypatch.setattr(evaluation.verdict_store, "record_verdict", fake_record)
@@ -209,7 +214,12 @@ def test_evaluate_now_rddt_shape_survives_dead_dividend_provider(
     monkeypatch.setattr(
         evaluation.verdict_store,
         "record_verdict",
-        lambda result, source: SimpleNamespace(model=result.model, estimated_cost=None),
+        lambda result, source, duration_ms=None: SimpleNamespace(
+            model=result.model,
+            estimated_cost=None,
+            duration_ms=duration_ms,
+            pk="0123456789abcdef0123456789abcdef",
+        ),
     )
 
     out = evaluation.evaluate_now("rddt")
@@ -253,7 +263,12 @@ def test_evaluate_now_conclusion_failure_degrades_to_rationale(monkeypatch) -> N
     monkeypatch.setattr(
         evaluation.verdict_store,
         "record_verdict",
-        lambda result, source: SimpleNamespace(model=result.model, estimated_cost=None),
+        lambda result, source, duration_ms=None: SimpleNamespace(
+            model=result.model,
+            estimated_cost=None,
+            duration_ms=duration_ms,
+            pk="0123456789abcdef0123456789abcdef",
+        ),
     )
 
     out = evaluation.evaluate_now("degr")

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 from typing import Any
 
 from apps.core.services import pipeline
@@ -165,12 +166,14 @@ def evaluate_now(ticker: str, model: str | None = None) -> dict[str, Any]:
     sentiment_score, sentiment_line = collect_sentiment(company)
 
     previous = silence_transport_logs()
+    start_ns = time.perf_counter_ns()
     try:
         result = run_tribunal(symbol, model=model)
     finally:
         restore_log_levels(previous)
+    duration_ms = (time.perf_counter_ns() - start_ns) // 1_000_000
 
-    row = verdict_store.record_verdict(result, source="evaluate")
+    row = verdict_store.record_verdict(result, source="evaluate", duration_ms=duration_ms)
     quant_lines = [
         f"OBJETIVO: {company.name or symbol} · {symbol}",
         *metrics_lines(company),
@@ -232,8 +235,13 @@ def evaluate_now(ticker: str, model: str | None = None) -> dict[str, Any]:
     return {
         "ticker": symbol,
         "company_name": company.name or symbol,
+        "sector": company.sector or "",
+        "sic": company.sic or "",
+        "exchange": company.exchange or "",
         "verdict": result.verdict,
         "rationale": result.rationale,
+        "duration_ms": row.duration_ms if row is not None else duration_ms,
+        "verdict_pk": str(row.pk) if row is not None else None,
         "model": (row.model if row else None) or result.model or "",
         "estimated_cost": (
             float(row.estimated_cost)

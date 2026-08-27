@@ -1,0 +1,272 @@
+{% extends "admin/base_site.html" %}
+
+{% load i18n static unfold %}
+
+{% block extrastyle %}
+    {{ block.super }}
+    <style>
+        /* ---- F6.A rendimiento del Tribunal — page-local ---- */
+        .kpi-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+            gap: 4px;
+        }
+        .kpi-cell {
+            background: var(--nerv-dark-gray);
+            border: 1px solid rgba(200, 200, 192, 0.18);
+            padding: 0.65rem 0.85rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.2rem;
+        }
+        .kpi-cell .m-label {
+            font-family: var(--font-mono);
+            font-size: 0.56rem;
+            letter-spacing: 0.16em;
+            text-transform: uppercase;
+            color: var(--nerv-orange);
+        }
+        .kpi-cell .m-value {
+            font-family: 'DS-Digital', var(--font-mono);
+            font-size: 2.3rem;
+            font-weight: bold;
+            line-height: 1;
+            color: #39FF14;
+            text-shadow: 0 0 7px rgba(57, 255, 20, 0.4);
+        }
+        .kpi-cell .m-sub {
+            font-family: var(--font-mono);
+            font-size: 0.56rem;
+            color: var(--nerv-mid-gray);
+        }
+        .kpi-cell.dim-zero .m-value { color: var(--nerv-mid-gray); text-shadow: none; }
+
+        /* Oracle cards (port gildo magi-oracle): scorecard por fuente */
+        .oracle-row {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+            gap: 4px;
+        }
+        .oracle-card {
+            background: var(--nerv-dark-gray);
+            border: 1px solid rgba(200, 200, 192, 0.18);
+            padding: 0.8rem 1rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.35rem;
+        }
+        .oracle-card .oc-head {
+            display: flex;
+            align-items: center;
+            gap: 0.45rem;
+        }
+        .oracle-card .led {
+            width: 6px; height: 6px; border-radius: 50%;
+            display: inline-block;
+        }
+        .led-green { background: #39FF14; box-shadow: 0 0 4px #39FF14; }
+        .led-red   { background: #FF2B1D; box-shadow: 0 0 4px #FF2B1D; }
+        .led-gray  { background: var(--nerv-mid-gray); }
+        .oracle-card .oc-name {
+            font-family: var(--font-display);
+            font-size: 0.82rem;
+            font-weight: 700;
+            letter-spacing: 0.14em;
+            text-transform: uppercase;
+            color: var(--nerv-orange);
+        }
+        .oracle-card .oc-nums {
+            font-family: var(--font-mono);
+            font-size: 0.72rem;
+            color: var(--nerv-white);
+        }
+        .oracle-card .oc-alpha { color: #39FF14; }
+        .oracle-card .oc-alpha.neg { color: #FF2B1D; }
+        .oracle-card .oc-status {
+            align-self: flex-end;
+            font-family: var(--font-display);
+            font-size: 0.78rem;
+            font-weight: 700;
+            letter-spacing: 0.14em;
+        }
+        .oc-status.hit  { color: #39FF14; }
+        .oc-status.miss { color: #FF2B1D; }
+        .oc-status.none { color: var(--nerv-mid-gray); }
+
+        /* Empty state */
+        .perf-empty {
+            border: 1px dashed var(--nerv-mid-gray);
+            background: var(--nerv-dark-gray);
+            padding: 1.4rem 1.6rem;
+            font-family: var(--font-mono);
+            font-size: 0.78rem;
+            color: var(--nerv-white);
+            line-height: 1.7;
+        }
+        .perf-empty .pe-title {
+            color: var(--nerv-orange);
+            font-family: var(--font-display);
+            font-size: 1rem;
+            letter-spacing: 0.16em;
+        }
+
+        /* Tablas compactas */
+        .perf-table { width: 100%; }
+        .perf-table th {
+            font-family: var(--font-mono);
+            font-size: 0.56rem;
+            letter-spacing: 0.16em;
+            text-transform: uppercase;
+            color: var(--nerv-orange);
+            text-align: left;
+            padding: 0.35rem 0.8rem;
+            border-bottom: 1px solid var(--nerv-mid-gray);
+        }
+        .perf-table td {
+            font-family: var(--font-mono);
+            font-size: 0.74rem;
+            padding: 0.3rem 0.8rem;
+            border-bottom: 1px solid rgba(200, 200, 192, 0.09);
+            color: var(--nerv-white);
+            font-variant-numeric: tabular-nums;
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            * { animation: none !important; }
+        }
+    </style>
+{% endblock %}
+
+{% block content %}
+    {% component "unfold/components/container.html" %}
+        <div class="mb-6">
+            <h1 class="text-xl font-semibold">{{ title }}</h1>
+            <p class="text-font-subtle">F6.A — rendimiento histórico del Tribunal · horizonte de medición {{ horizon_months }} meses · solo MATURED con alpha</p>
+        </div>
+
+        <!-- KPI tiles -->
+        <div class="kpi-grid mb-4">
+            <div class="kpi-cell"><span class="m-label">MADURADOS</span><span class="m-value">{{ matured_n }}</span><span class="m-sub">outcomes medidos</span></div>
+            <div class="kpi-cell {% if not global_card.hit_rate_pct %}dim-zero{% endif %}"><span class="m-label">HIT RATE</span><span class="m-value">{% if global_card.hit_rate_pct is not None %}{{ global_card.hit_rate_pct }}%{% else %}—{% endif %}</span><span class="m-sub">global · {{ global_card.n }} medidos</span></div>
+            <div class="kpi-cell"><span class="m-label">ALFA MEDIANO</span><span class="m-value">{% if global_card.median_alpha_pct is not None %}{{ global_card.median_alpha_pct }}%{% else %}—{% endif %}</span><span class="m-sub">vs universo local</span></div>
+            <div class="kpi-cell"><span class="m-label">PENDIENTES</span><span class="m-value">{{ pending_n }}</span><span class="m-sub">en horizonte 6m</span></div>
+            <div class="kpi-cell"><span class="m-label">PRÓXIMA MED.</span><span class="m-value" style="font-size:1.15rem;">{{ next_due|default:"—" }}</span><span class="m-sub">fecha estimada</span></div>
+        </div>
+
+        {% if pending_n %}
+            <section class="nerv-panel mb-6">
+                <header class="nerv-panel__header">
+                    <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                    <h2 class="nerv-panel__title">PRÓXIMAS MADURACIONES</h2>
+                    <span class="nerv-panel__meta">{{ pending_n }} PENDIENTES · HORIENTE 6M</span>
+                </header>
+                <div class="p-3">
+                    <table class="perf-table">
+                        <thead><tr><th>TICKER</th><th>VEREDICTO</th><th>DELIBERACIÓN</th><th>MADURA EST.</th></tr></thead>
+                        <tbody>
+                            {% for r in pend_rows %}
+                                <tr>
+                                    <td><a href="/admin/panorama/empresa/{{ r.ticker }}/" style="color: var(--nerv-cyan); text-decoration: underline; text-underline-offset: 3px;">{{ r.ticker }}</a></td>
+                                    <td>{{ r.verdict }}</td>
+                                    <td>{{ r.base }}</td>
+                                    <td style="color:#39FF14;">{{ r.due }}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        {% endif %}
+
+        {% if empty %}
+            <section class="nerv-panel mb-6">
+                <header class="nerv-panel__header">
+                    <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                    <h2 class="nerv-panel__title">SIN OUTCOMES MADURADOS</h2>
+                    <span class="nerv-panel__meta">HORIZONTE 6 MESES</span>
+                </header>
+                <div class="perf-empty">
+                    <span class="pe-title">MODO ESPERA — 対待</span><br>
+                    Los veredictos se miden contra el mercado 6 meses después de su
+                    fecha. La primera medición estimada es
+                    <span style="color:#39FF14;font-weight:700;">{{ next_due|default:"—" }}</span>.<br>
+                    El scoring diario corre vía n8n o CLI: <span style="color:var(--nerv-cyan);">manage.py score_verdicts</span>
+                </div>
+            </section>
+        {% endif %}
+
+        {% if oracle_sources %}
+            <section class="nerv-panel mb-6">
+                <header class="nerv-panel__header">
+                    <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                    <h2 class="nerv-panel__title">ORACLE SCORECARD — POR FUENTE</h2>
+                    <span class="nerv-panel__meta">HIT ≥ 50% = VERDE</span>
+                </header>
+                <div class="oracle-row p-3">
+                    {% for s in oracle_sources %}
+                        <div class="oracle-card">
+                            <div class="oc-head">
+                                <span class="led {% if s.led == 'green' %}led-green{% elif s.led == 'red' %}led-red{% else %}led-gray{% endif %}"></span>
+                                <span class="oc-name">{{ s.name }}</span>
+                            </div>
+                            <div class="oc-nums">N = {{ s.n }} · HITS = {{ s.hits }} · RATE = {{ s.hit_rate }}%</div>
+                            <div class="oc-nums">ALFA MED = {% if s.alpha is not None %}{{ s.alpha }}%{% else %}—{% endif %}</div>
+                            <span class="oc-status {% if s.status == 'HIT' %}hit{% elif s.status == 'MISS' %}miss{% else %}none{% endif %}">{{ s.status }}</span>
+                        </div>
+                    {% endfor %}
+                </div>
+            </section>
+        {% endif %}
+
+        {% if levels_svg or by_level_rows %}
+            <section class="nerv-panel mb-6">
+                <header class="nerv-panel__header">
+                    <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                    <h2 class="nerv-panel__title">POR NIVEL DE VEREDICTO</h2>
+                    <span class="nerv-panel__meta">HIT RATE %</span>
+                </header>
+                <div class="p-3" style="display:flex; gap:1.5rem; flex-wrap:wrap; align-items:flex-start;">
+                    {% if levels_svg %}<div>{{ levels_svg|safe }}</div>{% endif %}
+                    {% if by_level_rows %}
+                        <table class="perf-table" style="flex:1; min-width:18rem;">
+                            <thead><tr><th>NIVEL</th><th>N</th><th>HITS</th><th>RATE %</th><th>ALFA MED</th></tr></thead>
+                            <tbody>
+                                {% for r in by_level_rows %}
+                                    <tr>
+                                        <td>{{ r.level }}</td><td>{{ r.n }}</td><td>{{ r.hits }}</td>
+                                        <td style="color:#39FF14;">{{ r.hit_rate|default:"—" }}</td>
+                                        <td>{% if r.alpha is not None %}{{ r.alpha }}%{% else %}—{% endif %}</td>
+                                    </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    {% endif %}
+                </div>
+            </section>
+        {% endif %}
+
+        {% if by_model_rows %}
+            <section class="nerv-panel mb-6">
+                <header class="nerv-panel__header">
+                    <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                    <h2 class="nerv-panel__title">POR MODELO LLM</h2>
+                    <span class="nerv-panel__meta">{{ by_model_rows|length }} MODELOS</span>
+                </header>
+                <div class="p-3">
+                    <table class="perf-table">
+                        <thead><tr><th>MODELO</th><th>N</th><th>HIT RATE %</th><th>ALFA MED</th></tr></thead>
+                        <tbody>
+                            {% for r in by_model_rows %}
+                                <tr>
+                                    <td>{{ r.name }}</td><td>{{ r.n }}</td>
+                                    <td>{% if r.hit_rate is not None %}{{ r.hit_rate }}%{% else %}—{% endif %}</td>
+                                    <td>{% if r.alpha is not None %}{{ r.alpha }}%{% else %}—{% endif %}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        {% endif %}
+    {% endcomponent %}
+{% endblock %}

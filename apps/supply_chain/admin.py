@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from django.contrib import admin
 from unfold.admin import TabularInline
+from unfold.contrib.filters.admin import ChoicesDropdownFilter
 from unfold.decorators import display
 
 from apps.core.admin import ReadOnlyModelAdmin
@@ -132,7 +133,10 @@ class TribunalVerdictAdmin(ReadOnlyModelAdmin):
         "created_at",
     )
     # ponytail: sin filtro de created_at — date_hierarchy ya lo cubre.
-    list_filter = ("verdict", "source")
+    list_filter = (
+        ("verdict", ChoicesDropdownFilter),
+        "source",
+    )
     search_fields = ("company__ticker", "rationale")
     ordering = ("-created_at",)
     date_hierarchy = "created_at"

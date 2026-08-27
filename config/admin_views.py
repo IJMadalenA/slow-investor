@@ -13,11 +13,11 @@ from __future__ import annotations
 
 import logging
 import math
-import time
 from datetime import date
 from typing import Any
 
 from django.contrib import admin
+from django.db.models import Exists, Max, OuterRef, Q
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, render
 from django.utils import timezone
@@ -31,11 +31,13 @@ from apps.fundamentals.services.trends import quality_trends
 from apps.market.models import DailyPrice
 from apps.market.services.calendar import upcoming_events
 from apps.market.services.radar import sector_rotation, sweep_compare
-from apps.supply_chain.models import Extraction
+from apps.portfolio.models import Position
+from apps.supply_chain.models import CustomerMention, Extraction, SupplierMention
 
 logger = logging.getLogger(__name__)
 
-TEABLE_URL = "http://localhost:8081"
+# ponytail: host-port del esquema 86xx (compose); cambiar ahí si se mueve
+TEABLE_URL = "http://localhost:8603"
 SPARK_DAYS = 180
 CALENDAR_DAYS_AHEAD = 45
 
@@ -568,7 +570,8 @@ def bars_svg(
             'stroke-width="1.5" stroke-dasharray="4 4"/>'
         )
     for i, v in enumerate(clean):
-        h = round((v / vmax) * chart_h, 1)
+        # clamp: valores negativos → altura 0 (rect inválido en SVG si es negativo)
+        h = max(0.0, round((v / vmax) * chart_h, 1))
         x = round(i * slot + 1, 1)
         parts.append(
             f'<rect x="{x}" y="{chart_h - h}" width="{round(bar_w, 1)}" height="{h}" '
@@ -735,11 +738,249 @@ def company_detail(request: HttpRequest, ticker: str) -> HttpResponse:
     )
 
 
-def _recent_verdicts_table(limit: int = 8) -> dict[str, Any]:
+MONITOR_WINDOWS = (
+    ("semana", 7),
+    ("mes", 31),
+    ("trimestre", 92),
+    ("semestre", 183),
+    ("año", 365),
+)
+
+
+def _monitor_payload() -> dict[str, Any]:
+    """F6.B: salud de ingesta por empresa — todo BD local, cero red.
+
+    Ventanas acumulativas (una empresa con precios de ayer cuenta en todas
+    las ventanas hasta su antigüedad). Severidad: BLOCKED > CRITICAL
+    (sin precios o sin balance) > STALE (>trimestre) > NOSTMT > OK.
+    """
+    from datetime import timedelta
+
+    from apps.filings.models import Company, Filing, IngestionBlock
+    from apps.market.models import DailyPrice
+    from apps.nlp.models import CompanySentiment
+
+    today = date.today()
+    sentiment_for = CompanySentiment.objects.filter(company=OuterRef("pk"))
+    rows = list(
+        Company.objects.annotate(
+            last_price=Max("daily_prices__trade_date"),
+            last_balance=Max(
+                "statements__period_end",
+                filter=Q(statements__statement_type="balance"),
+            ),
+            has_sentiment=Exists(sentiment_for),
+        ).values(
+            "ticker",
+            "name",
+            "sector",
+            "exchange",
+            "last_price",
+            "last_balance",
+            "has_sentiment",
+        )
+    )
+    blocks = {b["ticker"]: b["reason"] for b in IngestionBlock.objects.values("ticker", "reason")}
+
+    def age_days(d):
+        return (today - d).days if d else None
+
+    alerts = []
+    windows_prices = {name: 0 for name, _ in MONITOR_WINDOWS}
+    windows_stmts = {name: 0 for name, _ in MONITOR_WINDOWS}
+    gaps = {"no_prices": 0, "no_balance": 0, "no_sentiment": 0}
+    table_rows = []
+    n_ok = 0
+
+    for r in rows:
+        ticker = r["ticker"]
+        p_age = age_days(r["last_price"])
+        b_age = age_days(r["last_balance"])
+        if not r["has_sentiment"]:
+            gaps["no_sentiment"] += 1
+        if p_age is None:
+            gaps["no_prices"] += 1
+        if b_age is None:
+            gaps["no_balance"] += 1
+
+        for name, days in MONITOR_WINDOWS:
+            if p_age is not None and p_age <= days:
+                windows_prices[name] += 1
+            if b_age is not None and b_age <= days:
+                windows_stmts[name] += 1
+
+        blocked_reason = blocks.get(ticker)
+        if blocked_reason:
+            state = "BLOCKED"
+        elif p_age is None or p_age > MONITOR_WINDOWS[4][1]:
+            state = "CRITICAL"
+        elif p_age > MONITOR_WINDOWS[2][1]:
+            state = "STALE"
+        elif b_age is None:
+            state = "NOSTMT"
+        else:
+            state = "OK"
+            n_ok += 1
+
+        entry = {
+            "ticker": ticker,
+            "company_name": r["name"] or ticker,
+            "state": state,
+            "severity": {"BLOCKED": 0, "CRITICAL": 1, "STALE": 2, "NOSTMT": 3}.get(state, 4),
+            "reason": f"bloqueo estructural: {blocked_reason}" if blocked_reason else "",
+            "sector": r["sector"] or "—",
+            "exchange": r["exchange"] or "—",
+            "last_price": r["last_price"].isoformat() if r["last_price"] else "—",
+            "price_age": str(p_age) if p_age is not None else "—",
+            "last_balance": r["last_balance"].isoformat() if r["last_balance"] else "—",
+        }
+        alerts.append(entry)
+        if state != "OK":
+            table_rows.append(entry)
+
+    alerts.sort(key=lambda e: e["severity"])
+    return {
+        "kpis": {
+            "total": len(rows),
+            "ok": n_ok,
+            "stale": sum(1 for a in alerts if a["state"] == "STALE"),
+            "nostmt": sum(1 for a in alerts if a["state"] == "NOSTMT"),
+            "critical": sum(1 for a in alerts if a["state"] == "CRITICAL"),
+            "blocked": sum(1 for a in alerts if a["state"] == "BLOCKED"),
+        },
+        "alerts": alerts,
+        "table_rows": table_rows,
+        "windows": [
+            {"label": label, "prices": windows_prices[label], "stmts": windows_stmts[label]}
+            for label, _ in MONITOR_WINDOWS
+        ],
+        "gaps": gaps,
+        "ingestion_week": {
+            "filings": Filing.objects.filter(
+                created_at__gte=timezone.now() - timedelta(days=7)
+            ).count(),
+            "prices": DailyPrice.objects.filter(trade_date__gte=today - timedelta(days=7)).count(),
+        },
+    }
+
+
+def monitor_view(request: HttpRequest) -> HttpResponse:
+    """F6.B: salud operativa de ingesta — diagnóstico local, cero red."""
+    payload = _monitor_payload()
+    context: dict[str, Any] = {
+        "title": "MONITOR",
+        **payload,
+    }
+    return render(request, "admin/monitor.html", _ctx(request, **context))
+
+
+def performance_view(request: HttpRequest) -> HttpResponse:
+    """F6.A: rendimiento histórico del Tribunal — scorecard por fuente,
+    nivel y modelo + próximas maduraciones. Solo lectura de BD local."""
+    from apps.supply_chain.models import VerdictOutcome
+    from apps.supply_chain.services.outcomes import (
+        DEFAULT_HORIZON_MONTHS,
+        add_months,
+        build_scorecard,
+    )
+
+    card = build_scorecard()
+    pending_qs = (
+        VerdictOutcome.objects.filter(status=VerdictOutcome.Status.PENDING)
+        .select_related("verdict__company")
+        .order_by("verdict__created_at")
+    )
+    pending_n = pending_qs.count()
+    matured_n = VerdictOutcome.objects.filter(status=VerdictOutcome.Status.MATURED).count()
+
+    pend_rows = [
+        {
+            "ticker": o.verdict.company.ticker,
+            "verdict": o.verdict.verdict,
+            "base": (o.verdict.created_at.date().isoformat()),  # fecha de la deliberación
+            "due": add_months(
+                timezone.localtime(o.verdict.created_at).date(),
+                DEFAULT_HORIZON_MONTHS,
+            ).isoformat(),
+        }
+        for o in pending_qs[:12]
+    ]
+    next_due = min((r["due"] for r in pend_rows), default=None)
+
+    level_order = ["STRONG_BUY", "BUY", "SPECULATIVE_BUY", "WEAK_SELL", "SELL", "TOXIC"]
+    by_level = card.get("by_verdict_level", {})
+    present = [lv for lv in level_order if by_level.get(lv, {}).get("hit_rate_pct") is not None]
+    levels_svg = ""
+    if present:
+        levels_svg = bars_svg(
+            [by_level[lv]["hit_rate_pct"] or 0 for lv in present],
+            labels=[lv[:6] for lv in present],
+            width=360,
+            height=110,
+        )
+
+    oracle_sources = [
+        {
+            "name": src,
+            "n": d["n"],
+            "hits": d["hits"],
+            "hit_rate": d["hit_rate_pct"],
+            "alpha": d["median_alpha_pct"],
+            "led": "green"
+            if (d["hit_rate_pct"] or 0) >= 50
+            else "red"
+            if d["hit_rate_pct"] is not None
+            else "gray",
+            "status": "HIT"
+            if (d["hit_rate_pct"] or 0) >= 50
+            else "MISS"
+            if d["hit_rate_pct"] is not None
+            else "—",
+        }
+        for src, d in (card.get("by_source") or {}).items()
+        if d.get("n")
+    ]
+    oracle_sources.sort(key=lambda x: -int(x["n"] or 0))
+
+    by_model_rows = [
+        {"name": mdl, "n": d["n"], "hit_rate": d["hit_rate_pct"], "alpha": d["median_alpha_pct"]}
+        for mdl, d in (card.get("by_model") or {}).items()
+        if d.get("n")
+    ]
+
+    context: dict[str, Any] = {
+        "title": "RENDIMIENTO",
+        "horizon_months": DEFAULT_HORIZON_MONTHS,
+        "global_card": card,
+        "empty": matured_n == 0,
+        "matured_n": matured_n,
+        "pending_n": pending_n,
+        "next_due": next_due,
+        "oracle_sources": oracle_sources,
+        "levels_svg": levels_svg,
+        "by_level_rows": [
+            {
+                "level": lv,
+                "n": by_level[lv]["n"],
+                "hits": by_level[lv]["hits"],
+                "hit_rate": by_level[lv]["hit_rate_pct"],
+                "alpha": by_level[lv]["median_alpha_pct"],
+            }
+            for lv in present
+        ],
+        "by_model_rows": by_model_rows,
+        "pend_rows": pend_rows,
+    }
+    return render(request, "admin/performance.html", _ctx(request, **context))
+
+
+def _recent_verdicts_table(limit: int = 20) -> dict[str, Any]:
+    from django.urls import reverse
+
     from apps.supply_chain.models import TribunalVerdict
 
     rows = TribunalVerdict.objects.select_related("company").order_by("-created_at")[:limit]
-    headers = ["Ticker", "Veredicto", "Fuente", "Fecha"]
+    headers = ["Ticker", "Empresa", "Veredicto", "Fuente", "Fecha"]
     body: list[list[dict[str, str] | str]] = []
     for v in rows:
         verdict_cell = {
@@ -748,9 +989,19 @@ def _recent_verdicts_table(limit: int = 8) -> dict[str, Any]:
             if "BUY" in v.verdict and "SELL" not in v.verdict
             else "font-semibold text-red-600",
         }
+        panorama_url = reverse("panorama_company", args=[v.company.ticker])
+        company_name = v.company.name or "—"
+        ticker_link = format_html(
+            '<a href="{}" style="color: var(--nerv-cyan);'
+            " text-decoration: underline;"
+            ' text-underline-offset: 3px;">{}</a>',
+            panorama_url,
+            v.company.ticker,
+        )
         body.append(
             [
-                v.company.ticker,
+                ticker_link,
+                {"content": company_name, "class": "text-white"},
                 verdict_cell,
                 v.source,
                 timezone.localtime(v.created_at).strftime("%Y-%m-%d %H:%M"),
@@ -796,10 +1047,13 @@ def _replay_result(verdict_pk: str) -> dict[str, Any] | None:
         ],
         "RESUMEN DE DECISIÓN": conclusion_lines,
     }
-    session_ts = timezone.localtime(row.created_at).strftime("%Y%m%d-%H%M")
+    session_ts = str(row.pk)[:8]
     return {
         "ticker": row.company.ticker,
         "company_name": row.company.name or row.company.ticker,
+        "sector": row.company.sector or "",
+        "sic": row.company.sic or "",
+        "exchange": row.company.exchange or "",
         "verdict": row.verdict,
         "rationale": row.rationale,
         "conclusion": "\n".join(conclusion_lines),
@@ -807,6 +1061,7 @@ def _replay_result(verdict_pk: str) -> dict[str, Any] | None:
         "estimated_cost": float(row.estimated_cost) if row.estimated_cost is not None else None,
         "verdict_pk": str(row.pk),
         "session_id": session_ts,
+        "duration_ms": row.duration_ms,
         "modules": [
             {"codename": codename, "role": role, "lines": module_reports[role]}
             for codename, role in MAGI_REPLAY_ROLES
@@ -818,7 +1073,6 @@ def evaluate_view(request: HttpRequest) -> HttpResponse:
     """Vista MAGI (F53.A): lanza el Tribunal síncronamente y reproduce la
     deliberación con replay typewriter. `?verdict=<pk>` re-muestra una
     ejecución histórica en modo REPLAY (estático desde TribunalVerdict)."""
-    import random
 
     context: dict[str, Any] = {
         "title": "Evaluar",
@@ -838,7 +1092,6 @@ def evaluate_view(request: HttpRequest) -> HttpResponse:
 
     if request.method == "POST":
         ticker = (request.POST.get("ticker") or "").strip()
-        start_ns = time.perf_counter_ns()
         try:
             context["result"] = evaluate_now(ticker)
         except StructuralBlockError as exc:
@@ -848,11 +1101,88 @@ def evaluate_view(request: HttpRequest) -> HttpResponse:
         except Exception:
             logger.exception("evaluate view falló para %r", ticker)
             context["error_line"] = "ERR // FALLO INESPERADO DEL SISTEMA — revisa logs del servidor"
-        elapsed_ms = (time.perf_counter_ns() - start_ns) // 1_000_000
-        context["elapsed_ms"] = elapsed_ms
         if context["result"]:
             result = context["result"]
             result["verdict_class"] = VERDICT_BADGE_CLASS.get(result["verdict"], "bg-orange-700")
-            result["session_id"] = f"{random.randint(0x1000, 0xFFFF):04X}"
+            # F5.AC: sesión = UUID corto persistido (pk del veredicto)
+            result["session_id"] = result.get("verdict_pk", "")[:8]
+
+    # F5.G: tema visual MAGI (data-verdict → kanji colectivo)
+    if context["result"]:
+        verdict_text = str(context["result"].get("verdict", ""))
+        if "SELL" in verdict_text or "TOXIC" in verdict_text:
+            context["verdict_theme"], context["verdict_kanji"] = "sell", "拒絶"
+        elif "SPECULATIVE_BUY" in verdict_text:
+            context["verdict_theme"], context["verdict_kanji"] = "cond", "状態"
+        else:
+            context["verdict_theme"], context["verdict_kanji"] = "buy", "合意"
 
     return render(request, "admin/evaluate.html", _ctx(request, **context))
+
+
+def _shared_counterparties(kind: str) -> list[dict[str, Any]]:
+    """F6.C: proveedores (kind="supplier") o clientes (kind="customer") compartidos.
+
+    Diferencia de lectura: un PROVEEDOR compartido es riesgo de insumos
+    (aguas arriba — si falla, varias empresas se quedan sin material);
+    un CLIENTE compartido es concentración de demanda (aguas abajo —
+    si recorta pedidos, golpea a varias a la vez). La mecánica de
+    agregación es idéntica: agrupar menciones por nombre normalizado.
+    """
+    cartera = set(
+        Position.objects.filter(status=Position.Status.ACTIVE).values_list(
+            "company__ticker", flat=True
+        )
+    )
+    model = SupplierMention if kind == "supplier" else CustomerMention
+    mentions = model.objects.select_related("extraction", "extraction__company")
+    # ponytail: severidad = nº de dependientes únicos. La variante "risk high
+    # en filing" descartada: 27/27 extractions la tienen hoy (ruido universal).
+    stop = ("unnamed", "multiple sources", "various", "single or limited", "single source")
+    registry: dict[str, dict[str, Any]] = {}
+    for m in mentions:
+        ticker = m.extraction.company.ticker
+        key = m.name.casefold().strip()
+        if key.startswith(stop):
+            continue
+        entry = registry.setdefault(key, {"display": m.name, "companies": [], "in_cartera": 0})
+        if ticker not in entry["companies"]:
+            entry["companies"].append(ticker)
+        if ticker in cartera:
+            entry["in_cartera"] += 1
+    rows = []
+    for entry in registry.values():
+        n = len(entry["companies"])
+        entry["n"] = n
+        entry["in_cartera"] = min(entry["in_cartera"], n)
+        entry["severity"] = "high" if n >= 3 else ("medium" if n == 2 else "low")
+        rows.append(entry)
+    rows.sort(key=lambda r: (-r["n"], r["display"]))
+    return rows
+
+
+def supply_chain_view(request: HttpRequest) -> HttpResponse:
+    """F6.C — riesgo sistémico cruzado: contrapartes compartidas entre empresas."""
+    supplier_rows = _shared_counterparties("supplier")
+    customer_rows = _shared_counterparties("customer")
+    rows = supplier_rows + customer_rows
+    for row in rows:
+        row["kind"] = "supplier" if row in supplier_rows else "customer"
+    supplier_set = {r["display"].casefold() for r in supplier_rows}
+    customer_set = {r["display"].casefold() for r in customer_rows}
+    shared_both = len(supplier_set & customer_set)
+    n_systemic = sum(1 for r in rows if r["n"] >= 2)
+    in_cartera = sum(1 for r in rows if r["in_cartera"] > 0)
+    context: dict[str, Any] = {
+        "title": "SUPPLY CHAIN",
+        "rows": rows,
+        "n_suppliers": len(supplier_rows),
+        "n_customers": len(customer_rows),
+        "n_shared_suppliers": sum(1 for r in supplier_rows if r["n"] >= 2),
+        "n_shared_customers": sum(1 for r in customer_rows if r["n"] >= 2),
+        "shared_both": shared_both,
+        "n_systemic": n_systemic,
+        "in_cartera": in_cartera,
+        "company_count": Company.objects.count(),
+    }
+    return render(request, "admin/supply_chain.html", _ctx(request, **context))

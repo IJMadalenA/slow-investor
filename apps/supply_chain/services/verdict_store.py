@@ -18,7 +18,9 @@ from apps.supply_chain.services.tribunal import TribunalResult
 logger = logging.getLogger(__name__)
 
 
-def record_verdict(result: TribunalResult, *, source: str) -> TribunalVerdict | None:
+def record_verdict(
+    result: TribunalResult, *, source: str, duration_ms: int | None = None
+) -> TribunalVerdict | None:
     """Persiste un veredicto exitoso del Tribunal. Nunca lanza."""
     try:
         from apps.filings.models import Company
@@ -36,6 +38,7 @@ def record_verdict(result: TribunalResult, *, source: str) -> TribunalVerdict | 
                 devil_report=result.devil,
                 model=result.model or "",
                 estimated_cost=COST_PER_TICKER,
+                duration_ms=duration_ms,
             )
         logger.info("%s - Veredicto registrado (%s)", result.ticker, source)
         return row

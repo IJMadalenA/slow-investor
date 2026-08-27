@@ -28,8 +28,8 @@ Servicios:
 
 | Servicio | Host | Nota |
 |----------|------|------|
-| web (API) | http://localhost:8000 | /health, /api/docs (OpenAPI) |
-| Teable | http://localhost:8081 | misma Postgres que el backend (Connect Data Source → tabla por tabla) |
+| web (API) | http://localhost:8600 | /health, /api/docs (OpenAPI) |
+| Teable | http://localhost:8603 | GUI de cartera; CE no monta BDs externas — el flujo va por API (`make sync-positions`) |
 | n8n | http://localhost:5681 | llama a `http://web:8000` en red interna |
 | db | localhost:5433 (host) | interno db:5432 |
 | SearXNG | interno `http://searxng:8080` (sin puerto host) | radar geopolítico: noticias vía `?format=json`, soberanía de datos, cero APIs de pago |
@@ -115,10 +115,10 @@ python manage.py sweep_sec --offset 3000 --chunk 1000   # lote nocturno (n8n cro
 `fetch_sec_tickers` usa `company_tickers_exchange.json` de la SEC (gratis, sin key)
 y solo rellena campos vacíos: no pisa metadatos enriquecidos por FMP.
 
-## MCP (FastMCP :8002, stdio/SSE/streamable-http)
+## MCP (FastMCP host :8602 / interno :8002, stdio/SSE/streamable-http)
 
 22 tools para subagentes LLM — wrappers finos sobre los services. En docker
-corre con `--transport http` (endpoint `http://localhost:8002/mcp`, consumible
+corre con `--transport http` (endpoint `http://localhost:8602/mcp`, consumible
 por opencode/Claude como MCP remoto); stdio y SSE siguen disponibles.
 
 | Tool | Qué da |
@@ -226,7 +226,7 @@ n8n (cron/orquestación) ──HTTP──▶ web (Django+Ninja) ──▶ servic
 
 Workflows n8n (`n8n_workflows/`): `01_daily_ingestion` (cron 02:00),
 `02_investment_committee` (tribunal multi-agente: Quant → Supply Auditor →
-Geopolitical Analyst → Devil's Advocate → CIO Verdict, tools MCP vía FastMCP :8002),
+Geopolitical Analyst → Devil's Advocate → CIO Verdict, tools MCP vía FastMCP :8002 interno),
 `03_portfolio_monitor` (El Verdugo, 23:00 diario),
 `04_ticker_ingestion` (ETL manual: registra empresa + precios + financials
 anuales/trimestrales + contexto 10-K) y

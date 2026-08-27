@@ -17,6 +17,10 @@ services:
       retries: 10
 
   web:
+    # Esquema de puertos host personalizado (rango 86xx, evita conflictos con
+    # stacks genéricos 8000/8080/8081): web 8600 · nlp 8601 · mcp 8602 ·
+    # teable 8603 · n8n 5681 (preexistente, fijo por OAuth). Los puertos
+    # INTERNOS de container no cambian: n8n/workflows siguen en http://web:8000.
     build: .
     env_file:
       - path: .env
@@ -31,8 +35,12 @@ services:
       OPENBB_FMP_API_KEY: "${OPENBB_FMP_API_KEY:-}"
       OPENBB_TIINGO_TOKEN: "${OPENBB_TIINGO_TOKEN:-}"
       OPENBB_ALPHA_VANTAGE_API_KEY: "${OPENBB_ALPHA_VANTAGE_API_KEY:-}"
+      # Sync de posiciones: Teable CE no monta BDs externas — la integración va por API
+      TEABLE_TOKEN: "${TEABLE_TOKEN:-}"
+      TEABLE_API_URL: "http://teable:3000"
+      TEABLE_TABLE_ID: "${TEABLE_TABLE_ID:-}"
     ports:
-      - "8000:8000"
+      - "8600:8000"
     volumes:
       - ./config:/app/config
       - ./apps:/app/apps
@@ -68,7 +76,7 @@ services:
       OPENBB_TIINGO_TOKEN: "${OPENBB_TIINGO_TOKEN:-}"
       OPENBB_ALPHA_VANTAGE_API_KEY: "${OPENBB_ALPHA_VANTAGE_API_KEY:-}"
     ports:
-      - "8002:8002"
+      - "8602:8002"
     volumes:
       - ./config:/app/config
       - ./apps:/app/apps
@@ -94,11 +102,11 @@ services:
     environment:
       TIMEZONE: UTC
       PRISMA_DATABASE_URL: postgresql://slow_investor:slow_investor@db:5432/slow_investor
-      PUBLIC_ORIGIN: http://localhost:8081
+      PUBLIC_ORIGIN: http://localhost:8603
       BACKEND_CACHE_PROVIDER: redis
       BACKEND_CACHE_REDIS_URI: redis://default:teable_redis@teable-cache:6379/0
     ports:
-      - "8081:3000"
+      - "8603:3000"
     volumes:
       - teable_data:/app/.assets
     depends_on:
@@ -117,7 +125,7 @@ services:
     volumes:
       - nlp_models:/models
     ports:
-      - "8001:8001"
+      - "8601:8001"
     deploy:
       resources:
         reservations:

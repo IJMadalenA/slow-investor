@@ -27,6 +27,9 @@ class Env(BaseSettings):
     nlp_engine_url: str = "http://nlp_engine:8001"
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""
+    teable_token: str = ""
+    teable_api_url: str = "http://teable:3000"
+    teable_table_id: str = ""
 
 
 env = Env()
@@ -57,6 +60,9 @@ TIINGO_TOKEN = env.openbb_tiingo_token
 NLP_ENGINE_URL = env.nlp_engine_url
 TELEGRAM_BOT_TOKEN = env.telegram_bot_token
 TELEGRAM_CHAT_ID = env.telegram_chat_id
+TEABLE_TOKEN = env.teable_token
+TEABLE_API_URL = env.teable_api_url
+TEABLE_TABLE_ID = env.teable_table_id
 ALPHA_VANTAGE_API_KEY = env.openbb_alpha_vantage_api_key
 
 INSTALLED_APPS = [
@@ -159,7 +165,7 @@ UNFOLD = {
     "SITE_LINKS": [
         {
             "name": "Teable",
-            "url": "http://localhost:8081",
+            "url": "http://localhost:8603",
             "icon": "table_chart",
             "target": "_blank",
         },
@@ -189,6 +195,21 @@ UNFOLD = {
                         "title": "Evaluar 判定",
                         "icon": "psychology",
                         "link": "/admin/evaluate/",
+                    },
+                    {
+                        "title": "Monitor 診断",
+                        "icon": "monitoring",
+                        "link": "/admin/monitor/",
+                    },
+                    {
+                        "title": "Rendimiento 成績",
+                        "icon": "analytics",
+                        "link": "/admin/performance/",
+                    },
+                    {
+                        "title": "Supply Chain 供給",
+                        "icon": "hub",
+                        "link": "/admin/supply-chain/",
                     },
                 ],
             },

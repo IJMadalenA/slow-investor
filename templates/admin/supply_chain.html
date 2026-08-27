@@ -1,0 +1,211 @@
+{% extends "admin/base_site.html" %}
+
+{% load i18n static unfold %}
+
+{% block extrastyle %}
+    {{ block.super }}
+    <style>
+        /* ---- F6.C supply chain explorer — page-local ---- */
+        .kpi-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+            gap: 4px;
+        }
+        .kpi-cell {
+            background: var(--nerv-dark-gray);
+            border: 1px solid rgba(200, 200, 192, 0.18);
+            padding: 0.65rem 0.85rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.2rem;
+        }
+        .kpi-cell .m-label {
+            font-family: var(--font-mono);
+            font-size: 0.56rem;
+            letter-spacing: 0.16em;
+            text-transform: uppercase;
+            color: var(--nerv-orange);
+        }
+        .kpi-cell .m-value {
+            font-family: 'DS-Digital', var(--font-mono);
+            font-size: 2.3rem;
+            font-weight: bold;
+            line-height: 1;
+            color: #39FF14;
+            text-shadow: 0 0 7px rgba(57, 255, 20, 0.4);
+        }
+        .kpi-cell .m-sub {
+            font-family: var(--font-mono);
+            font-size: 0.56rem;
+            color: var(--nerv-mid-gray);
+        }
+        .kpi-cell.dim-zero .m-value { color: var(--nerv-mid-gray); text-shadow: none; }
+
+        /* Filtro PROVEEDORES / CLIENTES */
+        .sc-filter { display: flex; gap: 4px; margin-bottom: 0.75rem; }
+        .sc-fbtn {
+            font-family: var(--font-mono);
+            font-size: 0.6rem;
+            letter-spacing: 0.16em;
+            text-transform: uppercase;
+            padding: 0.35rem 0.9rem;
+            background: var(--nerv-dark-gray);
+            border: 1px solid rgba(200, 200, 192, 0.18);
+            color: var(--nerv-white);
+            cursor: pointer;
+        }
+        .sc-fbtn.on {
+            background: var(--nerv-orange);
+            color: var(--nerv-black);
+            border-color: var(--nerv-orange);
+            font-weight: bold;
+        }
+
+        .sc-table { width: 100%; }
+        .sc-table th {
+            font-family: var(--font-mono);
+            font-size: 0.56rem;
+            letter-spacing: 0.16em;
+            text-transform: uppercase;
+            color: var(--nerv-orange);
+            text-align: left;
+            padding: 0.35rem 0.8rem;
+            border-bottom: 1px solid var(--nerv-mid-gray);
+        }
+        .sc-table td {
+            font-family: var(--font-mono);
+            font-size: 0.74rem;
+            padding: 0.3rem 0.8rem;
+            border-bottom: 1px solid rgba(200, 200, 192, 0.09);
+            color: var(--nerv-white);
+            font-variant-numeric: tabular-nums;
+        }
+        .sc-table tr.sc-main { cursor: pointer; }
+        .sc-table tr.sc-main:hover td { background: rgba(255, 153, 0, 0.07); }
+        .sc-table tr.sc-detail { display: none; }
+        .sc-table tr.sc-detail.open { display: table-row; }
+        .sc-detail > td {
+            background: rgba(0, 0, 0, 0.35);
+            border-left: 2px solid var(--nerv-orange);
+            padding: 0.7rem 1.2rem;
+        }
+        .sc-detail .detail-title {
+            font-family: var(--font-mono);
+            font-size: 0.56rem;
+            letter-spacing: 0.16em;
+            color: var(--nerv-mid-gray);
+            margin-bottom: 0.4rem;
+        }
+        .sc-detail a {
+            color: var(--nerv-cyan);
+            text-decoration: underline;
+            text-underline-offset: 3px;
+            margin-right: 1.1rem;
+        }
+
+        .kind-badge {
+            font-size: 0.56rem;
+            letter-spacing: 0.14em;
+            padding: 0.1rem 0.45rem;
+            border: 1px solid;
+        }
+        .kind-supplier { color: var(--nerv-orange); border-color: var(--nerv-orange); }
+        .kind-customer { color: var(--nerv-cyan); border-color: var(--nerv-cyan); }
+
+        .led {
+            width: 6px; height: 6px; border-radius: 50%;
+            display: inline-block; margin-right: 0.4rem;
+        }
+        .led-green { background: #39FF14; box-shadow: 0 0 4px #39FF14; }
+        .led-red   { background: #FF2B1D; box-shadow: 0 0 4px #FF2B1D; }
+        .led-amber { background: var(--nerv-orange); box-shadow: 0 0 4px var(--nerv-orange); }
+
+        .sc-legend {
+            font-family: var(--font-mono);
+            font-size: 0.6rem;
+            color: var(--nerv-mid-gray);
+            line-height: 1.7;
+            margin-bottom: 1rem;
+        }
+        .sc-legend b { color: var(--nerv-white); font-weight: normal; }
+
+        @media (prefers-reduced-motion: reduce) {
+            * { animation: none !important; }
+        }
+    </style>
+{% endblock %}
+
+{% block content %}
+    {% component "unfold/components/container.html" %}
+        <div class="mb-6">
+            <h1 class="text-xl font-semibold">{{ title }}</h1>
+            <p class="text-font-subtle">F6.C — riesgo sistémico cruzado · contrapartes compartidas entre {{ company_count }} empresas analizadas</p>
+        </div>
+
+        <!-- KPI tiles -->
+        <div class="kpi-grid mb-4">
+            <div class="kpi-cell"><span class="m-label">PROVEEDORES</span><span class="m-value">{{ n_suppliers }}</span><span class="m-sub">{{ n_shared_suppliers }} compartidos ≥2 empresas</span></div>
+            <div class="kpi-cell"><span class="m-label">CLIENTES</span><span class="m-value">{{ n_customers }}</span><span class="m-sub">{{ n_shared_customers }} compartidos ≥2 empresas</span></div>
+            <div class="kpi-cell {% if not in_cartera %}dim-zero{% endif %}"><span class="m-label">EN CARTERA</span><span class="m-value">{{ in_cartera }}</span><span class="m-sub">contrapartes con dependiente activo</span></div>
+            <div class="kpi-cell {% if not n_systemic %}dim-zero{% endif %}"><span class="m-label">SISTÉMICAS</span><span class="m-value">{{ n_systemic }}</span><span class="m-sub">compartidas ≥2 empresas</span></div>
+            <div class="kpi-cell {% if not shared_both %}dim-zero{% endif %}"><span class="m-label">PROVEE+CLIENTE</span><span class="m-value">{{ shared_both }}</span><span class="m-sub">entidades en ambos roles</span></div>
+        </div>
+
+        <div class="sc-legend">
+            <span style="color:var(--nerv-orange);">PROVEEDOR</span> = dependencia de insumos (aguas arriba — si falla, varias empresas quedan sin material) ·
+            <span style="color:var(--nerv-cyan);">CLIENTE</span> = concentración de demanda (aguas abajo — si recorta pedidos, golpea a varias a la vez)<br>
+            Severidad: <b><span class="led led-red"></span>HIGH</b> ≥3 empresas dependientes ·
+            <b><span class="led led-amber"></span>MED</b> 2 empresas ·
+            <b><span class="led led-green"></span>LOW</b> 1 empresa — click en fila para expandir
+        </div>
+
+        <section class="nerv-panel mb-6">
+            <header class="nerv-panel__header">
+                <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                <h2 class="nerv-panel__title">CONTRAPARTES COMPARTIDAS</h2>
+                <span class="nerv-panel__meta">{{ n_suppliers }} PROVEEDORES · {{ n_customers }} CLIENTES</span>
+            </header>
+            <div class="p-3">
+                <div class="sc-filter" role="group" aria-label="Filtrar por tipo">
+                    <button type="button" class="sc-fbtn on" data-kind="all" onclick="scFilter('all')">TODOS</button>
+                    <button type="button" class="sc-fbtn" data-kind="supplier" onclick="scFilter('supplier')">PROVEEDORES</button>
+                    <button type="button" class="sc-fbtn" data-kind="customer" onclick="scFilter('customer')">CLIENTES</button>
+                </div>
+                <table class="sc-table">
+                    <thead><tr><th>TIPO</th><th>CONTRAPARTE</th><th>EMPRESAS</th><th>EN CARTERA</th><th>SEVERIDAD</th></tr></thead>
+                    <tbody>
+                        {% for r in rows %}
+                            <tr class="sc-main" data-kind="{{ r.kind }}" onclick="scToggle(this)">
+                                <td><span class="kind-badge kind-{{ r.kind }}">{% if r.kind == "supplier" %}PROVEEDOR{% else %}CLIENTE{% endif %}</span></td>
+                                <td>{{ r.display }}</td>
+                                <td>{{ r.n }}</td>
+                                <td>{% if r.in_cartera %}{{ r.in_cartera }}{% else %}<span style="color:var(--nerv-mid-gray);">—</span>{% endif %}</td>
+                                <td>
+                                    <span class="led {% if r.severity == 'high' %}led-red{% elif r.severity == 'medium' %}led-amber{% else %}led-green{% endif %}"></span>{{ r.severity|upper }}
+                                </td>
+                            </tr>
+                            <tr class="sc-detail" data-kind="{{ r.kind }}">
+                                <td colspan="5">
+                                    <div class="detail-title">EMPRESAS DEPENDIENTES ({{ r.n }}) — FUENTE: MENCIONES EN 10-K/10-Q</div>
+                                    {% for ticker in r.companies %}<a href="/admin/panorama/empresa/{{ ticker }}/">{{ ticker }}</a>{% endfor %}
+                                </td>
+                            </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <script>
+            function scFilter(kind) {
+                document.querySelectorAll('.sc-fbtn').forEach(b => b.classList.toggle('on', b.dataset.kind === kind));
+                document.querySelectorAll('.sc-table tbody tr').forEach(tr => {
+                    tr.style.display = (kind === 'all' || tr.dataset.kind === kind) ? '' : 'none';
+                });
+            }
+            function scToggle(mainRow) {
+                mainRow.nextElementSibling.classList.toggle('open');
+            }
+        </script>
+    {% endcomponent %}
+{% endblock %}

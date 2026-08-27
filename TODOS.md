@@ -224,6 +224,152 @@ tool MCP de stress, UI custom/SPA) preservadas en la sección 21.
 - **Context:** `_sparkline_svg` pura (~30 líneas): polyline azul de cierres, ancla punteada naranja que ENTRA en la escala (lo/hi la incluyen — siempre visible aunque el precio esté lejos de su valor justo). `_kv_pairs` aplana secciones dict para plantilla (sin Nones ni anidados). URL bajo `admin.site.admin_view` (auth staff heredada), registrada ANTES de `admin/` en urlpatterns. Enlace "Abrir" vía `reverse("panorama_company")` en CompanyAdmin.list_display.
 - **Evidence:** integración (200 con veredicto+rationale+sparkline, 302 sin login, 404 desconocida) + unit puro del sparkline (ancla dibujada con dasharray, escala expandida, vacío → ""). Bug cazado por el propio test: el seed sin pares sectoriales no produce ancla (trampa ya documentada en F49) — la línea del ancla se verifica en unit, no en integración. 38 green admin+filings. Commit `f5081df`.
 
+## 20.bis F54: Alertas diarias n8n — [DONE]
+
+- **What:** 3 automatizaciones finas del backlog (sección 21) en UN digest
+  diario: (1) ex-dividendos próximos SOLO de posiciones activas (la watchlist
+  no es actionable), (2) ventanas de resultados 10-K/10-Q próximas, (3)
+  veredictos BUY caducados ≥30d sin re-deliberación (solo el veredicto más
+  reciente cuenta; SELL/TOXIC fuera — el avisador de poseedores del semanal
+  cubre venta). Vía única `run_daily_alerts()` — patrón F43/F47.
+- **Context:** `apps/core/services/daily_alerts.py` (build → formato →
+  Telegram, silencio si vacío, cap 10 líneas/sección con "…+N más").
+  Superficies: `POST /api/v1/alerts/daily` + workflow
+  `08_daily_alerts.json` cron 10:00 + CLI `daily_alerts` (--days,
+  --stale-days). Servicio puro: solo lectura BD + `upcoming_events`
+  (existente) — cero LLM, cero red externa.
+- **Evidence:** 12 tests (stale: edad exacta/fresh/SELL/lada-gana/orden;
+  filtro posiciones; silencio vacío; render secciones; cap; envío
+  capturado; endpoint 200) + test estructural n8n ampliado al set 08.
+  Bug cazado en el propio test: `_capped` mezclaba marcador str con items
+  dict → refactor a tupla (visibles, ocultos). Suite 737 green. Smoke real:
+  WMT 10-Q ventana activa → Telegram enviado.
+- **Pendiente operativo:** importar `08_daily_alerts.json` a la instancia
+  n8n viva y activarlo (fuera del diff).
+
+### F54.bis — Despliegue: puertos personalizados + Teable — [DONE]
+
+- **Qué:** esquema de puertos host rango 86xx (evita choques con stacks
+  genéricos 8000/8080/8081): web 8600 · nlp_engine 8601 · mcp 8602 · teable
+  8603. n8n queda en 5681 (preexistente; cambiarlo invalidaría los tokens
+  OAuth MCP registrados en su DB). db 5433 sin cambio.
+- **Regla clave:** solo cambian los mapeos HOST; los puertos INTERNOS de
+  container intactos → workflows n8n (`http://web:8000`), healthchecks
+  internos y NLP_ENGINE_URL no requieren cambios.
+- **Referencias actualizadas:** compose (PUBLIC_ORIGIN teable),
+  TEABLE_URL (admin_views + settings sidebar), assert test_admin, README
+  (tabla puertos + líneas MCP), opencode.json (MCP 8602 — requiere reinicio
+  de opencode para aplicar).
+- **Root cause Teable caída:** container Exited(1) por P1001 "Can't reach
+  database at db:5432" — race del arranque inicial (migró antes de que db
+  aceptara pese a depends_on healthy). Fix operativo: recrear el service
+  (`compose up -d teable`). En vivo: 307 → /signin, botón Panorama apunta a
+  8603 verificado en render. Si reaparece en boots fríos, añadir
+  restart: unless-stopped a teable.
+- Suite 737 green.
+
+### F54.ter — Makefile usuarios locales (Teable/Django) — [DONE]
+
+- **Qué:** Makefile nuevo con `teable-user` y `superuser` (credenciales por
+  defecto sobreescribibles vía variables).
+- **Por qué así:** Teable community no soporta desactivar login ni SSO/OIDC
+  (función Enterprise) — unificar con el Admin Django no es viable sin
+  licencia. La vía práctica: usuario local vía API `POST /api/auth/signup`
+  (sin verificación de email en local, respuesta directa con el user).
+- **Idempotencia:** 409 "already registered" → mensaje "Ya existe", no error.
+- **Evidence:** admin@ creado + signin 200; target con vars creó qa@ y signin
+  200; superuser Django creado vía shell.
+- **Usuario definitivo:** el usuario real del propietario ya existía
+  (admin_is@localhost.com — el UI de signup de Teable parece cerrado pero la
+  API no: por eso "no podía crear"). Defaults del Makefile apuntan a él.
+- **Limpieza:** sin endpoint de borrado en la build community (404 en
+  DELETE /api/user/*) → cirugía directa en tabla `users` de la Postgres
+  compartida (única FK: `account` con CASCADE). Borrados admin@ y qa@;
+  robots de sistema intactos. Verificado: signin admin_is 200, teable 307.
+
+### F54.quater — Teable ↔ Django: sync de cartera por API — [DONE]
+
+- **Configuración Teable (usuario admin_is):** space "Slow Investor" (owner) ·
+  base "Portfolio" · tabla "Positions" (Ticker, Average Buy Price, Shares,
+  Entry Date TZ Europe/Madrid, Status ACTIVE/CLOSED — espejo de
+  portfolio_position). Base shell huérfana del usuario borrado eliminada por
+  DB. Access token "slow-investor-sync" (scopes space/base/table/record READ
+  — solo lectura; expira 2037) creado por API; has_full_access=true vía DB
+  (la API self-host no rellena base_ids y el texto crudo da 500).
+- **Integración:** Teable CE NO monta BDs externas (oficial) — el flujo es:
+  usuario registra trades en Teable → `make sync-positions`
+  (manage.py sync_teable_positions / POST /api/v1/portfolio/sync-teable)
+  hace upsert determinista por (ticker, entry_date). Empresas no ingeridas y
+  filas inválidas se saltan con detalle. Posiciones borradas en Teable NO se
+  tocan en Django (seguridad de cartera — cerrar/borrar a mano en Admin).
+- **Credenciales:** .env (fuera de git): TEABLE_TOKEN / TEABLE_API_URL
+  (http://teable:3000 interno) / TEABLE_TABLE_ID. Compose pasa las 3 a web;
+  settings expone attrs Env.
+- **Defecto real cazado end-to-end:** Teable devuelve fechas ISO UTC — el
+  2026-08-01 Madrid llega como 2026-07-31T22:00Z y el parser ingenuo desfasaba
+  un día. Fix: conversión a TZ del campo (Europe/Madrid) + test de regresión.
+- **Evidence:** 6 tests (upsert determinista, CLOSED, skips, sin config,
+  endpoint, TZ) · suite 743 green · ruff clean. E2E real: registro AAPL
+  190/10/2026-08-01 en Teable → Position en Django (visible en stress/
+  Panorama). Record de prueba borrable desde la UI de Teable.
+
+### F55 — CIERRE DEL LOOP OPERATIVO (backend + n8n) — [PLANIFICADA · SIGUIENTE SESIÓN]
+
+- **Objetivo:** pasar de operación manual a ciclo autónomo: la cartera
+  registrada en Teable entra sola en Django, las alertas trabajan sobre esa
+  cartera fresca, y los veredictos BUY caducados se re-deliberan sin
+  intervención. Todo con superficies ya existentes o incrementos mínimos.
+- **Premisa de sesión:** frontend/admin/interfaz está CERRADO (F51-F54 +
+  NERV + 743 tests). Esta fase es 100% backend + n8n, sin tocar plantillas.
+- **Pendiente operativo previo (fuera del diff):** importar 06/07/08 a la
+  instancia n8n viva y activarlos — 55.1 asume 08 activo.
+
+#### 55.1 — Sync de posiciones automático — [trivial]
+- **Qué:** nodo HTTP extra en `08_daily_alerts.json` ANTES del nodo de alertas:
+  `POST /api/v1/portfolio/sync-teable` (endpoint ya vivo, F54.quater). Así las
+  alertas ex-div/posiciones usan la cartera del día, no la última sync manual.
+- **Backend:** cero código nuevo. Solo editar el JSON del workflow + test
+  estructural (nodo httpRequest con method explícito, onError continue).
+
+#### 55.2 — Endpoint determinista de candidatos a re-chequeo — [backend pequeño]
+- **Qué:** `GET /api/v1/tribunal/stale-buys` → lista {ticker, verdict,
+  age_days} ordenada por edad desc. REUSO EXACTO de `_stale_buys()` de
+  daily_alerts — ANTES de codificar, extraer la función a
+  `apps/supply_chain/services/tribunal.py` (su hogar natural) e importarla
+  desde ambos sitios; prohibido duplicar la regla de 30d.
+- **Auth:** patrón de la casa API_KEY (como workflow 05).
+
+#### 55.3 — Auto-disparo del re-chequeo (n8n) — [backend + workflow]
+- **Endpoint nuevo:** `POST /api/v1/tribunal/evaluate` {ticker, model?} — vía
+  única `run_tribunal` + `record_verdict` (misma ruta que `evaluate_now` del
+  admin, sin la capa de vista). CUIDADO: coste LLM ~$0.004-0.008/llamada y
+  latencia 1-5 min → timeout 300s en el nodo n8n, API_KEY obligatoria,
+  telemetría IngestionRun como los otros disparos.
+- **Workflow `09_recheck_stale_buys.json`:** cron semanal (sábado 10:00,
+  coherente con servidor personal) → GET stale-buys → Code node cap N=5
+  primeros por edad (presupuesto LLM ≤ ¢2/semana) → loop HTTP POST evaluate.
+  onError continueRegularOutput + resumen Telegram opcional.
+- **Alternativa descartada:** convertir 02/04 (manualTrigger) a webhook —
+  duplicaría lógica de orquestación; el endpoint REST es el patrón de la casa.
+- **Nota:** `run_tribunal` ya es la vía del MCP tool evaluate_ticker (línea
+  mcp_server.py:438) — no hay lógica nueva de Tribunal.
+
+#### 55.4 — Backfill CompanySentiment (10,367 empresas) — [independiente, prioridad media]
+- **Qué:** comando batch `sentiment_backfill` contra nlp_engine GPU: lotes de
+  N tickers, checkpoint persistente (IngestionBlock-like ledger o --fresh-days
+  patrón sweep_sec) para reanudar sin re-trabajo, cero llamadas externas
+  (titulares ya en BD? verificar fuente de news — si hay que scrapear,
+  reusar searxng interno).
+- **Por qué cola:** Monitor lo marca como gap informativo (no_sentiment) pero
+  nada del loop operativo depende de él hoy. Documentado para no perderlo.
+
+- **Orden:** 55.1 → 55.2 → 55.3 → 55.4 (el loop primero; el backfill es
+  independiente).
+- **Verificación:** test estructural n8n ampliado a 09 · suite green · smoke
+  real del ciclo completo (editar fila en Teable → esperar cron o curl →
+  alerta Telegram con cartera fresca → stale-buys refleja veredicto nuevo
+  tras re-evaluación).
+
 ## 21. Backlog de ideas — [IDEAS SIN PLANIFICAR]
 
 Alternativas surgidas en office-hours (F51) que se descartaron POR PRIORIZACIÓN,
@@ -232,12 +378,11 @@ no por invalidez. Valorar cuando el panel visual esté en uso o cambien las prem
 - **Más análisis determinista** — [CONSUMIDO por Fase 52]: tendencias multi-año
   (52.1), comparador de candidatos (52.2), rotación sectorial (52.3) y calendario
   de eventos (52.4) implementadas con sus tres superficies.
-- **Más automatización n8n:** alerta de ex-dividendos próximo por posición activa
-  (DividendPayment ya existe), aviso de ventana de resultados 10-K/10-Q esperada,
-  clustering de insider buying multi-directivo (señal de convicción agregada),
-  re-chequeo automático de tesis cuando un veredicto BUY supera N días sin refresh
-  (workflow 04 dirigido). Atractor: n8n 01-07 ya cubren el ciclo; estas añaden
-  proactividad fina sobre datos existentes.
+- **Más automatización n8n:** [3 de 4 CONSUMIDAS por F54 — ex-div de
+  posiciones, ventana de resultados, BUY stale]. Quedan: clustering de insider
+  buying multi-directivo (señal de convicción agregada) y auto-disparo del
+  re-chequeo (workflow 04 dirigido en vez de solo alerta). Atractor: n8n 01-08
+  ya cubren el ciclo.
 - **Tool MCP `get_portfolio_stress`** — [HECHO en Fase 52]: superficie MCP de la
   vista F50 añadida junto a las herramientas de análisis.
 - **Formas de UI descartadas en D4** (por si cambia la premisa single-user local):
@@ -546,6 +691,237 @@ nerv_f5b_{dashboard,detail}.png.
 
 **C — Detalles instrumentales [DONE]:** hex-grid scanner (`.hex-grid` 40px, 24 celdas clip-path polygon — 2 `.alert` — como capa absoluta `opacity:.10` detrás de ROTATION // 6M); hazard stripe etiquetado (`.hazard-stripe` -45deg 20/40px + `__label` Bebas) renderizado solo en `state-critical` (dashboard: *MAGI INTERVENTION REQUIRED*, detail: *EVA LAUNCH REQUIRED*); phosphor flicker global (`body {animation: phosphor .08s infinite}`, 0.97 opacity, reduced-motion→none); measurement overlay (`.measurement-overlay` con grid 80px + 2 `.crosshair` esq. + `.scale-bar` bajo cada gauge — CARTERA P/L, FUNNEL OK %, TRIBUNAL HIT RATE en dashboard; PIOTROSKI/ALTMAN/UPSIDE en detail). Verificado: `bodyAnim=phosphor` ✓, radar 24 hex + 2 alert border rojo ✓, dashboard `state-nominal` sin hazard / detail `state-critical` con hazard ✓, crosshairs 2×gauge + scale-bar + magi 3-col, screenshots `nerv_f5c_{radar,dashboard,detail}.png`.
 
+**AD — F6.A Rendimiento del Tribunal [DONE]:** /admin/performance/ —
+kpi tiles (MADURADOS/HIT RATE/ALFA MED/PENDIENTES/PRÓXIMA MED.), oracle
+scorecard por fuente (LED verde hit≥50 · rojo <50 · gris n=0), tabla por
+nivel con bars_svg hit-rate, tabla por modelo LLM, PRÓXIMAS MADURACIONES
+(pendientes ordenadas, fecha estimada = created_at + 6m vía add_months),
+empty-state honesto (0 madurados hoy: 6 PENDING, primera medición est.
+2027-02-23, scoring vía n8n score_verdicts). Contexto 'empty' añadido.
+Menú: "Rendimiento 成績" icono analytics tras Monitor 診断 (glifo 18px
+verificado). Reuso: build_scorecard + add_months + bars_svg (cero
+duplicación). Verificado: 5 tiles, 6 pendientes, banner espera, icono glifo.
+Suite 49 green. nerv_performance.png.
+
+**AC — Terminal limpia + tiempo persistido + info real [DONE]:**
+1. Táctico decorativo eliminado (CODE:473/PRIORITY/EX_MODE/FILE en ambos
+paneles) + CSS .magi-tactical fuera.
+2. Reloj antiguo chrono-digits y batería 20-seg eliminados (markup+CSS+JS).
+3. Reloj EVA: align-self start + margin-top (centrado-alto del hueco);
+   dígitos normalizados (.eva-digit inline-block min-width .52em centered —
+   el 1 ya no se compacta, todos iguales como 7-seg real).
+4. duration_ms PERSISTIDO: migración 0006 (TribunalVerdict.duration_ms,
+   PositiveBigIntegerField nullable) — medida real en evaluate_now
+   (perf_counter alrededor de run_tribunal) pasada a record_verdict.
+   SESSION: pk[:8] del veredicto (determinista, no random — usuario apuntó
+   que el UUID ya existía como pk). _replay_result pasa duration_ms +
+   sector/sic/exchange + session_id=pk8; evaluate_now también sector/sic/
+   exchange en su dict. Veredicto bajo el kanji ahora GRANDE (0.95rem
+   bold orange, sin 'DECISIÓN:'). data-elapsed en eva-clock → JS
+   freezeElapsed: reloj congelado en el tiempo real de la sesión. Verificado:
+   replay AAPL con duration_ms de prueba 147350 → display '02:27:35'
+   congelado ✓ (dato limpiado después). Session pk8 ✓. Suite 49 green.
+   Migraciones 0006+0007 aplicadas.
+
+**AF — Kanji+etiqueta como conjunto subido [DONE]:** ambos con
+translateY(-0.45rem) — el bloque kanji+nombre sube junto (~7px), más centrado
+verticalmente dentro de cada figura. Verificado: transforms activos en ambos,
+label bottom 26.9px, suite 49 green. nerv_magi_5af_labels.png.
+
+**AG — Memoria: enlaces + empresa + memoria completa [DONE]:**
+_recent_verdicts_table(limit=20): col EMPRESA nueva (nombre real o —),
+ticker como link cyan al PANORAMA de la empresa (reverse panorama_company);
+botón MEMORIA COMPLETA ↗ en header → changelist nativo TribunalVerdictAdmin
+(hereda tema NERV, tiene search por ticker, date_hierarchy y ahora filtros
+dropdown ChoicesDropdownFilter(verdict) — fix E115: DropdownFilter es
+SimpleListFilter, no sirve sobre campo real; source queda plano). Verificado:
+20 filas, empresa 'The Boeing Company', links /admin/panorama/empresa/BA/
+correctos, suite 49 green. nerv_memoria_af.png.
+
+**AF — Chip CASPER-3 rojo en venta [DONE]:** en SELL/TOXIC el chip de
+cabecera de CASPER-3 (RESUMEN DE DECISIÓN, emisor del veredicto) se tiñe
+accent-red; MELCHIOR/BALTHASAR reportan verde. Fix de asignación: clase
+`chip-decision` por codename (era por posición — caía en MELCHIOR). Verificado
+en replay XTNT TOXIC: [MELCHIOR verde, BALTHASAR verde, CASPER rojo].
+Suite 49 green.
+
+**AE — Etiquetas pegadas + conjunto centrado [DONE]:** labels bottom
+9%→15% (pegadas a los kanjis); .magi-tri translateY(-0.5rem) — el conjunto
+sube ~8px, más centrado en el panel. Verificado: label bottom 15% ✓,
+transform activo ✓, suite 49 green. nerv_magi_5ae_labels.png.
+
+**AD — Parpadeo errático + etiquetas [DONE]:** durations no-armónicas
+0.29/0.43/0.36s con delays NEGATIVOS (−0.11/−0.29/−0.53s, arrancan a mitad de
+ciclo → jamás sincronizan, caos MAGI auténtico) — capturado en screenshot con
+CASPER rojo 否定 mientras los otros verdes 承認. Etiquetas .magi-shape__label
+bajo cada kanji: CASPER • 3 (izq) · BALTHASAR • 2 (centro) · MELCHIOR • 1
+(der) — asignación fiel al original TomaszRewak (grid-areas verificados en su
+style.css); Oswald .82rem tracking .28em, rgba negro .52 sobre figura activa
+/ rgba blanco .38 en standby. Suite 49 green. nerv_magi_5ad_labels.png.
+
+**W-bis — Líneas SVG escalables + reloj centrado [DONE]:** bug en pantalla
+completa: viewBox con coords px fijas (1246×366) desalineaba las diagonales al
+escalar el triángulo. Fix definitivo: viewBox '0 0 100 100' +
+preserveAspectRatio none + coords en % + `vector-effect:
+non-scaling-stroke` (grosor constante 14px sin importar escala). Verificado
+en 1440 y 1920: strokes fijos, líneas proporcionales, composición intacta.
+Reloj EVA centrado-alto del hueco izquierdo (margin-top 2.7rem tras
+calibración visual iterativa del usuario).
+
+**AB — Reloj terminal EVA 7-seg [DONE]:** port del screensaver
+Wandmalfarbe/evangelion-clock-screensaver (repo del usuario — es DIGITAL
+7-segmentos, no analógico): fuente DS-Digital (bold TTF 24KB) bundle local
+en apps/core/static/fonts/ds-digital/ + @font-face; 6 dígitos .eva-digit
+(HH MM SS rellenos del elapsed del chrono) en el hueco superior IZQUIERDO
+del triángulo (espejo del kanji estado); color sincronizado con umbrales
+(green/orange/red por clase eva-state-*) + glow text-shadow; colons blink
+1s step-end (keyframes originales del repo), reduced-motion off. Solo en
+VOTING (JS del submit reparte MMSScc en los 6 spans). Verificado: fuente
+DS-Digital loaded (document.fonts.check true — falso-negativo inicial por
+lazy-load), digits corriendo 00:57:70, suite 49 green. nerv_eva_clock_final.png.
+
+**AA — Cronómetro Evangelion [DONE]:** port de nerv-ui CountdownTimer
+(modo stopwatch, no countdown): display MM:SS:cc mono bold tabular (header del
+panel, id magi-clock), umbrales verde<60s · naranja 60-180s · rojo≥180s (con
+chrono-urgent flicker 0.25s steps, respeta prefers-reduced-motion), barra
+batería 20 segmentos (chrono-battery, primera iteración: los primeros 25%
+verdes, 25-75% naranjas, últimos 25% rojos, progreso hasta espera 5min=300s).
+Solo en modo VOTING (replay estático, sin cronómetro). Verificado en browser:
+00:33:05 corriendo, 2 segmentos verdes a ~25s, clases umbral verificadas por
+CSS directo (red = rgb(255,43,29) + anim chrono-urgent), battería visible.
+Bug de test: dispatchEvent submit requería ticker lleno (validación nativa).
+Suite 49 green. nerv_chrono_20s.png.
+
+**Y — Chaflán MAGI canónico (definición) [DONE]:** término del proyecto
+definido: CHAFLÁN (chamfer) — corte angular que convierte cada figura en
+polígono no-rectangular (laterales pentágonos 1 chaflán, central hexágono 2
+chaflanes). Pendiente canónica: caída 44% del alto sobre recorrido 35% del
+ancho (44/35). Fix: chaflán central defectuoso caía 42.4% (57.6%→100%,
+pendiente 1.211) vs laterales 44% (1.257) → central re-angulada a 56% (caída
+44%) en clip externo+interno; JS relink ajustado 0.788→0.78 (centro de chaflán
+(56+100)/2). Verificado: 4 pendientes idénticas medidas en px
+[0.5695,0.5694,0.5694,0.5695] allEqual ✓ · jsHitCenter ✓ · suite 49 green.
+Chips decorativos sin tocar (escala menor, declarado). Término registrado:
+pendiente canónica del chaflán = 44/35.
+
+**O — Figuras iguales + líneas del centro del corte [DONE]:** grid a
+`2fr/0.35fr/1.3fr/0.35fr/2fr` → las 3 figuras EXACTAMENTE iguales (402px
+verificadas · balth 1.3+0.7=2fr — antes 359px vs 402 de las laterales);
+cortes en paralelo enfrentados (pieza acoplable); líneas SVG recalculadas para
+partir del PUNTO MEDIO de cada corte (casper (351,190)→balth-izq (492,152) ·
+balth-der (754,152)→melch (894,190) · horizontal (422,227)→(824,227));
+kanji status subido a `align-self:start` + margin-top 0.4rem (statusY 2%,
+despegado de la figura). Revisado visualmente: composición triangular con las
+tres piezas del mismo tamaño y uniones desde el centro de los cortes. Suite 49
+green. nerv_magi_5p.png.
+
+**N — Conectores SVG + kanji a la esquina [DONE]:** diagonales rotadas
+(position:absolute width:170%) sustituidas por SVG overlay
+(`.magi-bars`, viewBox 0 0 1246 366, preserveAspectRatio none, z0):
+2 líneas diagonales 14px balthasar↔casper/balthasar↔melchior +
+1 horizontal 12px case↔melch borde a borde (360px reales) — conectan
+exactamente de figura a figura. Kanji estado + DECISIÓN movidos del centro al
+hueco superior DERECHO (`.magi-tri-status`: grid 6/7 row 1/2, verificado
+[77..86%, 15..35%], coloreado por tema: buy #52e691 / cond #56c271 / sell
+accent-red / error gris). Centro estrecho (0.4fr/0.9fr/0.4fr) acerca laterales.
+Revisado visualmente: 3 líneas nítidas, kanji arriba-derecha. Suite 49 green.
+nerv_magi_5o2.png.
+
+**M — Acople de cortes + sin stubs [DONE]:** cortes de Balthasar
+re-angulados a la MISMA pendiente px que las laterales (drop 57.6%/run 35% ≈
+44%/35% equivalencia en 2fr → formas "acoplables" de una sola figura
+separada); diagonales-stub ELIMINADAS (el corte acoplado las sustituye — z0
+ya no tenía sentido); queda como único conector la horizontal 10px tras el
+kanji. Aspect 3.4/1 + filas minmax(140,1fr) sin fila final 20px → vacío bajo
+figuras reducido a 34px (solo el título central). Laterales suben -2.1rem
+para acoplarse a los cortes. Revisión visual con visión: triángulo compacto,
+cortes coherentes, sin stubs. Suite 49 green. nerv_magi_5n.png.
+
+**L — Rim-clip + conexiones pulidas [DONE]:** rim naranja ahora sigue el
+contorno CLIPPEADO (clip-path del shape EXTERIOR — antes solo el inner clippeado
+dejaba cuadrantes naranjas rectangulares detrás, el "chaleco"); box-shadow inset
+descartado (sigue border-box, no el clip). Laterales con transform
+translateY(-1.4rem) + balth +0.6rem → escalón sutil sin solape, conjunto
+equilibrado (heights 198×3, balthCenterOff=0px, laterals ±402px); conexiones 8px
+(diagonales ±54° z0 + horizontal tras kanji). Revisión VISUAL con DeepSeek V4
+Flash Vision (nuevo modelo con soporte de imagen — verifiqué el screenshot de
+centrados y rims): confirmado sin chalecos, líneas visibles, composición
+triangular fiel. Fix: checks con getBoundingClientRect().left offset (bug de
+assert). Screenshots nerv_magi_5m.png; suite 49 green.
+
+**K — Proporciones finales [DONE]:** figuras reducidas y a la misma altura
+(213×3 — aspect 2.8/1, filas minmax 140/1.5fr); laterales invaden el centro
+subiendo 44px (margin-top −2.75rem compensado con margin-bottom igual para no
+estirar el stretch del grid); conexiones diagonales ±52° en las columnas-gap
+REBAJADAS a z0 (bajo laterales z1 y balth z2) — solo visibles en el hueco
+negro, ya no cortan las figuras. Verificado en browser: alturas iguales,
+risePx −44, líneas bajo figuras, hline naranja; screenshot
+nerv_magi_tri_final.png; suite 49 green.
+
+**J — Triángulo persistente + alturas iguales [DONE]:** figuras a la MISMA
+altura (261×3 — balth fila única centrada, sin escalón de doble fila);
+conexiones rehechas: 2 diagonales ±38° cruzando el escalón balth↔laterales
+(en columnas 2-4/5-7, spanning ambas filas) + horizontal naranja al centro del
+title — legibles, no flotando. Panel de figuras PERSISTENTE en la página
+(arriba del form, siempre visible): `#magi-tri-panel` con `data-tri-state`:
+standby (formas grises + kanji 待機 + INSERTA TICKER) → voting (JS del submit
+conmuta el estado: flash verde↔rojo desincronizado + 審議中 blink + EX_MODE
+VOTING + sesión/cronómetro en la meta) → resultado server-rendered
+(buy=承認 verde · sell=否定 rojo · cond=状態 hatch · error=誤差 gris/rojo;
+kanji central = verdict_kanji + DECISIÓN: veredicto). Eliminado el `<template>`
++ clonado — menos JS, cero duplicates. Bug de checks: cs() ignoraba el
+pseudo-elemento (falsos normal/transparent). Verificado en browser: standby
+(待機 gris, orden panel→form→memoria ✓), voting simulado (flashing ✓, 否定 en
+swap, shichuu orange), replay XTNT sell (panel #a41413 否定 + DECISIÓN: TOXIC
+✓); screenshots nerv_magi_{voting_v2,sell_v2}.png; suite 49 green.
+
+**I — Distribución fiel + roles [DONE]:** figuras a tamaño IDÉNTICO
+(402/402/402px — balthasar ya no abarca 5 columnas: centro 3-6 líneas
+correctas), escalón real Balthasar arriba (y=206) / laterales abajo (y=507),
+grids por NÚMEROS DE LÍNEA (grid-template-areas descartado: este Chromium de
+browse descarta valores válidos de areas — probado con bisect, `case`/`title`
+/ `.` fallaban de forma inconsistente); parpadeo rápido y desordenado
+(duraciones .44/.52/.47s, delays 0/.13/.29s → fases derivan); orden de página:
+figuras → form → resumen (deliberación+veredicto) → memoria (form movido
+antes del runtime; voting se inserta sobre el form); subtítulos de ROL bajo
+cada nombre (QUANT ANALYST / ENTORNO·SUPPLY+GEOPOLÍTICO / RESUMEN DE DECISIÓN
+— del servicio, gris #555 mono). Verificado: width equality, stagger,
+connRots, formBeforeResult, roles visibles en replay XTNT; screenshots
+nerv_magi_{replay_order,triangle_v2}.png; suite 49 green.
+
+**H — Triángulo MAGI fiel [DONE]:** voting panel reescrito al grid del
+original TomaszRewak (columnas 20px|2fr|.5fr|1fr|.5fr|2fr|20px, filas
+minmax 2fr/1.4fr/1.3fr): BALTHASAR arriba-centro (2 filas), CASPER izq-abajo,
+MELCHIOR der-abajo, título 審議中 en el hueco central inferior con la conexión
+horizontal naranja 10px cruzando por detrás (::before z-1) y 2 diagonales
+±54° en las columnas-gap. Rim naranja: marco #ff8d00 padding 2px + inner con
+clip-path (truco del original). Clips asignados fielmente: CASPER izq notch
+derecho (0 0,65% 0,100% 44%…), MELCHIOR der notch izquierdo (35% 0,…), —
+swap corregido del bug detectado por el usuario; chips del panel de resultados
+re-asignados igual. aspect-ratio 2.2/1 (~566px alto). Iteraciones: line-numbers
+grid-area desalineados → template-areas con 7 tokens. Verificado en browser:
+balthTop/cen ✓, laterales abajo ✓, conns rotadas naranja ✓, h-line ✓, flash ✓,
+clips ✓; screenshot nerv_magi_triangle.png; suite 49 green.
+
+**G — MAGI deliberación en /admin/evaluate/ [DONE]:** puertos estéticos de
+itorr/magi (flash step-end 承認/否定 con delays .1/.22/.34s, 審議中 blink) y
+TomaszRewak/MAGI (clip-path trapezoidales auténticos, taxonomía
+合意/拒絶/状態/誤差, header CODE:473 FILE:{ticker}_MAGI_SYS PRIORITY:AAA);
+fshiori/magi descartado (motor multi-LLM redundante — el Tribunal real ya lo
+hace). Inline voting panel: `<template>` clonado por JS al submit → 3 shapes
+trapezoidales flashing verde↔rojo itorr + strip 審議中 + SESSION hex + cronómetro
+vivo mm:ss; button disabled anti-double-submit; reduced-motion → shape neutro.
+Veredicto tiñe todo vía `data-verdict` calculado en `evaluate_view` (buy→合意
+verde+glow · cond SPECULATIVE_BUY→状態 hatch 56deg texto negro · sell/TOXIC→拒絶
+rojo+flash · error→誤差): kanji watermark gigante (opacity .055) tras panel y
+stamp (content pseudo), chips trapezoidales por columna teñidos por tema,
+statuses honestos con flags reales del servicio (WARN/[SYSTEM FLAG + tema
+negativo → 否定 REJECTED). Meta-grid amplía espacio muerto (duración/modules/
+PANORAMA ↗). Verificado en browser: XTNT TOXIC→sell (拒絶, statuses REPORTED
+columnas limpias), RDDT SPECULATIVE_BUY→cond (狀態 hatch), voting simulado:
+magi-flash delays correctos, swap 承認↔否定 confirmado (c1 #52e691 → c2
+#a41413), screenshots nerv_magi_{sell,voting}.png; suite admin 49 passed.
+
 **F — Volocímetro vivo + paneles equilibrados [DONE]:** fix aguja
 double-rotate (se dibujaba al ángulo Y además rotate inline → quitado; ahora
 apunta exacta: 349.2° esperado vs 350.1° observado con wobble ±2.7°);
@@ -619,6 +995,146 @@ reduced-motion). No haría: sonido, video, splash que retrase acceso.
   happy path del service con persistencia source="evaluate", short-circuit sin
   red). evaluate.py 94% cobertura. Suite 672 green. Deploy verificado:
   plantilla resuelve dentro del contenedor y /admin/evaluate/ 302→login.
+
+## 28. ADMIN TOOLS — Rendimiento / Monitor / Supply Explorer — [PLANIFICADA]
+
+Tres páginas nuevas del admin para estudiar y monitorizar el sistema, con la
+misma estética nerv-ui (tokens NERV ya normalizados). Fork TheGreatGildo
+(https://github.com/TheGreatGildo/nerv-ui) aporta 4 componentes HTML/CSS puros
+nuevos no presentes en mdrbx: `event-log` (log con severidad/timestamp),
+`metrics-grid` (celdas KPI label/value/sub/highlight/zero), `magi-oracle`
+(fuentes con LED + estado AGREE/DISAGREE) y `data-table`/`vault-card`.
+Clonado en /tmp/opencode/nerv-ui-gildo. Port visual con nuestros tokens
+(no lib instalable), mismo patrón que fases anteriores.
+
+### F6.B (primera) — MONITOR DE INGESTA — [PLANIFICADA]
+
+- **Objetivo:** salud operativa antes de gastar en LLM. Evita evaluaciones a
+  ciegas que fallan por ingesta incompleta (`EvaluationError: ingesta
+  incompleta`).
+- **Endpoint:** `/admin/monitor/` en config/admin_views.py + template
+  monitor.html (bloque extrastyle local como evaluate.html).
+- **Datos reales (verificados):**
+  * Recencia DailyPrice por empresa (última fecha vs hoy → huecos)
+  * Último Statement balance/FY por empresa; empresas sin XBRL
+  * CompanySentiment faltante (FinBERT)
+  * block_ledger: apps.filings.services.block_ledger.blocked_reason() por
+    ticker → SPOFs/bloqueos estructurales
+  * Warnings de pipeline.ensure_data_detail (WARN INGESTA ya declarados en
+    módulo QUANT — misma fuente)
+  * Conteos globales: filings/filings10k/statements/prices por ventana 30d
+- **Layout nerv-ui:** fila de KPI tiles (metrics-grid port) arriba
+  (EMPRESAS OK/WARN/BLOCKED + conteos 30d) · debajo event-log port para
+  warnings agrupados por empresa con severidad (BLOCKED=rojo, WARN=naranja,
+  OK=verde ausente) · tabla data-table de empresas problemáticas con link a
+  Panorama.
+- **Interactividad:** input filtro por ticker (client-side JS mínimo,
+  reutiliza patrón eva-clock); link REEVALUAR → /admin/evaluate/ prefill.
+- **Verificación:** browser asserts (KPIs numéricos == queryset counts),
+  empresa conocida incompleta aparece en warn list, suite green, screenshots.
+
+### F6.C — EXPLORER SUPPLY CHAIN — [DONE]
+
+- **Pantalla:** /admin/supply-chain/ + menú "Supply Chain 供給" (icono hub,
+  glifo 18px verificado). KPI tiles ×5: PROVEEDORES (8, sub compartidos ≥2) ·
+  CLIENTES (19) · EN CARTERA (0, dim-zero — posiciones NocoDB aún no
+  inyectadas) · SISTÉMICAS (0) · PROVEE+CLIENTE (0).
+- **Tabla unificada** con filtro client-side TODOS/PROVEEDORES/CLIENTES
+  (badges naranja/cyan, 27 filas), filas expandibles al click (vault-detail)
+  con empresas dependientes linkadas a Panorama. Severidad por nº
+  dependientes únicos: HIGH ≥3 · MED 2 · LOW 1 (LED red/amber/green).
+- **Hallazgos de datos:** cero contrapartes compartidas hoy (Carl Zeiss SMT
+  5 menciones = 1 empresa ASML — menciones son por-filing, granulares);
+  27/27 extractions tienen risk high → severidad derivada por risk descartada
+  (ruido universal), regla por n. Stopphrases filtran nombres genéricos
+  (unnamed/multiple sources/...) — 11→8 proveedores.
+- **Diferencia semántica en pantalla:** PROVEEDOR = insumos aguas arriba;
+  CLIENTE = concentración de demanda aguas abajo (leyenda visible).
+- **Cleanup heredado:** dup path performance en urls.py y dup item Monitor
+  en SIDEBAR eliminados. Suite 49 green · nerv_supply_chain.png.
+  ponytail: agregación en memoria (29+25 filas); severidad re-visitar si
+  dataset crece.
+- **Fix suite:** 3 tests evaluate con mocks record_verdict sin duration_ms
+  ni pk (herencia F5.AC) — firmas actualizadas → 678 passed full suite.
+
+### F6.C — EXPLORER SUPPLY CHAIN — [PLANIFICADA HISTÓRICA]
+
+- **Objetivo:** riesgo sistémico cruzado — proveedores compartidos entre
+  posiciones de cartera (ej. SPOF Belgrade/Montana afectando varias).
+- **Endpoint:** `/admin/supply-chain/` + template.
+- **Datos reales:** SupplierMention/CustomerMention/RiskMention agregados por
+  proveedor normalizado (¿campo name? verificar modelo — agrupar lowercase);
+  cruce con Portfolio positions actuales; flag SPOF ya existe en pipeline
+  warnings ("Puntos Únicos de Fallo identificados" en supply_report BALTHASAR).
+- **Layout:** data-table principal de proveedores (nombre · nº empresas
+  dependientes · nº en cartera · severidad riesgos) → vault-card detail al
+  click (JS toggle client-side) con las empresas afectadas linkadas a Panorama.
+  Event-log opcional de últimas menciones nuevas.
+- **Componentes:** data-table + vault-card port; severidad con tokens rojo/
+  naranja existentes.
+- **Verificación:** proveedor único-fuente conocido (Belgrade/Montana de XTNT)
+  aparece; links correctos; suite + screenshots.
+
+### F6.A — RENDIMIENTO DEL TRIBUNAL — [PLANIFICADA]
+
+- **Objetivo:** saber si el Tribunal acierta, por fuente y horizonte.
+- **Endpoint:** `/admin/performance/` + template.
+- **Datos reales:** build_scorecard() ya calcula hit_rate/alpha por fuente;
+  VerdictOutcome (MATURED/PENDING/UNMEASURABLE) con fechas de maduración;
+  desglose BUY_LEVELS vs SELL_LEVELS.
+- **Layout:** magi-oracle port para scorecard por fuente (LED verde hit /
+  rojo miss / nombre fuente / alpha medio) · bars_svg server-side (ya
+  existente en Fase 2) para alpha por horizonte 30/60/90d · metrics-grid para
+  KPIs globales (hit rate total, alfa medio, n medidos, pendientes).
+- **Nota:** Panorama ya muestra scorecard semanal compacto (F5.J MAGI //
+  OUTCOME SCORECARD) — esta página es la versión histórica completa con
+  horizontes y maduración pendiente (información nueva, no duplicada).
+- **Verificación:** assert contra VerdictOutcome.count por estado; screenshot
+  comparado con build_scorecard directo.
+
+### Orden de ejecución sugerido
+
+F6.B → F6.A → F6.C (B desbloquea confianza operativa; A cierra el loop de
+feedback del Tribunal; C es analítica avanzada).
+
+### F5.BA — Menú lateral: Monitor [DONE]
+
+Item "Monitor 診断" (icono monitoring, link /admin/monitor/) añadido al grupo
+"Dashboard 監視" tras Evaluar 判定 — auditoría de huérfanas: Monitor era la
+única (panorama detalle y changelist tribunal son accesibles por enlaces).
+Verificado: item presente en sidebar expandida, icono glifo 18px (no texto
+crudo), click navega a /admin/monitor/. Fix: sección INGESTA usaba contexto
+renombrado (ingestion_week) — valores vacíos corregidos (filings 7d=
+2,118,566 · precios=4,212, títulos y ventana renombrados a SEMANAL).
+nerv_menu_monitor.png · suite 49 green.
+
+### Orden de ejecución sugerido
+
+F6.B → F6.A → F6.C (B desbloquea confianza operativa; A cierra el loop de
+feedback del Tribunal; C es analítica avanzada).
+
+### F6.T — SUITE DE TESTS DEL ADMIN — [DONE]
+
+- **tests/test_admin_views.py** (nuevo, 47 tests, 8 clases): red de seguridad
+  completa para las vistas custom — hasta F6.A/C solo existían browser QA.
+- **Mapa de cobertura (en docstring del módulo):** TestAuthAccess (7 URLs
+  parametrizadas → 302 login) · TestSvgGenerators (gauge None/clamps/breach/
+  wobble/fallback, bars empty/None/zeros/negativos-clamped/anchor/labels,
+  verdict columns, arc >180°, sparkline guards, kv_pairs) · TestRadarView ·
+  TestCalendarView · TestMonitorView (escalera severidad completa BLOCKED>
+  CRITICAL>STALE>NOSTMT>OK, ventanas acumulativas, gaps) · TestPerformanceView
+  (banner honesto, PENDING→due=add_months, MATURED→scorecard BD real) ·
+  TestSupplyChainView (casefold merge + ceiling documentado, cartera
+  ACTIVE/CLOSED, severidad 1/2/3, stopphrases, kinds separados) ·
+  TestEvaluateErrorPaths (replay inexistente, POST con RuntimeError→FALLO
+  INESPERADO + caplog, param malformado sin inyección).
+- **2 defectos reales cazados por la suite:** (1) bars_svg generaba <rect
+  height> negativo con valores negativos → clamp max(0, h) 1 línea; (2)
+  _monitor_payload filtraba Filing.created_at con datetime naive (RuntimeWarning
+  x4) → timezone.now().
+- **No testado (decisión):** build_weekly_report raising en dashboard (fail-fast,
+  servicio con tests propios) · QA visual (browser QA por fase).
+- Suite completa 725 passed · ruff clean · check OK.
 
 ## 27. MAGI v2 — F53.A-bis — [DONE]
 

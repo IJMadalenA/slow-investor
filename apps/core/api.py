@@ -60,3 +60,12 @@ def margin_check(request):
     from apps.core.services.margin_watch import run_margin_watch
 
     return run_margin_watch()
+
+
+@router.post("/alerts/daily", response=dict)
+def daily_alerts(request):
+    """Alertas diarias (F54): ex-div de posiciones, ventanas de resultados y
+    BUY caducados → Telegram. Disparo n8n diario 10:00 o CLI/curl manual."""
+    from apps.core.services.daily_alerts import run_daily_alerts
+
+    return run_daily_alerts()
