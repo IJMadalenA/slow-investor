@@ -1191,3 +1191,19 @@ re-deliberación de tesis caducadas, sin intervención humana.
 - **Evidence:** suite 753 green · ty/ruff limpios. Commits: F54 heritage
   (d963f14, 6c6020e) · 55.1 (4883ca6) · 55.2+55.3 (72e990e, b153266) ·
   55.4 (e818e15).
+
+## 29. 55.3-bis: trigger diario + presupuesto server-side — [DONE]
+
+- **Motivo:** n8n NO re-dispara ejecuciones perdidas por máquina apagada
+  (scheduleTrigger sin catch-up) — con trigger semanal, un sábado apagado
+  perdía la semana entera de re-chequeo. Patrón de encendido del usuario:
+  entre semana siempre, findes variables.
+- **Fix:** workflow 09 a trigger DIARIO 10:30 (después del sync/alertas de
+  10:00). Corre gratis cuando no hay nada que hacer (stale-buys vacío → 0 items
+  → loop no ejecuta). El presupuesto LLM (≤5/semana) pasa a ser SERVER-SIDE:
+  `N8N_WEEKLY_BUDGET` + `n8n_budget_exhausted()` guard en el endpoint SOLO para
+  source='n8n' (429); manual/MCP sin tope. El Code node queda como segunda
+  barrera (corta el ciclo al ver el 429).
+- **Evidence:** 754 green · tests de 429 en el 5º, ventana móvil 7d (fuera de
+  ventana no cuenta), service sin guard para source manual · workflow actualizado
+  y REPUBLICADO en n8n viva (id oIYLCSlinNyZDmoG, activeVersion 3dde777d).
