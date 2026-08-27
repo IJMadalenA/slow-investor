@@ -29,6 +29,7 @@ class WatchedFiler(models.Model):
     kind = models.CharField(
         max_length=16,
         choices=[(KIND_SUPERINVESTOR, "superinvestor"), (KIND_POLITICIAN, "politician")],
+        default=KIND_SUPERINVESTOR,
     )
     active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
