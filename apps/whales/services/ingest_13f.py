@@ -163,7 +163,10 @@ def parse_info_table(xml_bytes: bytes) -> list[dict[str, Any]]:
                 "issuer_name": value_of(table, "nameOfIssuer")[:200],
                 "cusip": value_of(table, "cusip"),
                 "shares": shares,
-                "value_usd": value_thousands * 1000,
+                # Hallazgo real 56.b: desde la actualización técnica 2023 de la
+                # SEC, `value` viene en DÓLARES enteros (no miles — la sabiduría
+                # convencional pre-2023 inflaba x1000 y daba billones falsos).
+                "value_usd": value_thousands,
             }
         )
     return rows

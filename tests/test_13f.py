@@ -128,7 +128,7 @@ def test_parse_info_table_namespace_units_and_prn_filter() -> None:
     ally = next(r for r in rows if r["cusip"] == "02005N100")
     assert ally["issuer_name"] == "ALLY FINL INC"
     assert ally["shares"] == 12_561_737
-    assert ally["value_usd"] == 577_211_815 * 1000  # miles → USD
+    assert ally["value_usd"] == 577_211_815  # USD enteros (SEC 2023, sin x1000)
 
 
 def test_parse_corrupt_returns_empty() -> None:
