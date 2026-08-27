@@ -23,7 +23,16 @@ class WatchedFiler(models.Model):
     cik = models.CharField(
         max_length=10,
         validators=[RegexValidator(r"^\d{1,10}$", "CIK numérico")],
-        help_text="CIK EDGAR sin ceros de relleno; se normaliza a 10 en save()",
+        # F56.c: los políticos NO tienen CIK — cik=NULL para ellos.
+        help_text="CIK EDGAR sin relleno, normalizado a 10 en save(). NULL si no aplica.",
+        null=True,
+        blank=True,
+    )
+    external_id = models.CharField(
+        max_length=64,
+        blank=True,
+        default="",
+        help_text="ID externo del proveedor (ej. politicianId de Capitol Trades)",
     )
     name = models.CharField(max_length=160)
     kind = models.CharField(
@@ -40,7 +49,8 @@ class WatchedFiler(models.Model):
         ]
 
     def save(self, *args, **kwargs):
-        self.cik = str(self.cik).strip().zfill(10)
+        if self.cik:
+            self.cik = str(self.cik).strip().zfill(10)
         super().save(*args, **kwargs)
 
     def __str__(self) -> str:
@@ -75,3 +85,31 @@ class Filer13FHolding(models.Model):
 
     def __str__(self) -> str:
         return f"{self.filer.name} {self.quarter} {self.issuer_name}"
+
+
+class FilerTransaction(models.Model):
+    """Transacción reportada por un político (STOCK Act, F56.c).
+
+    amount_range es el tramo legal textual ("$1,001 - $15,000") — el STOCK Act
+    declara rangos, no cifras exactas. transaction_id: el txId de Capitol
+    Trades, o un SHA-1 determinista de la transacción si el proveedor no trae
+    id estable (fallback 56.c). raw_ref conserva el payload crudo para
+    depurar drifts del schema del proveedor.
+    """
+
+    filer = models.ForeignKey(WatchedFiler, on_delete=models.CASCADE, related_name="transactions")
+    ticker = models.CharField(max_length=12, db_index=True)
+    company_name = models.CharField(max_length=200)
+    side = models.CharField(max_length=8, choices=[("BUY", "BUY"), ("SELL", "SELL")])
+    tx_date = models.DateField()
+    filing_date = models.DateField()
+    amount_range = models.CharField(max_length=64)
+    transaction_id = models.CharField(max_length=64, unique=True)
+    raw_ref = models.JSONField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-tx_date"]
+
+    def __str__(self) -> str:
+        return f"{self.filer.name} {self.side} {self.ticker} {self.tx_date}"
