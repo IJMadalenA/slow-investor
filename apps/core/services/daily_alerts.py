@@ -19,37 +19,13 @@ from django.utils import timezone
 
 from apps.core.services import alerts
 from apps.market.services.calendar import upcoming_events
+from apps.supply_chain.services.tribunal import stale_buys
 
 logger = logging.getLogger("apps")
 
 ALERT_DAYS_AHEAD = 7
 STALE_BUY_DAYS = 30
 CAP_LINES = 10  # cap por sección en Telegram (patrón F43)
-
-
-def _stale_buys(stale_days: int) -> list[dict[str, Any]]:
-    """BUY vigente con más de N días sin re-evaluación (señal de refresh).
-
-    Solo el veredicto MÁS RECIENTE de cada empresa cuenta: si el Tribunal ya
-    re-deliberó, el BUY viejo no alerta. SELL/TOXIC no se re-alertan (el
-    avisador de poseedores ya cubre el lado de venta en el semanal).
-    """
-    from apps.filings.models import Company
-    from apps.supply_chain.models import TribunalVerdict
-    from apps.supply_chain.services.tribunal import BUY_LEVELS
-
-    today = timezone.localtime().date()
-    out: list[dict[str, Any]] = []
-    for company in Company.objects.filter(tribunal_verdicts__isnull=False).distinct():
-        # Meta ordering -created_at ⇒ .first() es el veredicto más reciente.
-        latest = TribunalVerdict.objects.filter(company=company).first()
-        if latest is None:  # filter(distinct) previene pero ty no lo ve
-            continue
-        age = (today - timezone.localtime(latest.created_at).date()).days
-        if latest.verdict in BUY_LEVELS and age >= stale_days:
-            out.append({"ticker": company.ticker, "verdict": latest.verdict, "age_days": age})
-    out.sort(key=lambda r: -r["age_days"])
-    return out
 
 
 def build_daily_alerts(
@@ -62,7 +38,7 @@ def build_daily_alerts(
         # solo posiciones ACTIVAS: el ex-div de una watchlist no es actionable
         "dividends": [d for d in events["dividends"] if d.get("has_position")],
         "filings": list(events["filings"]),
-        "stale_buys": _stale_buys(stale_days),
+        "stale_buys": stale_buys(stale_days),
     }
 
 

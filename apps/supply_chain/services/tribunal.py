@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from apps.core.adapters import n8n_adapter
+from apps.supply_chain.models import TribunalVerdict
 from apps.supply_chain.services.llm import complete_json
 
 SIX_LEVELS = ("STRONG_BUY", "BUY", "SPECULATIVE_BUY", "WEAK_SELL", "SELL", "TOXIC")
@@ -693,6 +694,32 @@ def compare_verdict(actual: str, expected: list[str]) -> dict[str, Any]:
         "fn": is_fn,
         "adjacent": actual in accepted and actual not in set(expected),
     }
+
+
+def stale_buys(stale_days: int = 30) -> list[dict[str, Any]]:
+    """BUY vigente con más de N días sin re-evaluación (F55.2, señal de refresh).
+
+    Solo el veredicto MÁS RECIENTE de cada empresa cuenta: si el Tribunal ya
+    re-deliberó, el BUY viejo no alerta. SELL/TOXIC no se re-alertan (el
+    avisador de poseedores ya cubre el lado de venta en el semanal).
+    Hogar natural extraído de daily_alerts (F1: un solo dueño de la regla 30d).
+    """
+    from django.utils import timezone
+
+    from apps.filings.models import Company
+
+    today = timezone.localtime().date()
+    out: list[dict[str, Any]] = []
+    for company in Company.objects.filter(tribunal_verdicts__isnull=False).distinct():
+        # Meta ordering -created_at ⇒ .first() es el veredicto más reciente.
+        latest = TribunalVerdict.objects.filter(company=company).first()
+        if latest is None:  # filter(distinct) previene pero ty no lo ve
+            continue
+        age = (today - timezone.localtime(latest.created_at).date()).days
+        if latest.verdict in BUY_LEVELS and age >= stale_days:
+            out.append({"ticker": company.ticker, "verdict": latest.verdict, "age_days": age})
+    out.sort(key=lambda r: -r["age_days"])
+    return out
 
 
 def confusion_matrix(results: list[dict[str, Any]]) -> dict[str, Any]:

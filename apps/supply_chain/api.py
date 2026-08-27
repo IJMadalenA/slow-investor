@@ -7,10 +7,17 @@ from apps.filings.services.document import FilingNotFoundError
 from apps.supply_chain.services import extract as svc
 from apps.supply_chain.services import outcomes, verdict_store
 from apps.supply_chain.services.llm import LLMError
+from apps.supply_chain.services.tribunal import stale_buys
 
 router = Router(tags=["supply-chain"])
 
 TickerPath = Path(pattern=r"^[A-Za-z0-9.\-]{1,16}$")  # ty: ignore[call-non-callable]
+
+
+class StaleBuyOut(Schema):
+    ticker: str
+    verdict: str
+    age_days: int
 
 
 class VerdictOut(Schema):
@@ -89,6 +96,17 @@ def verdict_latest(request, ticker: str = TickerPath) -> VerdictOut:
 def scorecard(request) -> dict:
     """Precisión histórica del Tribunal: hit-rate y alpha mediano vs universo."""
     return outcomes.build_scorecard()
+
+
+@router.get("/tribunal/stale-buys", response=list[StaleBuyOut])
+def tribunal_stale_buys(request, stale_days: int = 30):
+    """Candidatos a re-chequeo (F55.2): BUY vigente sin re-deliberar en N días.
+
+    Fuente única `tribunal.stale_buys` — la misma regla que alimenta las
+    alertas diarias y el workflow 09. Orden por edad desc."""
+    if stale_days < 1 or stale_days > 365:
+        raise HttpError(422, "stale_days debe estar entre 1 y 365")
+    return stale_buys(stale_days)
 
 
 @router.post("/tribunal/score", response=dict)

@@ -10,6 +10,7 @@ from django.test import Client
 from django.utils import timezone
 
 from apps.core.services import daily_alerts as svc
+from apps.supply_chain.services.tribunal import stale_buys
 
 
 def _company(ticker: str):
@@ -42,7 +43,7 @@ class TestStaleBuys:
     def test_buy_over_threshold_flagged_with_age(self, db) -> None:
         c = _company("STALE")
         _verdict(c, "BUY", days_ago=45)
-        buys = svc._stale_buys(stale_days=30)
+        buys = stale_buys(stale_days=30)
         assert len(buys) == 1
         assert buys[0]["ticker"] == "STALE"
         assert buys[0]["age_days"] == 45
@@ -50,13 +51,13 @@ class TestStaleBuys:
     @pytest.mark.django_db
     def test_fresh_buy_not_flagged(self, db) -> None:
         _verdict(_company("FRESH"), "BUY", days_ago=5)
-        assert svc._stale_buys(stale_days=30) == []
+        assert stale_buys(stale_days=30) == []
 
     @pytest.mark.django_db
     def test_sell_never_flagged(self, db) -> None:
         # el lado de venta ya lo cubre el avisador de poseedores del semanal
         _verdict(_company("SELLR"), "SELL", days_ago=200)
-        assert svc._stale_buys(stale_days=30) == []
+        assert stale_buys(stale_days=30) == []
 
     @pytest.mark.django_db
     def test_only_latest_verdict_counts(self, db) -> None:
@@ -67,13 +68,13 @@ class TestStaleBuys:
         other = _company("OTHR")
         _verdict(other, "BUY", days_ago=100)
         _verdict(other, "SPECULATIVE_BUY", days_ago=2)
-        assert svc._stale_buys(stale_days=30) == []
+        assert stale_buys(stale_days=30) == []
 
     @pytest.mark.django_db
     def test_sorted_by_age_desc(self, db) -> None:
         _verdict(_company("OLD1"), "BUY", days_ago=90)
         _verdict(_company("OLD2"), "BUY", days_ago=120)
-        buys = svc._stale_buys(stale_days=30)
+        buys = stale_buys(stale_days=30)
         assert [b["ticker"] for b in buys] == ["OLD2", "OLD1"]
 
 
@@ -183,3 +184,18 @@ class TestRun:
         body = response.json()
         assert body["message"] == ""
         assert body["alerted"] is False
+
+
+@pytest.mark.django_db
+def test_stale_buys_endpoint(client: Client) -> None:
+    """F55.2: superficie REST para el workflow 09 — misma regla única."""
+    _verdict(_company("OLDB"), "BUY", days_ago=45)
+    _verdict(_company("NEWB"), "BUY", days_ago=3)
+
+    response = client.get("/api/v1/tribunal/stale-buys")
+    assert response.status_code == 200
+    body = response.json()
+    assert [r["ticker"] for r in body] == ["OLDB"]
+    assert body[0]["age_days"] == 45
+
+    assert client.get("/api/v1/tribunal/stale-buys?stale_days=0").status_code == 422
