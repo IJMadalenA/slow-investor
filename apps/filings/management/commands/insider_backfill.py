@@ -74,7 +74,9 @@ class Command(BaseCommand):
                 continue
             for key in totals:
                 totals[key] += result.get(key, 0)
-            if result["created"] or result["updated"]:
+            # C1: solo las que APORTARON filas nuevas cuentan como "con compras"
+            # — una re-ingesta idempotente (updated sin created) no es señal.
+            if result["created"]:
                 with_purchases += 1
                 self.stdout.write(
                     f"[OK] {symbol}: {result['created']}+{result['updated']} "

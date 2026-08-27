@@ -105,3 +105,32 @@ def test_backfill_survives_ingest_failure(universe, monkeypatch) -> None:
 
     monkeypatch.setattr("apps.filings.management.commands.insider_backfill.ingest_insiders", boom)
     _run()  # no debe explotar aunque ingest falle
+
+
+@pytest.mark.django_db
+def test_backfill_updated_only_does_not_count_as_purchase(universe, monkeypatch) -> None:
+    """C1: re-ingesta idempotente (solo updated) no infla 'empresas con compras'."""
+    import io
+
+    buffer = io.StringIO()
+
+    def fake_ingest(symbol: str):
+        return {"created": 0, "updated": 4, "filings_seen": 6}
+
+    monkeypatch.setattr(
+        "apps.filings.management.commands.insider_backfill.ingest_insiders", fake_ingest
+    )
+    original = WATCHLIST_PATH.read_text(encoding="utf-8")
+    WATCHLIST_PATH.write_text('{"tickers": ["INSA"]}', encoding="utf-8")
+    try:
+        call_command(
+            "insider_backfill",
+            sleep=0,
+            stdout=buffer,
+        )
+    finally:
+        WATCHLIST_PATH.write_text(original, encoding="utf-8")
+
+    joined = buffer.getvalue()
+    assert "0 empresas con compras" in joined
+    assert "4 actualizadas" in joined
