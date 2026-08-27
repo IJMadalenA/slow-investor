@@ -454,7 +454,7 @@ def test_resolve_strips_xsl_viewer_prefix() -> None:
     """Hallazgo 56.a: primaryDocument = xslF345X06/wk-form4_X.xml → HTML XSLT."""
     from apps.filings.services.insider import _resolve_form4_xml_url
 
-    url = _resolve_form4_xml_url(1713445, "000182701126000035", "xslF345X06/wk-form4_1.xml")
+    url = _resolve_form4_xml_url(1713445, "0001827011-26-000035", "xslF345X06/wk-form4_1.xml")
     assert url is not None
     assert "xslF" not in url
     assert url.endswith("/wk-form4_1.xml")
@@ -551,3 +551,52 @@ def test_ingest_uses_resolved_xml_url(company: Company, monkeypatch) -> None:
     result = ingest_insiders("TEST")
     assert result["created"] == 1
     assert "xslF" not in captured["key"]  # el cache key ya no lleva el viewer
+
+
+# --- Mini-lote post-auditoría 56.a ---
+
+
+def test_resolve_rejects_path_traversal_and_bad_accession() -> None:
+    """B2: frontera dura — nada de traversal ni accessions fuera de EDGAR."""
+    from apps.filings.services.insider import _resolve_form4_xml_url
+
+    assert _resolve_form4_xml_url(1, "0000000000-00-000001", "../../evil.xml") is None
+    assert _resolve_form4_xml_url(1, "0000000000-00-000001", "/abs/evil.xml") is None
+    assert _resolve_form4_xml_url(1, "0000000000/00/000001", "wk.xml") is None
+    assert _resolve_form4_xml_url(1, "000000000000000035", "wk.xml") is None  # sin guiones
+    # El caso real del hallazgo sigue resolviendo:
+    url = _resolve_form4_xml_url(1713445, "0001827011-26-000035", "xslF345X06/wk-form4_1.xml")
+    assert url is not None
+    assert "xslF" not in url
+
+
+@pytest.mark.django_db
+def test_ingest_insiders_non_numeric_cik_never_raises(company: Company) -> None:
+    """B1: CIK basura en BD no rompe el contrato nunca-lanza."""
+    from apps.filings.services.insider import ingest_insiders
+
+    Company.objects.filter(pk=company.pk).update(cik="unknown")
+    company.refresh_from_db()
+    assert ingest_insiders(company.ticker) == {"created": 0, "updated": 0, "filings_seen": 0}
+
+
+@pytest.mark.django_db
+def test_ingest_insiders_xml_unreachable_is_silent_skip(company: Company, monkeypatch) -> None:
+    """G1: fetch del XML inaccesible → warning, skip, contadores a cero."""
+    from apps.filings.services import insider as mod
+
+    monkeypatch.setattr(
+        mod,
+        "_recent_form4s",
+        lambda cik, today: [
+            {"accession": "0001234-56-000009", "document": "wk.xml", "filed": "2026-08-12"}
+        ],
+    )
+
+    def boom(key, fetcher, **kw):
+        raise httpx.ConnectError("SEC inaccesible")
+
+    monkeypatch.setattr(mod, "fetch_cached", boom)
+    result = ingest_insiders(company.ticker)
+    assert result == {"created": 0, "updated": 0, "filings_seen": 1}
+    assert InsiderTransaction.objects.filter(company=company).count() == 0

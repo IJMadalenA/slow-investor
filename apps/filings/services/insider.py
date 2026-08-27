@@ -115,7 +115,17 @@ def _resolve_form4_xml_url(cik_int: int, accession: str, document: str) -> str |
        consulta index.json del accession y elige el *.xml del filing.
     """
     nodash = accession.replace("-", "")
-    cleaned = _XSL_SEGMENT.sub("", document).lstrip("/")
+    cleaned = _XSL_SEGMENT.sub("", document)  # sin lstrip: "/abs" se rechaza abajo
+    # Hardening de frontera (B2): accession y doc vienen del JSON de SEC
+    # (confiable), pero se valida el formato antes de construir URLs que
+    # fetch_cached descargará — sin traversal ni caracteres ajenos a EDGAR.
+    if (
+        not re.fullmatch(r"\d{6,10}-\d{2}-\d{6}", accession)
+        or ".." in cleaned
+        or cleaned.startswith("/")
+    ):
+        logger.warning("Form 4 %s: formato de accession/document fuera de EDGAR — skip", accession)
+        return None
     if cleaned.endswith(".xml"):
         return ARCHIVE_URL.format(cik_int=cik_int, accession_nodash=nodash, doc=cleaned)
 
@@ -286,10 +296,16 @@ def ingest_insiders(ticker: str) -> dict[str, int]:
     company = Company.objects.filter(ticker=ticker.strip().upper()).first()
     if company is None or not company.cik:
         return {"created": 0, "updated": 0, "filings_seen": 0}
+    try:
+        cik_int = int(str(company.cik).strip())
+    except ValueError:
+        # B1: CIK malformado en BD (CharField libre) — contrato nunca-lanza
+        # intacto ANTES de tocar _recent_form4s (que también hace int()).
+        logger.warning("%s - CIK no numérico (%r): insiders skip", ticker, company.cik)
+        return {"created": 0, "updated": 0, "filings_seen": 0}
     today = timezone.now().date()
     filings = _recent_form4s(company.cik, today)
     created = updated = 0
-    cik_int = int(str(company.cik))
     for entry in filings:
         xml_url = _resolve_form4_xml_url(cik_int, entry["accession"], entry["document"])
         if xml_url is None:
