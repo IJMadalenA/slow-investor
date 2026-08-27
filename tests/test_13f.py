@@ -53,7 +53,11 @@ SUBMISSIONS = {
     "filings": {
         "recent": {
             "form": ["13F-HR", "13F-HR/A", "4"],
-            "accessionNumber": ["0001-26-1", "0001-26-2", "0000000-00-1"],
+            "accessionNumber": [
+                "0000000001-26-000001",
+                "0000000001-26-000002",
+                "0000000000-00-000001",
+            ],
             "primaryDocument": ["xslForm13F_X02/primary_doc.xml"] * 3,
             "filingDate": ["2026-08-14", "2026-08-20", "2026-08-01"],
             "reportDate": ["2026-06-30", "2026-06-30", "2026-08-01"],
@@ -116,7 +120,7 @@ def test_latest_accessions_dedupe_amendments(filer, monkeypatch) -> None:
 
     targets = latest_13f_accessions(filer.cik, quarters=2)
     assert len(targets) == 1  # solo hay un reportDate en el fixture
-    assert targets[0]["accession"] == "0001-26-2"  # HR/A del 2026-08-20 gana
+    assert targets[0]["accession"] == "0000000001-26-000002"  # HR/A del 2026-08-20 gana
     assert targets[0]["quarter"] == "2026Q2"
 
 
@@ -390,3 +394,87 @@ def test_holding_str(filer) -> None:
     row = Filer13FHolding.objects.first()
     assert "Berkshire Hathaway" in str(row)
     assert "ALLY FINL INC" in str(row)
+
+
+# --- Mini-lote post-auditoría 56.b ---
+
+
+def test_dedupe_amendment_wins_even_with_earlier_filing_date(filer, monkeypatch) -> None:
+    """B5: HR/A SIEMPRE gana sobre HR, aunque su filing sea anterior."""
+    import apps.whales.services.ingest_13f as mod
+
+    submissions = {
+        "filings": {
+            "recent": {
+                "form": ["13F-HR", "13F-HR/A"],
+                "accessionNumber": ["0000000001-26-000010", "0000000001-26-000011"],
+                "primaryDocument": ["xslForm13F_X02/primary_doc.xml"] * 2,
+                "filingDate": ["2026-08-20", "2026-08-15"],  # A anterior al HR
+                "reportDate": ["2026-06-30", "2026-06-30"],
+            }
+        }
+    }
+    monkeypatch.setattr(mod, "_fetch_json", lambda url: submissions)
+    targets = mod.latest_13f_accessions(filer.cik, quarters=2)
+    assert targets[0]["accession"] == "0000000001-26-000011"  # la enmienda
+
+
+def test_latest_accessions_skips_empty_report_date(filer, monkeypatch) -> None:
+    """B6: filas sin reportDate se ignoran sin explotar."""
+    import apps.whales.services.ingest_13f as mod
+
+    submissions = {
+        "filings": {
+            "recent": {
+                "form": ["13F-HR", "13F-HR"],
+                "accessionNumber": ["0000000001-26-000001", "0000000001-26-000002"],
+                "primaryDocument": ["x"] * 2,
+                "filingDate": ["2026-08-14", "2026-05-14"],
+                "reportDate": ["", "2026-03-31"],
+            }
+        }
+    }
+    monkeypatch.setattr(mod, "_fetch_json", lambda url: submissions)
+    targets = mod.latest_13f_accessions(filer.cik, quarters=2)
+    assert [t["report_date"] for t in targets] == ["2026-03-31"]
+
+
+def test_ingest_table_fetch_failure_hits_ingest_except(filer, monkeypatch) -> None:
+    """B6: index OK pero la TABLA cae → el except de ingest_filer actúa."""
+    import apps.whales.services.ingest_13f as mod
+    from apps.core.services.client import UpstreamError
+
+    _patch_network(monkeypatch)
+    table_calls = {"n": 0}
+
+    def key_aware_cache(key, fetcher, **kw):
+        if key.startswith("sec:13ftable:"):
+            table_calls["n"] += 1
+            raise UpstreamError("tabla inaccesible")
+        return fetcher()  # submissions/index OK
+
+    monkeypatch.setattr(mod, "fetch_cached", key_aware_cache)
+    result = mod.ingest_filer(filer, quarters=2)
+    assert result == {"created": 0, "updated": 0}
+    assert table_calls["n"] >= 1  # el except de la tabla sí se ejecutó
+    assert Filer13FHolding.objects.count() == 0
+
+
+def test_resolve_rejects_traversal_and_bad_accession(filer, monkeypatch) -> None:
+    """B2: frontera dura en el 13F también — hermética, cero red real."""
+    import apps.whales.services.ingest_13f as mod
+    from apps.whales.services.ingest_13f import resolve_info_tables
+
+    evil_index = json.dumps(
+        {"directory": {"item": [{"name": "../../evil.xml"}, {"name": "ok.xml"}]}}
+    )
+    monkeypatch.setattr(mod, "_fetch_text", lambda url: evil_index)
+
+    # accession malformado → frontera, sin siquiera consultar index.
+    assert resolve_info_tables(filer.cik, "0000000001/26/000001") == []
+
+    # accession válido + index con traversal → el nombre evil se filtra.
+    urls = resolve_info_tables(filer.cik, "0000000001-26-000001")
+    assert urls
+    assert all("evil" not in u for u in urls)
+    assert all("ok.xml" in u for u in urls)

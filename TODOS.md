@@ -1285,6 +1285,15 @@ predice alpha).
 - **Gap conocido:** Oaktree, Gotham y Akre devuelven 0 — sus 13F se fichan
   bajo CIKs de agentes distintos o sin filings recientes en submissions;
   revisión de CIKs en ronda futura (no bloquea 56.c/56.d).
+- **Endurecimiento post-auditoría 56.b:** docstring de unidades sincronizado
+  con la realidad SEC-2023 ( mentía tras el fix del x1000); frontera dura
+  replicada del Form 4 (regex de accession, names con traversal filtrados,
+  hermética — un test golpeaba la SEC real yahora es mockeado); docstring
+  huérfano reordenado + ET a nivel de módulo; dedupe HR/A por PRIORIDAD de
+  tipo (la enmienda gana aunque su filing sea anterior al HR original) y
+  limitación documentada: quarters_delta asume trimestre contiguo — filers
+  que omiten un trimestre clasifican continuado como NEW (D8 potencial si
+  56.d lo sufre). Suite 791 green · whales 97-100% cobertura.
 - **Evidence:** 18 tests (dedupe HR/A, namespace, SH/PRN, unidades, delta
   matrix NEW/ADDED/REDUCED/EXITED, comando ALL/CIK/nombre/filtro, wrappers
   HTTP, fallos silenciosos, CIK malformado). whales ≥96% coverage. Suite 787

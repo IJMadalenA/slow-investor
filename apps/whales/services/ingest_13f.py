@@ -2,12 +2,15 @@
 
 Cadena EDGAR (empíricamente verificada sobre Berkshire Q2 2026):
     submissions/CIK.json (form 13F-HR|13F-HR/A, reportDate)
-      → dedupe por reportDate (la enmienda HR/A más reciente gana)
+      → dedupe por reportDate (la enmienda HR/A SIEMPRE gana sobre el HR
+        original; a igual tipo, la fecha de filing más tardía)
       → index.json del accession → TODOS los .xml ≠ primary_doc.xml
         (filers grandes parten la tabla en varios ficheros)
       → parse infoTable (namespace thirteenf) → upsert idempotente.
 
-Unidades: EDGAR declara `value` en MILES de USD → se guarda x1000.
+Unidades: desde la actualización técnica 2023 de la SEC, `value` viene en
+DÓLARES ENTEROS (verificado contra Berkshire Q2 2026: ALLY 12.5M shares =
+$577M → $46/acción) — se guarda tal cual, SIN el x1000 convencional pre-2023.
 sshPrnamtType: v1 solo 'SH' (acciones); 'PRN' (principal) excluido.
 El XML NO trae ticker: issuer_ticker queda vacío (resolver = trabajo 56.d).
 """
@@ -17,6 +20,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import xml.etree.ElementTree as ET
 from typing import Any
 from urllib.parse import quote
 
@@ -98,20 +102,33 @@ def latest_13f_accessions(cik: str, quarters: int = 2) -> list[dict[str, str]]:
             "filed": filed,
         }
         current = best.get(report_date)
+        # B5: prioridad de tipo PRIMERO (la enmienda es la verdad oficial aunque
+        # su fecha de filing sea anterior a la del HR original); a igual tipo,
+        # gana la fecha de filing más tardía.
+        candidate_priority = form == "13F-HR/A"
+        current_priority = current is not None and current["_is_amendment"]
         if (
             current is None
-            or filed > current["filed"]
-            or (filed == current["filed"] and form == "13F-HR/A")
+            or candidate_priority > current_priority
+            or (candidate_priority == current_priority and filed > current["filed"])
         ):
+            candidate["_is_amendment"] = candidate_priority
             best[report_date] = candidate
     ordered = sorted(best.values(), key=lambda c: c["report_date"], reverse=True)
-    return ordered[: max(quarters, 1)]
+    return [{k: v for k, v in c.items() if not k.startswith("_")} for c in ordered][
+        : max(quarters, 1)
+    ]
 
 
 def resolve_info_tables(cik: str, accession: str) -> list[str]:
-    cik_int = int(cik)  # hallazgo real 56.b: EDGAR 301-redirecta el CIK padded
     """URLs de las tablas de información del accession: todo .xml salvo
-    primary_doc (que es el cover con viewer XSL). Nunca lanza: [] si falla."""
+    primary_doc (que es el cover con viewer XSL). Nunca lanza: [] si falla.
+    B2: frontera dura — accession contra formato EDGAR y names sin traversal.
+    """
+    if not re.fullmatch(r"\d{6,10}-\d{2}-\d{6}", accession):
+        logger.warning("13F %r: accession fuera de formato EDGAR — skip", accession)
+        return []
+    cik_int = int(cik)  # hallazgo real 56.b: EDGAR 301-redirecta el CIK padded
     nodash = accession.replace("-", "")
     index_url = INDEX_URL.format(cik=cik_int, nodash=nodash)
     try:
@@ -124,6 +141,9 @@ def resolve_info_tables(cik: str, accession: str) -> list[str]:
     urls: list[str] = []
     for item in payload.get("directory", {}).get("item", []):
         name = str(item.get("name", ""))
+        if name.startswith("/") or ".." in name:
+            logger.warning("13F %s: nombre con traversal (%r) — skip", accession, name)
+            continue
         if not name.lower().endswith(".xml") or name == "primary_doc.xml":
             continue
         urls.append(
@@ -134,7 +154,6 @@ def resolve_info_tables(cik: str, accession: str) -> list[str]:
 
 def parse_info_table(xml_bytes: bytes) -> list[dict[str, Any]]:
     """Holdings SH de una informationTable. [] si corrupto o vacío."""
-    import xml.etree.ElementTree as ET
 
     try:
         root = ET.fromstring(xml_bytes)
@@ -155,8 +174,8 @@ def parse_info_table(xml_bytes: bytes) -> list[dict[str, Any]]:
         if value_of(table, "sshPrnamtType").upper() != "SH":
             continue
         shares = _to_int(value_of(table, "sshPrnamt"))
-        value_thousands = _to_int(value_of(table, "value"))
-        if shares is None or value_thousands is None:
+        value_usd = _to_int(value_of(table, "value"))
+        if shares is None or value_usd is None:
             continue
         rows.append(
             {
@@ -166,7 +185,7 @@ def parse_info_table(xml_bytes: bytes) -> list[dict[str, Any]]:
                 # Hallazgo real 56.b: desde la actualización técnica 2023 de la
                 # SEC, `value` viene en DÓLARES enteros (no miles — la sabiduría
                 # convencional pre-2023 inflaba x1000 y daba billones falsos).
-                "value_usd": value_thousands,
+                "value_usd": value_usd,
             }
         )
     return rows
