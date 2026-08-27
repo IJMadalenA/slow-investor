@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import date, timedelta
 
 import httpx
@@ -444,3 +445,109 @@ def test_recent_form4s_skips_malformed_filing_date(company, monkeypatch) -> None
     monkeypatch.setattr(mod, "_fetch_json", fake_json)
     out = mod._recent_form4s(company.cik, date.today())
     assert [e["accession"] for e in out] == ["ok-1"]
+
+
+# --- F56.a: resolución del XML real (viewer XSLT) ---
+
+
+def test_resolve_strips_xsl_viewer_prefix() -> None:
+    """Hallazgo 56.a: primaryDocument = xslF345X06/wk-form4_X.xml → HTML XSLT."""
+    from apps.filings.services.insider import _resolve_form4_xml_url
+
+    url = _resolve_form4_xml_url(1713445, "000182701126000035", "xslF345X06/wk-form4_1.xml")
+    assert url is not None
+    assert "xslF" not in url
+    assert url.endswith("/wk-form4_1.xml")
+    assert url.startswith("https://www.sec.gov/Archives/edgar/data/1713445/000182701126000035/")
+
+
+def test_resolve_variant_prefixes_and_subdirs() -> None:
+    from apps.filings.services.insider import _resolve_form4_xml_url
+
+    for doc in ("xslF345X03/wk-form4.xml", "xslF345X05/a/b.xml", "plain.xml"):
+        url = _resolve_form4_xml_url(1, "0000000-00-000001", doc)
+        assert url is not None
+        assert "xslF" not in url
+        assert url.endswith(".xml")
+
+
+def test_resolve_html_primary_uses_index_json(monkeypatch) -> None:
+    """primary .html → index.json del accession elige el XML del filing."""
+    from apps.filings.services.insider import _resolve_form4_xml_url
+
+    def fake_get(url, **kwargs):
+        assert url.endswith("/index.json")
+        listing = {
+            "directory": {
+                "item": [
+                    {"name": "form4.html", "type": "text-html"},
+                    {"name": "wk-form4_9.xml", "type": "text-xml"},
+                ]
+            }
+        }
+
+        class R:
+            def raise_for_status(self):  # pragma: no cover
+                return None
+
+            text = json.dumps(listing)
+
+        return R()
+
+    monkeypatch.setattr("apps.filings.services.insider.httpx.get", fake_get)
+    url = _resolve_form4_xml_url(1, "0000000-00-000002", "form4.html")
+    assert url is not None
+    assert url.endswith("/wk-form4_9.xml")
+
+
+def test_resolve_returns_none_without_xml_candidate(monkeypatch) -> None:
+    from apps.filings.services.insider import _resolve_form4_xml_url
+
+    def fake_get(url, **kwargs):
+        class R:
+            def raise_for_status(self):  # pragma: no cover
+                return None
+
+            text = json.dumps({"directory": {"item": [{"name": "solo.html"}]}})
+
+        return R()
+
+    monkeypatch.setattr("apps.filings.services.insider.httpx.get", fake_get)
+    assert _resolve_form4_xml_url(1, "0000000-00-000003", "solo.html") is None
+
+
+def test_resolve_index_failure_is_silent(monkeypatch) -> None:
+    from apps.filings.services.insider import _resolve_form4_xml_url
+
+    def boom(url, **kwargs):
+        raise httpx.ConnectError("SEC caída")
+
+    monkeypatch.setattr("apps.filings.services.insider.httpx.get", boom)
+    assert _resolve_form4_xml_url(1, "0000000-00-000004", "doc.html") is None
+
+
+def test_ingest_uses_resolved_xml_url(company: Company, monkeypatch) -> None:
+    """E2E del fix: doc con prefijo XSL guarda el Form 4 que antes se perdía."""
+    from apps.filings.services import insider as mod
+
+    monkeypatch.setattr(
+        mod,
+        "_recent_form4s",
+        lambda cik, today: [
+            {
+                "accession": "0001827011-26-000035",
+                "document": "xslF345X06/wk-form4_1787606625.xml",
+                "filed": "2026-08-12",
+            }
+        ],
+    )
+    captured = {}
+
+    def fake_cached(key, fetcher, **kw):
+        captured["key"] = key
+        return FORM4_XML
+
+    monkeypatch.setattr(mod, "fetch_cached", fake_cached)
+    result = ingest_insiders("TEST")
+    assert result["created"] == 1
+    assert "xslF" not in captured["key"]  # el cache key ya no lleva el viewer
