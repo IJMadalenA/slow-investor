@@ -1213,3 +1213,68 @@ re-deliberación de tesis caducadas, sin intervención humana.
 - **Evidence:** 754 green · tests de 429 en el 5º, ventana móvil 7d (fuera de
   ventana no cuenta), service sin guard para source manual · workflow actualizado
   y REPUBLICADO en n8n viva (id oIYLCSlinNyZDmoG, activeVersion 3dde777d).
+
+## 30. Fase 56: Perfiles de ballenas — Superinversores · Políticos · Insiders — [PLANIFICADA]
+
+Ampliación del universo de señales: tres perfiles de dinero con ventaja
+informacional o credenciales, todos sobre disclosures PÚBLICOS (STOCK Act /
+13F / Form 4 — legal de ingestar). Decisión de diseño aprobada: fuente
+políticos = Capitol Trades API gratuita (fallback documentado a scrape House
+Clerk); escalonado 4 subs con commit usable por sub; integración en Tribunal
+como flag del módulo QUANT + alertas 🐋 + scoreboard de correlación por filer
+(patrón outcome F43). Caveats honestos: 13F es trimestral +45d y solo largos —
+corroboración, no trigger; políticos 30-45d de delay; Insiders es la señal con
+base académica (Cohen/Malloy/Pomorski JFE 2012: cluster buying ≥2 insiders
+predice alpha).
+
+### 56.a — Datos de insiders primero (prerrequisito) — [EN EJECUCIÓN]
+- **Realidad verificada:** InsiderTransaction tiene 0 filas; el parser (F34)
+  rechaza masivamente Form 4 como "XML corrupto" (logs RDDT: mismatched tag).
+- **Hipótesis dominante a verificar empíricamente:** el primaryDocument de
+  muchos Form 4 lleva prefijo `xslF345X03/` (viewer HTML de EDGAR) o es .html —
+  se descarga HTML y ET.fromstring explota. Auditoría de sufijos sobre
+  submissions reales (RDDT + universo) antes de tocar código.
+- **Fix:** resolver el ownership.xml real por fichero de acceso
+  (strip de prefijo xsl / index.json del accession si no-es-.xml).
+- **Backfill:** comando `insider_backfill` (gemelo de sentiment_backfill) sobre
+  el universo activo con checkpoint natural (dedupe accession+row_index) y
+  --limit. Verificación numérica: "X de N empresas del universo activo tienen
+  compras P en 90d" — si es miserable, parar y replantear.
+
+### 56.b — Superinversores vía 13F — [PLANIFICADA]
+- **Modelos (`apps/whales`):** WatchedFiler(name, cik, kind=superinvestor|
+  politician, active) · Filer13FHolding(filer, quarter, issuer_ticker,
+  issuer_name, shares, value_usd) — unique(filer, quarter, issuer).
+- **Roster seed editable en admin:** Berkshire (Buffett, CIK 1067983), Scion
+  (Burry), Pershing Square (Ackman) + ~10 más. Compra = delta positivo
+  trimestre sobre trimestre.
+- **Ingesta:** EDGAR JSON directo (User-Agent de la casa); OpenBB form_13f como
+  alternativa. Comando `ingest_13f --filer=ALL|name` con checkpoint por
+  trimestre. Tests: seeds, delta compra/venta, roster editable.
+
+### 56.c — Políticos vía Capitol Trades — [PLANIFICADA]
+- **Requisito operativo del usuario:** clave API gratuita de capitoltrades.com
+  → `.env CAPITOL_TRADES_API_KEY`. Sin ella, 56.c se construye pero no corre.
+- **Modelo:** FilerTransaction(filer→politician, ticker, side BUY/SELL, date,
+  amount_range texto — el STOCK Act declara rangos, no cifras, raw_ref).
+  Dedupe por transaction_id externo.
+- **Ingesta:** pull del roster político (Pelosi, Crenshaw, Trump, +10).
+  Tests con API mockeada: mapeo, dedupe, sides, rangos.
+- **Fallback futuro documentado:** scrape House Clerk (JSON-ish) / Senate EFD
+  (PDFs, doloroso) — soberanía total si Capitol Trades muere.
+
+### 56.d — Consensus + alertas + Tribunal + scoreboard — [PLANIFICADA]
+- **`GET /whales/consensus/{ticker}`:** por perfil — nº filers
+  comprando/vendiendo en 90d, $ total (insiders exacto, 13F delta, políticos
+  rango medio), fresco ≤ ventana. Service `insider_clusters(days=90,
+  min_reporters=2, min_value=10_000)` con bonus por rol senior (CEO/CFO/
+  Presidente > officer > 10% holder) — defaults aprobados.
+- **Alertas:** sección 🐋 en build_daily_alerts cuando hay cluster insider o
+  compra 13F/política relevante en cartera ∪ watchlist.
+- **MAGI:** flag `[SYSTEM FLAG: WHALE CONSENSUS ×N]` en el módulo QUANT para
+  que el CIO lo pese en las re-deliberaciones de F55.
+- **Scoreboard stub:** por filer — señales generadas y retorno 30d medio
+  (patrón outcome F43). Correlación formal cuando haya muestra.
+- **Fuera de alcance:** Quiver de pago, scrape Senate EFD, ingesta de TODO el
+  Congreso (piloto roster ~15 filers), señal tiempo-real.
+
