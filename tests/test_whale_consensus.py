@@ -185,3 +185,35 @@ def test_scoreboard_stub_ranks_signals(company) -> None:
     berk = next(r for r in board if r["filer"] == "Berkshire Hathaway")
     assert berk["signals"] == 1
     assert "2026Q2" in berk["detail"]
+
+
+# --- ramas restantes de consensus.py ---
+
+
+@pytest.mark.django_db
+def test_superinvestor_delta_requires_resolved_ticker(company) -> None:
+    """Holdings sin issuer_ticker (13F sin resolver) no participan."""
+    filer = _super_buy("Fundsmith LLP", "WALE", "2026Q2", 100)
+    # ty no resuelve la relación inversa: conteo vía manager directo
+    holding = Filer13FHolding.objects.filter(filer=filer).first()
+    assert holding is not None
+    Filer13FHolding.objects.filter(pk=holding.pk).update(issuer_ticker="")
+    out = get_whale_consensus("WALE", days=90)
+    assert out["superinvestors"]["count"] == 0
+
+
+@pytest.mark.django_db
+def test_whale_note_mentions_all_three_sources(company) -> None:
+    """La nota del MAGI cita a las tres fuentes cuando todas tienen señal."""
+    _insider(company, "CEO", 60_000)
+    _insider(company, "CFO", 40_000)
+    _super_buy("Berkshire Hathaway", "WALE", "2026Q1", 100)
+    _super_buy("Berkshire Hathaway", "WALE", "2026Q2", 250)
+    _politician_buy("Nancy Pelosi", "WALE")
+
+    note = whale_note("WALE")
+
+    assert "insiders 2x" in note
+    assert "superinvestors 1x (Berkshire Hathaway)" in note
+    assert "politicians 1x (Nancy Pelosi)" in note
+    assert "CLUSTER INSIDER" in note
