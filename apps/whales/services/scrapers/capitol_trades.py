@@ -148,3 +148,55 @@ def scrape_capitol_trades(page: int = 1, page_size: int = 100) -> list[dict[str,
         logger.warning("Capitol Trades: ambos candidatos fallaron — sin filas")
         return None  # contrato: None = scraper roto (distinto de [] vacío legítimo)
     return rows
+
+
+POLITICIANS_WIDGET_URL = "https://www.capitoltrades.com/trades"
+
+
+def extract_top_politicians(html: str) -> list[dict[str, Any]]:
+    """Políticos del widget embebido en el RSC payload de /trades (56.e.1).
+
+    El HTML server-renderizado incrusta el listado con su countTrades
+    histórico — el ranking de actividad es calculable, no inventable.
+    Devuelve [{external_id, name, count_trades}] ordenado desc.
+    """
+    ids = re.findall(r'_politicianId\\?":\\?"([A-Z0-9]+)', html)
+    names = re.findall(r'fullName\\?":\\?"([^"\\]+)', html)
+    counts = re.findall(r'countTrades\\?":(\d+)', html)
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for external_id, name, count in zip(ids, names, counts, strict=False):
+        if external_id in seen or not name:
+            continue
+        seen.add(external_id)
+        out.append({"external_id": external_id, "name": name, "count_trades": int(count)})
+    out.sort(key=lambda p: -p["count_trades"])
+    return out
+
+
+def fetch_politicians_widget() -> list[dict[str, Any]]:
+    """Widget de políticos desde la página /trades. [] si falla (nunca lanza)."""
+    session = _session()
+    _session_warmup(session)
+    try:
+        resp = session.get(POLITICIANS_WIDGET_URL, timeout=_TIMEOUT)
+    except Exception as exc:
+        _dump_forensic("widget_network_error", str(exc))
+        return []
+    if resp.status_code != 200:
+        _dump_forensic(f"widget_http_{resp.status_code}", resp.text[:4000])
+        return []
+    return extract_top_politicians(resp.text)
+
+
+def top_politicians(percent: int = 15) -> list[dict[str, Any]]:
+    """Top de legisladores por actividad histórica (56.e.1).
+
+    percent sobre el total del widget (213 hoy → top 32). [] si la página
+    está bloqueada o vacía (nunca lanza).
+    """
+    roster = fetch_politicians_widget()
+    if not roster:
+        return []
+    limit = max(1, round(len(roster) * min(max(percent, 1), 100) / 100))
+    return roster[:limit]

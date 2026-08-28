@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -473,3 +474,73 @@ def test_resolve_index_json_non_list_names_ignored(db, monkeypatch) -> None:
     urls = mod.resolve_info_tables("0001067983", "0001193125-26-352200")
     assert urls
     assert urls[0].endswith("/tabla.xml")
+
+
+# --- F56.e.1: parser del widget, top_politicians y seed ---
+
+
+def test_extract_top_politicians_from_real_fixture() -> None:
+    """Fixture con el HTML real: 201 políticos, Ro Khanna #1 por actividad."""
+    from apps.whales.services.scrapers.capitol_trades import extract_top_politicians
+
+    fixture = Path("tests/fixtures/capitol_trades_trades_page.html")
+    html = fixture.read_text(encoding="utf-8")
+    politicians = extract_top_politicians(html)
+
+    assert len(politicians) == 201
+    assert politicians[0]["name"] == "Ro Khanna"
+    assert politicians[0]["count_trades"] == 13_774
+    assert politicians[0]["external_id"]  # todos con external_id
+    # orden desc por count_trades
+    counts = [p["count_trades"] for p in politicians]
+    assert counts == sorted(counts, reverse=True)
+    # sin duplicados por external_id
+    ids = [p["external_id"] for p in politicians]
+    assert len(ids) == len(set(ids))
+
+
+def test_extract_top_politicians_blocked_page_returns_empty() -> None:
+    from apps.whales.services.scrapers.capitol_trades import extract_top_politicians
+
+    assert extract_top_politicians("<html>429 rate limited</html>") == []
+    assert extract_top_politicians("") == []
+
+
+def test_top_politicians_percent_cut(monkeypatch) -> None:
+    import apps.whales.services.scrapers.capitol_trades as ct
+
+    roster = [
+        {"external_id": f"P{i}", "name": f"Pol {i}", "count_trades": 1000 - i} for i in range(10)
+    ]
+    monkeypatch.setattr(ct, "fetch_politicians_widget", lambda: roster)
+
+    top = ct.top_politicians(percent=20)
+    assert len(top) == 2  # 20% de 10
+    assert top[0]["name"] == "Pol 0"  # rankeo desc por actividad
+
+
+def test_top_politicians_blocked_returns_empty(monkeypatch) -> None:
+    import apps.whales.services.scrapers.capitol_trades as ct
+
+    monkeypatch.setattr(ct, "fetch_politicians_widget", list)
+    assert ct.top_politicians(percent=15) == []
+
+
+@pytest.mark.django_db
+def test_seed_top_politicians_idempotent(monkeypatch, capsys) -> None:
+    from apps.whales.models import WatchedFiler
+
+    roster = [
+        {"external_id": "P1", "name": "Nancy Pelosi", "count_trades": 900},
+        {"external_id": "P2", "name": "Brand New Trader", "count_trades": 500},
+    ]
+    monkeypatch.setattr(
+        "apps.whales.services.scrapers.capitol_trades.top_politicians", lambda percent=15: roster
+    )
+    call_command("seed_top_politicians", stdout=io_string())
+    call_command("seed_top_politicians", stdout=io_string())  # 2ª corrida idempotente
+
+    pelosi = WatchedFiler.objects.get(kind="politician", name="Nancy Pelosi")
+    assert pelosi.external_id == "P1"  # actualiza la filer existente del seed 0005
+    assert WatchedFiler.objects.filter(kind="politician", external_id="P2").exists()
+    assert WatchedFiler.objects.filter(kind="politician", active=True).count() == 16  # 15 seed + P2
