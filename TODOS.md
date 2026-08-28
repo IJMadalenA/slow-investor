@@ -1440,3 +1440,53 @@ políticos fuera de ventana (el feed trae 12 trades/90d — todos Blumenthal).
 - **B4:** D8 promovida a ACTIVA en §23 (el test de EXITED la destapó en vivo:
   con un solo trimestre todo clasifica NEW).
 
+
+## 31. Fase 56.e: Roster top-15% del Congreso + deuda activa + alpha v1 — [EN EJECUCIÓN]
+
+Cambio de escala del perfil Políticos: en vez de un roster curado a mano, el
+top por actividad real. Hallazgo habilitante: la página /trades de Capitol
+Trades incrusta un widget con 213 políticos y su `countTrades` histórico
+(McCaul 4.449, Cisneros 1.464, McClain 1.444, Gottheimer 1.278, Blumenthal
+866, Tuberville 461…) — el ranking es calculable, no inventable. Top 15% =
+32 políticos.
+
+### 56.e.1: Descubrimiento y seed del top 15% — [EN EJECUCIÓN]
+- **Parser:** `extract_top_politicians(html)` sobre el RSC payload de
+  www.capitoltrades.com/trades → [{external_id=politicianId, name=fullName,
+  count_trades}] × 213. Fixture de test con HTML real capturado.
+- **Servicio:** `top_politicians(percent=15)` — descarga con curl_cffi
+  (mismo patrón del scraper), rankeo por count_trades desc, corte al
+  percentil. Página bloqueada → lista vacía (nunca lanza).
+- **Comando:** `seed_top_politicians --percent 15` — upsert en WatchedFiler
+  (kind=politician, cik=NULL, external_id=politicianId desde el seed) +
+  informe {nuevos, ya-presentes, total_roster}. Los 15 del seed curado
+  original permanecen.
+
+### 56.e.2: D8 — UNKNOWN_BASELINE — [PLANIFICADA]
+- **What:** `quarters_delta` marca UNKNOWN_BASELINE cuando el filer no tiene
+  filas en el trimestre previo (no distinguible continuado vs nuevo).
+- **Consenso:** listado con transparencia pero SIN sumar a whale_count ni a
+  total_buying_power. Tests: filer que omite trimestre, semántica normal con 2.
+
+### 56.e.3: Matching por external_id + --pages — [PLANIFICADA]
+- **What:** match del trade contra el roster PRIMERO por external_id
+  (politicianId, asignado desde el seed) con fallback nombre normalizado.
+  Comando `ingest_politicians --pages N` (default 10): el 90d del top-32
+  necesita más de 3 páginas (~12 filas/página). Sleep de cortesía por página.
+
+### 56.e.4: Alpha v1 en el scoreboard — [PLANIFICADA]
+- **What:** `signal_returns()` — por señal con ticker resuelto: cierre de
+  DailyPrice en la fecha de señal (±7d tolerancia) → retorno +30d/+90d con
+  estado matured/pending. `filer_scoreboard()` gana signals_matured,
+  avg_return_30d/90d por filer + bloque global.
+- **Expectativa honesta sellada:** hoy solo las 4 señales de Scion (2025Q3)
+  están maduras — n=4, crece solo con el paso de los días.
+
+### 56.e.5: D3 cosmético — [PLANIFICADA]
+- **What:** badge UNPARSEABLE neutro (gris) en el Panorama en vez de rojo.
+
+### 56.e.6: Tests y cierre — [PLANIFICADA]
+- Cobertura whales ≥96% · suite green · ruff/ty. Ejecución real: seed top-32 →
+  ingesta --pages 10 → consenso real actualizado → informe final. README +
+  TODOS cierre Fase 56.e.
+
