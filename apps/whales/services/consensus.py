@@ -61,8 +61,11 @@ def _superinvestor_signals_batch(tickers: set[str]) -> dict[str, dict[str, Any]]
             for h in Filer13FHolding.objects.filter(filer=filer, quarter=quarter)
         }
         for d in deltas:
-            if d["action"] not in ("NEW", "ADDED"):
-                continue  # REDUCED/EXITED no son señal de compra
+            # D8: UNKNOWN_BASELINE se lista con transparencia pero NO cuenta
+            # como señal de compra confirmada.
+            is_confirmed_buy = d["action"] in ("NEW", "ADDED")
+            if not is_confirmed_buy and d["action"] != "UNKNOWN_BASELINE":
+                continue
             holding = holdings.get((d["issuer_name"], d["cusip"]))
             if holding is None or not holding.issuer_ticker:
                 continue
@@ -79,7 +82,8 @@ def _superinvestor_signals_batch(tickers: set[str]) -> dict[str, dict[str, Any]]
                     "quarter": d["quarter"],
                 }
             )
-            out[ticker]["count"] += 1
+            if is_confirmed_buy:
+                out[ticker]["count"] += 1
     return out
 
 
@@ -109,9 +113,7 @@ def get_whale_consensus(ticker: str, days: int = 90) -> dict[str, Any]:
     superinvestors = _superinvestor_signals(symbol)
     politicians = _politician_signals(symbol, since)
 
-    whale_count = (
-        len(insiders["reporters"]) + len(superinvestors["filers"]) + len(politicians["filers"])
-    )
+    whale_count = len(insiders["reporters"]) + superinvestors["count"] + politicians["count"]
     total_buying_power = round(
         insiders["total_value_usd"] + sum(f["value_usd"] for f in superinvestors["filers"]),
         2,

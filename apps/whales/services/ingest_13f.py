@@ -285,7 +285,10 @@ def quarters_delta(filer: WatchedFiler) -> list[dict[str, Any]]:
     """Delta puro del último trimestre vs el inmediato anterior.
 
     Clasificación por fila: NEW (sin fila previa) · ADDED (más shares) ·
-    REDUCED (menos shares, >0) · EXITED (estaba y ya no está).
+    REDUCED (menos shares, >0) · EXITED (estaba y ya no está) ·
+    UNKNOWN_BASELINE (D8: el filer no tiene filas en el trimestre previo —
+    no distinguible continuado vs nuevo; el consenso NO lo cuenta como
+    señal de compra).
     """
     quarters = sorted(
         Filer13FHolding.objects.filter(filer=filer).values_list("quarter", flat=True).distinct(),
@@ -295,6 +298,7 @@ def quarters_delta(filer: WatchedFiler) -> list[dict[str, Any]]:
         return []
     latest = quarters[0]
     previous = previous_quarter(latest)
+    baseline_known = Filer13FHolding.objects.filter(filer=filer, quarter=previous).exists()
     current_rows = Filer13FHolding.objects.filter(filer=filer, quarter=latest)
     previous_rows = {
         (h.issuer_name, h.cusip): h
@@ -308,7 +312,9 @@ def quarters_delta(filer: WatchedFiler) -> list[dict[str, Any]]:
         seen.add(key)
         old = previous_rows.get(key)
         if old is None:
-            action = "NEW"
+            # D8: sin baseline del trimestre previo, un holding presente puede
+            # ser continuado — no hay verdad sobre si es compra nueva.
+            action = "NEW" if baseline_known else "UNKNOWN_BASELINE"
         elif h.shares > old.shares:
             action = "ADDED"
         elif h.shares < old.shares:

@@ -297,3 +297,18 @@ def test_scoreboard_zero_signals_still_lists_filers(company) -> None:
     board = filer_scoreboard()
     quiet = next(r for r in board if r["filer"] == "Quiet Capital")
     assert quiet["signals"] == 0
+
+
+@pytest.mark.django_db
+def test_unknown_baseline_listed_but_not_counted(company) -> None:
+    """D8: filer sin baseline del trimestre previo — visible, sin contar."""
+    _super_buy("Scion Asset Management", "WALE", "2026Q2", 100)  # único trimestre
+
+    out = get_whale_consensus("WALE", days=90)
+
+    sup = out["superinvestors"]
+    assert sup["filers"][0]["action"] == "UNKNOWN_BASELINE"
+    assert sup["count"] == 0  # no es señal confirmada
+    assert out["whale_count"] == 0  # inflar el consenso era el bug D8
+    note = whale_note("WALE")
+    assert note == ""  # sin señal confirmada → sin flag al MAGI
