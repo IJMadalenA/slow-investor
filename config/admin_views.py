@@ -17,7 +17,7 @@ from datetime import date
 from typing import Any
 
 from django.contrib import admin
-from django.db.models import Exists, Max, OuterRef, Q
+from django.db.models import Count, Exists, Max, OuterRef, Q
 from django.http import HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, render
 from django.utils import timezone
@@ -1252,6 +1252,21 @@ def whales_overview(request: HttpRequest) -> HttpResponse:
     consensus_rows.sort(key=lambda c: (-c["whale_count"], -c["total_buying_power"]))
     top_conviction = consensus_rows[:15]
 
+    # F56.e.8-bis: enlaces Panorama por ticker (batch, cero N+1) + rosters.
+    from apps.filings.models import Company
+
+    ticker_links = set(Company.objects.filter(ticker__in=tickers).values_list("ticker", flat=True))
+    roster_politicians = list(
+        WatchedFiler.objects.filter(kind=WatchedFiler.KIND_POLITICIAN, active=True)
+        .annotate(tx_count=Count("transactions"))
+        .order_by("-tx_count", "name")
+    )
+    roster_superinvestors = list(
+        WatchedFiler.objects.filter(kind=WatchedFiler.KIND_SUPERINVESTOR, active=True)
+        .annotate(holding_count=Count("holdings_13f"))
+        .order_by("-holding_count", "name")
+    )
+
     since = timezone.now().date() - timedelta(days=90)
     flows = FilerTransaction.objects.filter(tx_date__gte=since).select_related("filer")
     party_flow: dict[str, dict[str, Any]] = {}
@@ -1311,6 +1326,9 @@ def whales_overview(request: HttpRequest) -> HttpResponse:
             request,
             title="Whales 鯨",
             top_conviction=top_conviction,
+            ticker_links=ticker_links,
+            roster_politicians=roster_politicians,
+            roster_superinvestors=roster_superinvestors,
             party_flow=[
                 {"party": p, **v, "tickers": len(v["tickers"])}
                 for p, v in sorted(party_flow.items())

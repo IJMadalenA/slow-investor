@@ -227,3 +227,47 @@ def test_sidebar_includes_whales_entry(whale_data, admin_user, client) -> None:
         i["title"] for g in dj_settings.UNFOLD["SIDEBAR"]["navigation"] for i in g.get("items", [])
     ]
     assert any("Whales" in t for t in items), items
+
+
+# --- F56.e.8-bis: rosters, enlaces Panorama y densidad ---
+
+
+def test_overview_context_rosters_and_ticker_links(whale_data, admin_user, client) -> None:
+    """Context: ticker_links con AAPL (no huérfano), rosters completos."""
+    client.force_login(admin_user)
+    response = client.get("/admin/whales/")
+    assert response.status_code == 200
+
+    assert "AAPL" in response.context["ticker_links"]
+    assert "ZZZZ" not in response.context["ticker_links"]
+
+    roster_pol = response.context["roster_politicians"]
+    pelosi = next(p for p in roster_pol if p.name == "Nancy Pelosi")
+    assert pelosi.party == "D"
+    assert pelosi.tx_count >= 1  # annotate del conteo de señales
+
+    roster_sup = response.context["roster_superinvestors"]
+    burry = next(s for s in roster_sup if s.name == "Scion Asset Management")
+    assert burry.holding_count >= 1
+
+
+def test_overview_renders_panorama_links_and_roster_chips(whale_data, admin_user, client) -> None:
+    client.force_login(admin_user)
+    content = client.get("/admin/whales/").content.decode()
+    # ticker con Company → enlace al Panorama
+    assert "/admin/panorama/empresa/AAPL/" in content
+    # Rosters: chip de Pelosi con enlace al change view y badge D
+    pelosi_url = reverse("admin:whales_watchedfiler_change", args=[whale_data["pelosi"].pk])
+    assert pelosi_url in content
+    # enlace a holdings filtrados de Scion
+    burry_url = reverse("admin:whales_watchedfiler_change", args=[whale_data["burry"].pk])
+    assert burry_url in content
+    assert "/admin/whales/filer13fholding/?filer__id__exact=" in content
+
+
+def test_overview_renders_names_of_whalers(whale_data, admin_user, client) -> None:
+    """La card del ticker muestra QUIÉNES compran (no solo cuántos)."""
+    client.force_login(admin_user)
+    content = client.get("/admin/whales/").content.decode()
+    assert "Nancy Pelosi" in content  # filer político con BUY AAPL
+    assert "Scion Asset Management" in content  # filer 13F

@@ -12,11 +12,17 @@
         <div class="mb-8">
             <h2 class="mb-3 text-lg font-semibold">Top Convicción 90d</h2>
             {% if top_conviction %}
-                <div class="space-y-2">
+                <div class="grid grid-cols-1 gap-2 xl:grid-cols-2">
                     {% for c in top_conviction %}
-                        <div class="border border-basis-300 rounded p-3 bg-black">
+                        <div class="border border-basis-300 rounded p-2 bg-black">
                             <div class="flex items-center gap-2 mb-1">
-                                <span class="font-mono font-bold text-base">{{ c.ticker }}</span>
+                                {% if c.ticker in ticker_links %}
+                                    <a href="/admin/panorama/empresa/{{ c.ticker }}/"
+                                       class="font-mono font-bold text-base hover:underline"
+                                       style="color:#a855f7;">{{ c.ticker }} ↗</a>
+                                {% else %}
+                                    <span class="font-mono font-bold text-base">{{ c.ticker }}</span>
+                                {% endif %}
                                 <span class="px-2 py-0.5 rounded text-xs font-semibold"
                                       style="background:rgba(168,85,247,0.18);color:#a855f7;">
                                     {{ c.whale_count }} filers
@@ -28,11 +34,15 @@
                                 <span class="ml-auto font-mono text-sm text-font-subtle">
                                     ${{ c.total_buying_power|floatformat:"0" }}
                                 </span>
+                                <a href="/admin/whales/filertransaction/?ticker={{ c.ticker }}"
+                                   title="ver transacciones"
+                                   class="text-font-subtle text-xs">🔭</a>
                             </div>
-                            <div class="text-xs text-font-subtle font-mono">
-                                {% if c.insiders.count %}insiders {{ c.insiders.count }}x{% endif %}
-                                {% if c.superinvestors.count %} · 13F {{ c.superinvestors.count }}x{% endif %}
-                                {% if c.politicians.count %} · STOCK Act {{ c.politicians.count }}x{% endif %}
+                            <div class="text-xs font-mono text-font-subtle truncate"
+                                 title="{% for r in c.insiders.reporters %}{{ r }} {% endfor %}{% for f in c.superinvestors.filers %}{{ f.filer }} {% endfor %}{% for p in c.politicians.filers %}{{ p.filer }} {% endfor %}">
+                                {% if c.insiders.reporters %}👤 {{ c.insiders.reporters|join:", "|truncatechars:60 }}{% endif %}
+                                {% if c.superinvestors.filers %} · 🏦 {{ c.superinvestors.filers|join:", "|truncatechars:60 }}{% endif %}
+                                {% if c.politicians.filers %} · 🏛 {{ c.politicians.filers|join:", "|truncatechars:60 }}{% endif %}
                             </div>
                         </div>
                     {% endfor %}
@@ -60,6 +70,44 @@
                             · {{ flow.tickers }} tickers distintos
                         </div>
                     {% endcomponent %}
+                {% endfor %}
+            </div>
+        </div>
+
+        <div class="mb-8">
+            <h2 class="mb-3 text-lg font-semibold">Rosters 鯨 — {{ roster_politicians|length }} políticos · {{ roster_superinvestors|length }} superinversores</h2>
+            <h3 class="mb-2 text-sm font-semibold text-font-subtle uppercase tracking-wide">Políticos</h3>
+            <div class="flex flex-wrap gap-1 mb-4">
+                {% for p in roster_politicians %}
+                    <a href="{% url 'admin:whales_watchedfiler_change' p.pk %}"
+                       class="inline-flex items-center gap-1 px-2 py-1 rounded border border-basis-300 bg-black hover:bg-basis-100"
+                       title="{{ p.name }} · {{ p.notes|default:'sin notas' }}">
+                        {% if p.party == 'D' %}
+                            <span class="px-1 rounded text-xs font-bold" style="background:#1d4ed8;color:#fff;">D</span>
+                        {% elif p.party == 'R' %}
+                            <span class="px-1 rounded text-xs font-bold" style="background:#7f1d1d;color:#fff;">R</span>
+                        {% elif p.party %}
+                            <span class="px-1 rounded text-xs font-bold" style="background:#6b7280;color:#fff;">{{ p.party }}</span>
+                        {% endif %}
+                        <span class="font-mono text-xs">{{ p.chamber|default:"—" }} · {{ p.state|default:"—" }}</span>
+                        <span class="text-xs">{{ p.name }}</span>
+                        {% if p.tx_count %}
+                            <span class="font-mono text-xs" style="color:#a855f7;">· {{ p.tx_count }}📊</span>
+                        {% endif %}
+                    </a>
+                {% endfor %}
+            </div>
+            <h3 class="mb-2 text-sm font-semibold text-font-subtle uppercase tracking-wide">Superinversores 13F</h3>
+            <div class="flex flex-wrap gap-1">
+                {% for s in roster_superinvestors %}
+                    <a href="{% url 'admin:whales_watchedfiler_change' s.pk %}"
+                       class="inline-flex items-center gap-1 px-2 py-1 rounded border border-basis-300 bg-black hover:bg-basis-100"
+                       title="{{ s.name }}">
+                        <span class="px-1 rounded text-xs font-bold" style="background:rgba(126,34,206,0.18);color:#a855f7;">13F</span>
+                        <span class="text-xs">{{ s.name }}</span>
+                        <span class="font-mono text-xs" style="color:#a855f7;">· {{ s.holding_count }} posiciones</span>
+                        <a href="/admin/whales/filer13fholding/?filer__id__exact={{ s.pk }}" class="text-xs text-font-subtle">🔭</a>
+                    </a>
                 {% endfor %}
             </div>
         </div>
