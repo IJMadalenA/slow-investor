@@ -1,10 +1,22 @@
-"""Panel de salud del sistema (Fase 37.3): telemetría de ingesta, solo lectura."""
+"""Panel de salud del sistema (Fase 37.3) y operaciones del universo (F53)."""
 
 from ninja import Router, Schema
 
 from apps.core.services import ingestion_telemetry as svc
 
 router = Router(tags=["health"])
+
+
+class UniverseOut(Schema):
+    tickers: list[str]
+    sources: dict[str, int]
+    total: int
+
+
+class EnsureDataOut(Schema):
+    ticker: str
+    ok: bool
+    errors: list[str]
 
 
 class BlockReason(Schema):
@@ -30,6 +42,27 @@ class HealthIngestionOut(Schema):
 @router.get("/health/ingestion", response=HealthIngestionOut)
 def ingestion_health(request) -> HealthIngestionOut:
     return HealthIngestionOut(**svc.build_report())
+
+
+@router.get("/universe", response=UniverseOut)
+def universe(request) -> UniverseOut:
+    """Universo activo de ingesta (F53/F56.e.9): watchlist U posiciones U
+    veredictos <180d U sweep <90d. Fuente de verdad del WF 01."""
+    from apps.core.services.universe import active_universe
+
+    return UniverseOut(**active_universe())
+
+
+@router.post("/companies/{ticker}/ensure-data", response=EnsureDataOut)
+def ensure_data(request, ticker: str) -> EnsureDataOut:
+    """Ingesta idempotente completa de un ticker (F53): filings, statements,
+    precios, 10-K, insiders y dividendos. Nunca lanza: errores → ok=False.
+    Bloqueo estructural → ok=False sin tocar red. Telemetría incluida."""
+    from apps.core.services.pipeline import ensure_data
+
+    symbol = ticker.strip().upper()
+    errors = ensure_data(symbol)
+    return EnsureDataOut(ticker=symbol, ok=not errors, errors=errors)
 
 
 @router.get("/companies/{ticker}/brief", response=dict)

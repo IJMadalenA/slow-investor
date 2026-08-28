@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import io
 import json
+from datetime import date
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from django.core.management import call_command
 
+from apps.filings.models import Company
 from apps.whales.models import FilerTransaction, WatchedFiler
 from apps.whales.services.ingest_politicians import deterministic_tx_id, map_trade
 
@@ -708,3 +710,60 @@ def test_ingest_lastname_fallback_for_nickname_variants(pelosi, db, monkeypatch)
     assert result["ingested"] == 1
     row = FilerTransaction.objects.get(transaction_id="10000099001")
     assert row.filer == dave
+
+
+# --- F53/F56.e.9: endpoints del universo y ensure-data ---
+
+
+@pytest.mark.django_db
+def test_universe_endpoint_dedupe(client, db) -> None:
+    """Unión dedupe de las fuentes: watchlist + veredictos + survivors."""
+    from apps.core.services.margin_watch import WATCHLIST_PATH
+    from apps.market.models import SweepSurvivor
+
+    company = WatchedFiler.objects.create(
+        kind="politician", name="Dedup Tester", cik=None, active=True
+    )
+    del company
+    c = Company.objects.create(ticker="UNIV", cik="0000000951")
+    from apps.supply_chain.models import TribunalVerdict
+
+    TribunalVerdict.objects.create(
+        company=c,
+        source="hunt",
+        verdict="BUY",
+        rationale="r",
+        model="deepseek/deepseek-v4-flash",
+    )
+    c2 = Company.objects.create(ticker="SWEEP", cik="0000000952", sic="3674")
+    SweepSurvivor.objects.create(company=c2, swept_at=date.today(), fcf_yield=0.1)
+
+    original = WATCHLIST_PATH.read_text(encoding="utf-8")
+    WATCHLIST_PATH.write_text('{"tickers": ["AAPL", "UNIV"]}', encoding="utf-8")
+    try:
+        response = client.get("/api/v1/universe")
+        assert response.status_code == 200
+        body = response.json()
+        # UNIV: watchlist + veredicto (dedupe) · SWEEP: sweep · AAPL: watchlist
+        assert set(body["tickers"]) >= {"UNIV", "SWEEP", "AAPL"}
+        assert body["total"] == len(body["tickers"])
+        assert body["sources"]["verdicts_180d"] >= 1
+    finally:
+        WATCHLIST_PATH.write_text(original, encoding="utf-8")
+
+
+@pytest.mark.django_db
+def test_ensure_data_endpoint(monkeypatch, client, db) -> None:
+    from apps.core.services import pipeline as pipeline_mod
+
+    monkeypatch.setattr(pipeline_mod, "ensure_data", lambda ticker: [])
+    response = client.post("/api/v1/companies/GOOD/ensure-data")
+    assert response.status_code == 200
+    assert response.json() == {"ticker": "GOOD", "ok": True, "errors": []}
+
+    monkeypatch.setattr(pipeline_mod, "ensure_data", lambda ticker: ["prices: down"])
+    response = client.post("/api/v1/companies/GOOD/ensure-data")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["ok"] is False
+    assert "prices: down" in body["errors"]
