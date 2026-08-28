@@ -1,0 +1,174 @@
+"""Tests de la capa de administración de ballenas (F56.e.8)."""
+
+from __future__ import annotations
+
+from datetime import date
+
+import pytest
+from django.test import Client
+from django.urls import reverse
+
+from apps.filings.models import Company
+from apps.whales.models import Filer13FHolding, FilerTransaction, WatchedFiler
+
+
+@pytest.fixture
+def whale_data(db) -> dict:
+    pelosi = WatchedFiler.objects.create(
+        name="Nancy Pelosi",
+        kind="politician",
+        party="D",
+        chamber="House",
+        state="CA",
+        notes="Tech LEAPS",
+        active=True,
+    )
+    burry = WatchedFiler.objects.get_or_create(
+        kind="superinvestor",
+        cik="0001649339",
+        defaults={"name": "Scion Asset Management", "active": True},
+    )[0]
+    apple = Company.objects.create(ticker="AAPL", cik="0000320193", name="Apple Inc.")
+    FilerTransaction.objects.create(
+        filer=pelosi,
+        ticker="AAPL",
+        company_name="Apple Inc.",
+        side="BUY",
+        tx_date=date(2026, 8, 1),
+        filing_date=date(2026, 8, 20),
+        amount_range="$500,001 - $1,000,000",
+        transaction_id="admin-tx-1",
+    )
+    FilerTransaction.objects.create(
+        filer=pelosi,
+        ticker="ZZZZ",
+        company_name="Huérfana",
+        side="SELL",
+        tx_date=date(2026, 8, 2),
+        filing_date=date(2026, 9, 20),
+        amount_range="$1,001 - $15,000",
+        transaction_id="admin-tx-2",
+    )
+    Filer13FHolding.objects.create(
+        filer=burry,
+        quarter="2026Q2",
+        issuer_name="Apple Inc.",
+        cusip="037833100",
+        shares=50_000,
+        value_usd=10_000_000,
+        issuer_ticker="AAPL",
+    )
+    Filer13FHolding.objects.create(
+        filer=burry,
+        quarter="2026Q2",
+        issuer_name="Cusip Only Corp",
+        cusip="999999999",
+        shares=1_000,
+        value_usd=100_000,
+        issuer_ticker="",
+    )
+    return {"pelosi": pelosi, "burry": burry, "apple": apple}
+
+
+def test_changelists_render_200(whale_data, admin_user, client: Client) -> None:
+    client.force_login(admin_user)
+    for url in (
+        reverse("admin:whales_watchedfiler_changelist"),
+        reverse("admin:whales_filertransaction_changelist"),
+        reverse("admin:whales_filer13fholding_changelist"),
+    ):
+        assert client.get(url).status_code == 200, url
+
+
+def test_change_views_render_200(whale_data, admin_user, client: Client) -> None:
+    client.force_login(admin_user)
+    tx = FilerTransaction.objects.first()
+    holding = Filer13FHolding.objects.first()
+    assert tx is not None
+    assert holding is not None
+    for url in (
+        reverse("admin:whales_watchedfiler_change", args=[whale_data["burry"].pk]),
+        reverse("admin:whales_filertransaction_change", args=[tx.pk]),
+        reverse("admin:whales_filer13fholding_change", args=[holding.pk]),
+    ):
+        assert client.get(url).status_code == 200, url
+
+
+def test_cross_links_and_badges(whale_data, admin_user, client: Client) -> None:
+    client.force_login(admin_user)
+    content = client.get(reverse("admin:whales_filertransaction_changelist")).content.decode()
+    company_url = reverse("admin:filings_company_change", args=[whale_data["apple"].pk])
+    assert company_url in content  # ticker matcheado → enlace a Company
+    assert "ZZZZ" in content  # huérfano mostrado sin enlace
+    assert ">BUY<" in content
+    assert ">SELL<" in content
+    assert ">D</span>" in content  # badge partido azul
+
+
+def test_holdings_cusip_fallback(whale_data, admin_user, client: Client) -> None:
+    client.force_login(admin_user)
+    content = client.get(reverse("admin:whales_filer13fholding_changelist")).content.decode()
+    company_url = reverse("admin:filings_company_change", args=[whale_data["apple"].pk])
+    assert company_url in content  # AAPL resuelto
+    assert "999999999" in content  # CUSIP mostrado cuando no hay ticker
+
+
+def test_disclosure_lag_colors(whale_data, admin_user, client: Client) -> None:
+    """tx-1: 19d → ámbar · tx-2: 49d → rojo crítico."""
+    client.force_login(admin_user)
+    content = client.get(reverse("admin:whales_filertransaction_changelist")).content.decode()
+    assert "#d97706" in content  # ámbar 16-30d
+    assert "#dc2626" in content  # rojo >30d
+
+
+def test_party_badge_variants(whale_data, admin_user, client: Client) -> None:
+    WatchedFiler.objects.create(name="Independent Pol", kind="politician", party="I", active=True)
+    client.force_login(admin_user)
+    content = client.get(reverse("admin:whales_watchedfiler_changelist")).content.decode()
+    assert "#1d4ed8" in content  # D azul institucional
+    assert "#7f1d1d" in content  # R rojo oscuro
+    assert "#6b7280" in content  # I gris neutro
+
+
+def test_no_n_plus_one_in_transaction_changelist(
+    whale_data, admin_user, client: Client, django_assert_max_num_queries
+) -> None:
+    for i in range(20):
+        filer = WatchedFiler.objects.create(
+            name=f"Filer {i}", kind="politician", party="D", active=True
+        )
+        FilerTransaction.objects.create(
+            filer=filer,
+            ticker=f"T{i}",
+            company_name="x",
+            side="BUY",
+            tx_date=date(2026, 8, 1),
+            filing_date=date(2026, 8, 21),
+            amount_range="$1,001 - $15,000",
+            transaction_id=f"n1-{i}",
+        )
+    client.force_login(admin_user)
+    with django_assert_max_num_queries(60):
+        client.get(reverse("admin:whales_filertransaction_changelist"))
+
+
+def test_whales_overview_requires_login(client: Client) -> None:
+    assert client.get("/admin/whales/").status_code == 302
+
+
+def test_whales_overview_renders(whale_data, admin_user, client: Client) -> None:
+    client.force_login(admin_user)
+    response = client.get("/admin/whales/")
+    assert response.status_code == 200
+    content = response.content.decode()
+    assert "Top Convicción" in content
+    assert "Flujo Partidista" in content
+    assert "Últimos Movimientos" in content
+    assert "AAPL" in content
+
+
+def test_whales_overview_party_flow_blocks(whale_data, admin_user, client: Client) -> None:
+    client.force_login(admin_user)
+    content = client.get("/admin/whales/").content.decode()
+    assert "1 compras" in content  # Pelosi BUY
+    assert "1 ventas" in content  # Pelosi SELL

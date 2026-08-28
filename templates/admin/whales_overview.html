@@ -1,0 +1,90 @@
+{% extends "admin/base_site.html" %}
+
+{% load i18n static unfold %}
+
+{% block content %}
+    {% component "unfold/components/container.html" %}
+        <div class="mb-6">
+            <h1 class="text-xl font-semibold">{{ title }}</h1>
+            <p class="text-font-subtle">Flujo de capital con credenciales — insiders, 13F y STOCK Act (F56.d)</p>
+        </div>
+
+        <div class="mb-8">
+            <h2 class="mb-3 text-lg font-semibold">Top Convicción 90d</h2>
+            {% if top_conviction %}
+                <div class="space-y-2">
+                    {% for c in top_conviction %}
+                        <div class="border border-basis-300 rounded p-3 bg-black">
+                            <div class="flex items-center gap-2 mb-1">
+                                <span class="font-mono font-bold text-base">{{ c.ticker }}</span>
+                                <span class="px-2 py-0.5 rounded text-xs font-semibold"
+                                      style="background:rgba(168,85,247,0.18);color:#a855f7;">
+                                    {{ c.whale_count }} filers
+                                </span>
+                                {% if c.has_cluster %}
+                                    <span class="px-2 py-0.5 rounded text-xs font-bold"
+                                          style="background:#059669;color:#000;">CLUSTER INSIDER</span>
+                                {% endif %}
+                                <span class="ml-auto font-mono text-sm text-font-subtle">
+                                    ${{ c.total_buying_power|floatformat:"0" }}
+                                </span>
+                            </div>
+                            <div class="text-xs text-font-subtle font-mono">
+                                {% if c.insiders.count %}insiders {{ c.insiders.count }}x{% endif %}
+                                {% if c.superinvestors.count %} · 13F {{ c.superinvestors.count }}x{% endif %}
+                                {% if c.politicians.count %} · STOCK Act {{ c.politicians.count }}x{% endif %}
+                            </div>
+                        </div>
+                    {% endfor %}
+                </div>
+            {% else %}
+                {% component "unfold/components/card.html" %}
+                    {% component "unfold/components/text.html" %}
+                        Sin señales de ballenas en la ventana actual.
+                    {% endcomponent %}
+                {% endcomponent %}
+            {% endif %}
+        </div>
+
+        <div class="mb-8">
+            <h2 class="mb-3 text-lg font-semibold">Flujo Partidista — 90d</h2>
+            <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+                {% for flow in party_flow %}
+                    {% component "unfold/components/card.html" %}
+                        {% component "unfold/components/title.html" %}
+                            {{ flow.party }}
+                        {% endcomponent %}
+                        <div class="mt-2 font-mono text-sm">
+                            <span class="text-green-600">{{ flow.buys }} compras</span>
+                            · <span class="text-red-500">{{ flow.sells }} ventas</span>
+                            · {{ flow.tickers }} tickers distintos
+                        </div>
+                    {% endcomponent %}
+                {% endfor %}
+            </div>
+        </div>
+
+        <div>
+            <h2 class="mb-3 text-lg font-semibold">Últimos Movimientos Relevantes</h2>
+            {% if relevant %}
+                <div class="space-y-1 font-mono text-sm">
+                    {% for r in relevant %}
+                        <div class="flex gap-3">
+                            <span class="text-font-subtle">{{ r.date }}</span>
+                            <span style="color:{% if r.side == 'BUY' %}#059669{% else %}#dc2626{% endif %};font-weight:700;">{{ r.side }}</span>
+                            <span class="font-bold">{{ r.ticker }}</span>
+                            <span class="text-font-subtle">{{ r.amount }}</span>
+                            <span>{{ r.filer }} ({{ r.party }})</span>
+                        </div>
+                    {% endfor %}
+                </div>
+            {% else %}
+                {% component "unfold/components/card.html" %}
+                    {% component "unfold/components/text.html" %}
+                        Sin movimientos ≥$100k en la ventana.
+                    {% endcomponent %}
+                {% endcomponent %}
+            {% endif %}
+        </div>
+    {% endcomponent %}
+{% endblock %}

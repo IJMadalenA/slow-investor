@@ -33,6 +33,7 @@ from apps.market.services.calendar import upcoming_events
 from apps.market.services.radar import sector_rotation, sweep_compare
 from apps.portfolio.models import Position
 from apps.supply_chain.models import CustomerMention, Extraction, SupplierMention
+from apps.whales.models import Filer13FHolding
 
 logger = logging.getLogger(__name__)
 
@@ -1188,3 +1189,81 @@ def supply_chain_view(request: HttpRequest) -> HttpResponse:
         "company_count": Company.objects.count(),
     }
     return render(request, "admin/supply_chain.html", _ctx(request, **context))
+
+
+def _parse_amount_low(amount_range: str) -> int:
+    """Cota inferior de un tramo STOCK Act ('$1,001 - $15,000' → 1001)."""
+    import re
+
+    numbers = re.findall(r"[\d,]+", amount_range or "")
+    if not numbers:
+        return 0
+    return int(numbers[0].replace(",", ""))
+
+
+def whales_overview(request: HttpRequest) -> HttpResponse:
+    """Panorama de ballenas (F56.e.8): convicción, flujo partidista y feed."""
+    from datetime import timedelta
+
+    from apps.whales.models import FilerTransaction
+    from apps.whales.services.consensus import get_whale_consensus
+
+    tickers = sorted(
+        set(
+            Filer13FHolding.objects.exclude(issuer_ticker="").values_list(
+                "issuer_ticker", flat=True
+            )
+        )
+        | set(FilerTransaction.objects.values_list("ticker", flat=True))
+    )
+
+    consensus_rows: list[dict[str, Any]] = []
+    for symbol in tickers:
+        c = get_whale_consensus(symbol, days=90)
+        if c["whale_count"]:
+            consensus_rows.append(c)
+    consensus_rows.sort(key=lambda c: (-c["whale_count"], -c["total_buying_power"]))
+    top_conviction = consensus_rows[:15]
+
+    since = timezone.now().date() - timedelta(days=90)
+    flows = FilerTransaction.objects.filter(tx_date__gte=since).select_related("filer")
+    party_flow: dict[str, dict[str, Any]] = {}
+    for row in flows:
+        party = row.filer.party or "?"
+        bucket = party_flow.setdefault(party, {"buys": 0, "sells": 0, "tickers": set()})
+        if row.side == "BUY":
+            bucket["buys"] += 1
+        else:
+            bucket["sells"] += 1
+        bucket["tickers"].add(row.ticker)
+
+    relevant: list[dict[str, str]] = []
+    for row in flows.order_by("-tx_date"):
+        if row.side == "BUY" and _parse_amount_low(row.amount_range) >= 100_000:
+            relevant.append(
+                {
+                    "date": row.tx_date.isoformat(),
+                    "filer": row.filer.name,
+                    "party": row.filer.party or "?",
+                    "ticker": row.ticker,
+                    "side": row.side,
+                    "amount": row.amount_range,
+                    "source": "STOCK Act",
+                }
+            )
+    relevant = relevant[:10]
+
+    return render(
+        request,
+        "admin/whales_overview.html",
+        _ctx(
+            request,
+            title="Whales 鯨",
+            top_conviction=top_conviction,
+            party_flow=[
+                {"party": p, **v, "tickers": len(v["tickers"])}
+                for p, v in sorted(party_flow.items())
+            ],
+            relevant=relevant,
+        ),
+    )

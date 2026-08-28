@@ -198,6 +198,11 @@ UNFOLD = {
                         "link": "/admin/evaluate/",
                     },
                     {
+                        "title": "Whales 鯨",
+                        "icon": "water",
+                        "link": "/admin/whales/",
+                    },
+                    {
                         "title": "Monitor 診断",
                         "icon": "monitoring",
                         "link": "/admin/monitor/",

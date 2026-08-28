@@ -11,6 +11,7 @@ from config.admin_views import (
     performance_view,
     radar_view,
     supply_chain_view,
+    whales_overview,
 )
 from config.api import api
 
@@ -23,6 +24,7 @@ urlpatterns = [
     path("admin/dashboard/", admin.site.admin_view(dashboard), name="admin_dashboard"),
     path("admin/radar/", admin.site.admin_view(radar_view), name="admin_radar"),
     path("admin/calendar/", admin.site.admin_view(calendar_view), name="admin_calendar"),
+    path("admin/whales/", admin.site.admin_view(whales_overview), name="admin_whales"),
     path("admin/evaluate/", admin.site.admin_view(evaluate_view), name="admin_evaluate"),
     path("admin/monitor/", admin.site.admin_view(monitor_view), name="admin_monitor"),
     path("admin/performance/", admin.site.admin_view(performance_view), name="admin_performance"),
