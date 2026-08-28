@@ -471,6 +471,11 @@ contexto cambie (volumen de datos, usuarios, rendimiento percibido).
   demostrado empíricamente) se re-procesan en cada corrida. Mitigado por caches
   (XML 30d, submissions 6h): el retrabajo real son queries + 1 JSON por empresa.
   Si el coste se nota al escalar, ledger de "procesada" (patrón IngestionBlock).
+- **D8 (F56.d, ACTIVA):** `quarters_delta` asume trimestre contiguo — un
+  filer que omite un trimestre (o quarters=1) clasifica posiciones continuadas
+  como NEW. Con el consenso 56.d en producción el caso es real (Scion latest
+  2025Q3). Fix: si no hay filas del trimestre previo, marcar action
+  "UNKNOWN_BASELINE" en vez de NEW y que el Tribunal lo pese con esa duda.
 
 ## 24. Dogfood MCP post-F52 — [DONE]
 
@@ -1421,4 +1426,17 @@ ticker, el Tribunal MAGI pesa la señal con [SYSTEM FLAG], las alertas diarias
 incluyen el bloque 🐋 y el scoreboard prepara la correlación por filer.
 Evoluciones bloqueadas por datos: alpha por señal (precios point-in-time),
 políticos fuera de ventana (el feed trae 12 trades/90d — todos Blumenthal).
+
+### Endurecimiento post-auditoría 56.d
+- **B1 (N+1 real):** las alertas diarias recomputaban quarters_delta por
+  filer POR TICKER (~8.000 queries/corrida). Nuevo
+  `_superinvestor_signals_batch(tickers)`: deltas computados UNA vez por filer
+  (2 queries/filer ≈ 400 queries totales) y agrupación en memoria.
+  `get_whale_consensus` delega para un ticker.
+- **B2:** fallback del resolver de ticker 13F con order_by determinista.
+- **B3:** micro-cobertura — cota superior del endpoint (366→422), SELL político
+  excluido, EXITED 13F no es compra, resolver con nombre vacío, scoreboard a
+  cero, warmup del site tolerante a fallos, non-JSON del BFF con forense.
+- **B4:** D8 promovida a ACTIVA en §23 (el test de EXITED la destapó en vivo:
+  con un solo trimestre todo clasifica NEW).
 

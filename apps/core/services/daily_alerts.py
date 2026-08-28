@@ -13,6 +13,7 @@ tesis, moverlo a settings.
 from __future__ import annotations
 
 import logging
+from datetime import timedelta
 from typing import Any
 
 from django.utils import timezone
@@ -45,23 +46,37 @@ def build_daily_alerts(
 
 
 def _whale_alert_lines() -> list[str]:
-    """🐋 señal de ballenas sobre cartera U watchlist (F56.d)."""
+    """🐋 señal de ballenas sobre cartera U watchlist (F56.d).
+
+    B1: usa el batch del consenso — deltas 13F computados UNA vez por filer
+    para todo el universo (~400 queries) en vez de ~8.000 (N+1 por ticker).
+    """
     from apps.core.services.margin_watch import build_watchlist
-    from apps.whales.services.consensus import get_whale_consensus
+    from apps.whales.services.consensus import (
+        _insider_signals,
+        _politician_signals,
+        _superinvestor_signals_batch,
+    )
 
     lines: list[str] = []
-    for symbol in sorted(build_watchlist()):
-        consensus = get_whale_consensus(symbol)
-        if consensus["whale_count"] == 0:
+    tickers = sorted(build_watchlist())
+    supers_batch = _superinvestor_signals_batch(set(tickers))
+    since = timezone.now().date() - timedelta(days=90)
+    for symbol in tickers:
+        insiders = _insider_signals(symbol, since)
+        supers = supers_batch.get(symbol.upper(), {"count": 0, "filers": []})
+        politicians = _politician_signals(symbol, since)
+        whale_count = len(insiders["reporters"]) + supers["count"] + politicians["count"]
+        if whale_count == 0:
             continue
         parts: list[str] = []
-        if consensus["insiders"]["count"]:
-            parts.append(f"insiders {consensus['insiders']['count']}x")
-        if consensus["superinvestors"]["count"]:
-            parts.append(f"superinvestors {consensus['superinvestors']['count']}x")
-        if consensus["politicians"]["count"]:
-            parts.append(f"políticos {consensus['politicians']['count']}x")
-        cluster = " · CLUSTER" if consensus["has_cluster"] else ""
+        if insiders["count"]:
+            parts.append(f"insiders {insiders['count']}x")
+        if supers["count"]:
+            parts.append(f"superinvestors {supers['count']}x")
+        if politicians["count"]:
+            parts.append(f"políticos {politicians['count']}x")
+        cluster = " · CLUSTER" if insiders["has_cluster"] else ""
         lines.append(f"🐋 {symbol}: {' + '.join(parts)}{cluster}")
     return lines
 

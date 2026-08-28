@@ -42,35 +42,49 @@ def _insider_signals(ticker: str, since: date) -> dict[str, Any]:
     }
 
 
-def _superinvestor_signals(ticker: str) -> dict[str, Any]:
-    """Deltas positivos del último trimestre, filer a filer, ticker resuelto."""
-    from apps.filings.models import Company
+def _superinvestor_signals_batch(tickers: set[str]) -> dict[str, dict[str, Any]]:
+    """Deltas positivos por ticker (último trimestre 13F) — UNA pasada por filer.
 
-    company = Company.objects.filter(ticker=ticker.upper()).first()
-    if company is None:
-        return {"count": 0, "filers": []}
-    out: list[dict[str, Any]] = []
+    B1: los deltas por filer NO dependen del ticker; computarlos por-ticker
+    era un N+1 de ~8.000 queries en el cron diario. Aquí: 2 queries por filer
+    (deltas + holdings del trimestre) y agrupación en memoria.
+    """
+    tickers_upper = {t.upper() for t in tickers if t}
+    out: dict[str, dict[str, Any]] = {t: {"count": 0, "filers": []} for t in tickers_upper}
     for filer in WatchedFiler.objects.filter(kind=WatchedFiler.KIND_SUPERINVESTOR, active=True):
-        for d in quarters_delta(filer):
-            holding = Filer13FHolding.objects.filter(
-                filer=filer, quarter=d["quarter"], issuer_name=d["issuer_name"]
-            ).first()
+        deltas = quarters_delta(filer)
+        if not deltas:
+            continue
+        quarter = deltas[0]["quarter"]
+        holdings = {
+            (h.issuer_name, h.cusip): h
+            for h in Filer13FHolding.objects.filter(filer=filer, quarter=quarter)
+        }
+        for d in deltas:
+            if d["action"] not in ("NEW", "ADDED"):
+                continue  # REDUCED/EXITED no son señal de compra
+            holding = holdings.get((d["issuer_name"], d["cusip"]))
             if holding is None or not holding.issuer_ticker:
                 continue
-            if holding.issuer_ticker.upper() != ticker.upper():
+            ticker = holding.issuer_ticker.upper()
+            if ticker not in tickers_upper:
                 continue
-            if d["action"] in ("NEW", "ADDED"):
-                out.append(
-                    {
-                        "filer": filer.name,
-                        "action": d["action"],
-                        "shares": d["shares"],
-                        "shares_prev": d["shares_prev"],
-                        "value_usd": d["value_usd"],
-                        "quarter": d["quarter"],
-                    }
-                )
-    return {"count": len(out), "filers": out}
+            out[ticker]["filers"].append(
+                {
+                    "filer": filer.name,
+                    "action": d["action"],
+                    "shares": d["shares"],
+                    "shares_prev": d["shares_prev"],
+                    "value_usd": d["value_usd"],
+                    "quarter": d["quarter"],
+                }
+            )
+            out[ticker]["count"] += 1
+    return out
+
+
+def _superinvestor_signals(ticker: str) -> dict[str, Any]:
+    return _superinvestor_signals_batch({ticker.upper()})[ticker.upper()]
 
 
 def _politician_signals(ticker: str, since: date) -> dict[str, Any]:

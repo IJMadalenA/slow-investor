@@ -217,3 +217,83 @@ def test_whale_note_mentions_all_three_sources(company) -> None:
     assert "superinvestors 1x (Berkshire Hathaway)" in note
     assert "politicians 1x (Nancy Pelosi)" in note
     assert "CLUSTER INSIDER" in note
+
+
+# --- B3: micro-cobertura de fronteras ---
+
+
+@pytest.mark.django_db
+def test_consensus_endpoint_rejects_upper_bound(client) -> None:
+    assert client.get("/api/v1/whales/consensus/WALE?days=366").status_code == 422
+
+
+@pytest.mark.django_db
+def test_politician_sell_excluded_from_consensus(company) -> None:
+    """El consenso agrega COMPRAS — un SELL no es señal de ballena."""
+    filer = WatchedFiler.objects.get_or_create(
+        kind="politician", name="Nancy Pelosi", defaults={"active": True, "cik": None}
+    )[0]
+    FilerTransaction.objects.create(
+        filer=filer,
+        ticker="WALE",
+        company_name="Whale Corp",
+        side="SELL",
+        tx_date=TODAY - timedelta(days=3),
+        filing_date=TODAY,
+        amount_range="$1,001 - $15,000",
+        transaction_id="sell-1",
+    )
+    out = get_whale_consensus("WALE", days=90)
+    assert out["politicians"]["count"] == 0
+    assert out["whale_count"] == 0
+
+
+@pytest.mark.django_db
+def test_superinvestor_exited_not_counted_as_buying(company) -> None:
+    """EXITED (estaba en Q1, fuera en Q2) no es compra."""
+    filer = WatchedFiler.objects.create(
+        kind="superinvestor", cik="0000000911", name="Exiter Capital"
+    )
+    issuer = Company.objects.get(ticker="WALE")
+    Filer13FHolding.objects.create(
+        filer=filer,
+        quarter="2026Q1",
+        issuer_name=issuer.name,
+        cusip="000000801",
+        shares=100,
+        value_usd=1000,
+        issuer_ticker="WALE",
+    )
+    # Otro holding en Q2: fuerza latest=Q2 y convierte WALE en EXITED (D8:
+    # con un solo trimestre el delta lo clasificaría NEW — semántica distinta).
+    Filer13FHolding.objects.create(
+        filer=filer,
+        quarter="2026Q2",
+        issuer_name="OTHER CORP",
+        cusip="000000999",
+        shares=50,
+        value_usd=500,
+        issuer_ticker="OTHR",
+    )
+    out = get_whale_consensus("WALE", days=90)
+    assert out["superinvestors"]["count"] == 0
+    assert out["whale_count"] == 0
+
+
+def test_resolver_empty_name_returns_none(db) -> None:
+    from apps.whales.services.ingest_13f import resolve_issuer_ticker
+
+    assert resolve_issuer_ticker("") is None
+    assert resolve_issuer_ticker("   ") is None
+
+
+@pytest.mark.django_db
+def test_scoreboard_zero_signals_still_lists_filers(company) -> None:
+    from apps.whales.services.scoreboard import filer_scoreboard
+
+    WatchedFiler.objects.get_or_create(
+        kind="superinvestor", cik="0000000921", defaults={"name": "Quiet Capital"}
+    )
+    board = filer_scoreboard()
+    quiet = next(r for r in board if r["filer"] == "Quiet Capital")
+    assert quiet["signals"] == 0

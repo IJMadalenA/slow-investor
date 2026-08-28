@@ -193,7 +193,7 @@ def resolve_issuer_ticker(issuer_name: str) -> str | None:
     if not cleaned:
         return None
 
-    candidates = list(Company.objects.filter(name__icontains=cleaned))
+    candidates = list(Company.objects.filter(name__icontains=cleaned).order_by("name", "ticker"))
     exact = [c for c in candidates if _normalize_company_name(c.name or "") in (full, cleaned)]
     if exact:
         return exact[0].ticker
