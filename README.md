@@ -215,12 +215,12 @@ modelados en `apps/whales`:
   [--filer=ALL|CIK|nombre] [--quarters=2]` — dedupe de enmiendas HR/A por
   reportDate, valores en USD enteros (SEC 2023), deltas
   NEW/ADDED/REDUCED/EXITED vía `quarters_delta`.
-- **Políticos (STOCK Act):** roster de 7 legisladores. Requiere clave gratuita
-  de capitoltrades.com/api en `.env` → `CAPITOL_TRADES_API_KEY=…` (se pasa a
-  web/mcp por docker-compose). Ingesta: `python manage.py ingest_politicians
-  [--politician=ALL|nombre] [--days 90]`. Sin clave → salida limpia
-  `skipped_no_key`. Idempotencia por `txId` (fallback SHA-1 determinista);
-  exchanges descartadas en v1; `raw_ref` guarda el payload crudo.
+- **Políticos (STOCK Act):** roster de 7 legisladores. Ingesta: `python
+  manage.py ingest_politicians [--politician=ALL|nombre] [--days 90]`.
+  Scraper soberano curl_cffi (F56.c-v2) contra el feed interno BFF de la web —
+  sin API key, sin coste. Idempotencia por `txId` (fallback SHA-1
+  determinista); exchanges descartadas en v1; `raw_ref` guarda el payload
+  crudo.
 - **Insiders (Form 4):** ya ingestado por `ensure_data` con el parser XSL
   arreglado (56.a); el clúster multi-directivo es trabajo de 56.d.
 

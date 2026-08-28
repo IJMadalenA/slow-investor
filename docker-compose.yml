@@ -33,7 +33,6 @@ services:
       TELEGRAM_BOT_TOKEN: "${TELEGRAM_BOT_TOKEN:-}"
       TELEGRAM_CHAT_ID: "${TELEGRAM_CHAT_ID:-}"
       OPENBB_FMP_API_KEY: "${OPENBB_FMP_API_KEY:-}"
-      CAPITOL_TRADES_API_KEY: "${CAPITOL_TRADES_API_KEY:-}"
       OPENBB_TIINGO_TOKEN: "${OPENBB_TIINGO_TOKEN:-}"
       OPENBB_ALPHA_VANTAGE_API_KEY: "${OPENBB_ALPHA_VANTAGE_API_KEY:-}"
       # Sync de posiciones: Teable CE no monta BDs externas — la integración va por API
@@ -74,7 +73,6 @@ services:
       DATABASE_URL: postgres://slow_investor:slow_investor@db:5432/slow_investor
       DJANGO_SETTINGS_MODULE: config.settings.development
       OPENBB_FMP_API_KEY: "${OPENBB_FMP_API_KEY:-}"
-      CAPITOL_TRADES_API_KEY: "${CAPITOL_TRADES_API_KEY:-}"
       OPENBB_TIINGO_TOKEN: "${OPENBB_TIINGO_TOKEN:-}"
       OPENBB_ALPHA_VANTAGE_API_KEY: "${OPENBB_ALPHA_VANTAGE_API_KEY:-}"
     ports:

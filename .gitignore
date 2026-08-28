@@ -20,3 +20,4 @@ local_universe*
 .coverage
 htmlcov/
 frontend/
+storage
