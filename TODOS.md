@@ -1588,6 +1588,13 @@ Trades incrusta un widget con 213 políticos y su `countTrades` histórico
   política: +3 McCormick (GS $750k totales en 90d) · FilerTransaction 27.
 - **Evidence:** 864 passed · ty/ruff limpios. Commits: 2127cab (endpoints) ·
   983ebb2 (WF01) · e3318f7 (radar v2) · d1f3c10 (mini-lote admin review).
+
+- **Fix task-runner (reporte usuario):** WF 04 "Ingestion Summary" crasheaba
+  con `TypeError: node.first is not a function` — el nuevo JS Task Runner de
+  n8n no soporta la API legacy `$node["X"].first()` ni `$("X").item`. Fix:
+  `$(step).first().json` canónico en WF 04 + misma corrección en el legacy WF
+  03. Blindaje: test estructural que rechaza `$node[` y `.item` sin `$()` en
+  cualquier jsCode commiteado. WF 04 actualizado en vivo (manual).
 - **Bugs cazados por tests:** adopción por nombre faltante en el seed
   (Pelosi duplicada), flag `failed` sin inicializar, matcher de entry por
   close más cercano (lección 56.b re-aplicada), trade_date/paginator.

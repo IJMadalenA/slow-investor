@@ -26,6 +26,19 @@ def workflows() -> list[tuple[str, dict]]:
     return _load_workflows()
 
 
+def test_no_legacy_node_api_in_code_nodes(workflows) -> None:
+    """56.e.9: el JS Task Runner no soporta $node[...] ni .item — solo
+    $("Name").first(). Este guard impide que se cuelen APIs legacy."""
+    for name, data in workflows:
+        for node in data["nodes"]:
+            js = node.get("parameters", {}).get("jsCode", "")
+            assert "$node[" not in js, f"{name}/{node['name']}: usa $node[...] (legacy)"
+            for line in js.splitlines():
+                assert ".item" not in line or "$(" in line, (
+                    f"{name}/{node['name']}: usa .item sin $() (legacy): {line}"
+                )
+
+
 def test_committed_workflows(workflows) -> None:
     names = {name for name, _ in workflows}
     assert names == {

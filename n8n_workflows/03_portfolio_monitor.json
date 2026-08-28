@@ -89,7 +89,7 @@
         112
       ],
       "parameters": {
-        "jsCode": "const position = $('Loop Positions').item.json;\nconst valuation = $('Get Valuation').first().json;\nconst scoring = $('Get Scoring').first().json;\nreturn [{\n  json: {\n    ticker: position.ticker,\n    average_buy_price: position.average_buy_price,\n    shares: position.shares,\n    entry_date: position.entry_date,\n    valuation: valuation,\n    scoring: scoring,\n  },\n}];"
+        "jsCode": "const position = $('Loop Positions').first().json;\nconst valuation = $('Get Valuation').first().json;\nconst scoring = $('Get Scoring').first().json;\nreturn [{\n  json: {\n    ticker: position.ticker,\n    average_buy_price: position.average_buy_price,\n    shares: position.shares,\n    entry_date: position.entry_date,\n    valuation: valuation,\n    scoring: scoring,\n  },\n}];"
       }
     },
     {
