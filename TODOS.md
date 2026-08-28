@@ -1588,6 +1588,11 @@ Trades incrusta un widget con 213 políticos y su `countTrades` histórico
 - **Evidence:** 864 passed · ty/ruff limpios. Commits: 2127cab (endpoints) ·
   983ebb2 (WF01) · e3318f7 (radar v2) · d1f3c10 (mini-lote admin review).
 
+- **Horarios L-V 10:00-17:00:** todos los triggers cambiados a días laborables
+  en horario de trabajo — 01 ingesta 10:00 · 05 radar L/X/V 10:30 · 06 scoring
+  11:00 · 08 alertas 14:00 · 09 re-check 14:30 · 07 informe lunes 16:00.
+- **Error alert endpoint:** POST /alerts/error → Telegram con workflow, nodo,
+  error y ticker. Infraestructura send_telegram_alert existente reutilizada.
 - **Fix task-runner (reporte usuario):** WF 04 "Ingestion Summary" crasheaba
   con `TypeError: node.first is not a function` — el nuevo JS Task Runner de
   n8n no soporta la API legacy `$node["X"].first()` ni `$("X").item`. Fix:
