@@ -124,7 +124,7 @@ Formato: What / Why / Pros / Cons / Context / Depends.
 - **Context:** Modelo `VerdictOutcome` (OneToOne idempotente por veredicto; alpha = retorno del ticker − equal-weight mediano del universo local; horizonte configurable, default 6 meses). Servicio único `outcomes.py` + comando `score_verdicts` (los SELL puntúan como hit si el alpha es negativo: evitar underperformance también es acertar). Scorecard por source/nivel/modelo en `GET /tribunal/scorecard` y tool MCP `get_tribunal_scorecard`. Golden set dinámico con gate humano: `refresh_golden_set --write` solo añade casos validados POR EL MERCADO (hit con |alpha| ≥ umbral); golden_set.json raíz (vocabulario muerto FRAGILE ALERT/HIDDEN BUY) incinerado — única fuente: `tests/fixtures/golden_set.json` en SIX_LEVELS. Propuesta de posición determinista (`apps/portfolio/services/proposal.py`, tool `get_position_proposal`): caps STRONG_BUY 5% / BUY 3% / SPECULATIVE_BUY 1.5%, ADD al 50% del cap, Altman distress reduce el cap a la mitad, solo lectura. Hotfix previo: footer de screen_market reportaba el universo real (limit hardcoded). Server MCP v0.3.0.
 - **Depends:** Nada. OPEN #3 (normalización cross-company) y #4 (Redis) siguen condicionales.
 
-## 18. Roadmap de expansión F41-F47 — [EN EJECUCIÓN]
+## 18. Roadmap de expansión F41-F47 — [DONE]
 
 Ocho ideas aprobadas post-F40, consolidadas en 7 fases (las de valor relativo y
 precio objetivo fusionadas: es un mismo cálculo). Orden por ROI.
@@ -176,7 +176,7 @@ precio objetivo fusionadas: es un mismo cálculo). Orden por ROI.
 - **Pendiente operativo:** importar `07_weekly_report.json` a la instancia n8n viva y activarlo.
 - **Depends:** Nada. Roadmap F41-F47 COMPLETO.
 
-## 19. Roadmap de endurecimiento y expansión II — [EN EJECUCIÓN]
+## 19. Roadmap de endurecimiento y expansión II — [DONE]
 
 Auditoría post-F47: el bucle completo funciona; las evoluciones con mayor valor
 están bloqueadas por DATOS (outcomes madurando ~feb 2027), no por código. Este
@@ -471,11 +471,10 @@ contexto cambie (volumen de datos, usuarios, rendimiento percibido).
   demostrado empíricamente) se re-procesan en cada corrida. Mitigado por caches
   (XML 30d, submissions 6h): el retrabajo real son queries + 1 JSON por empresa.
   Si el coste se nota al escalar, ledger de "procesada" (patrón IngestionBlock).
-- **D8 (F56.d, ACTIVA):** `quarters_delta` asume trimestre contiguo — un
-  filer que omite un trimestre (o quarters=1) clasifica posiciones continuadas
-  como NEW. Con el consenso 56.d en producción el caso es real (Scion latest
-  2025Q3). Fix: si no hay filas del trimestre previo, marcar action
-  "UNKNOWN_BASELINE" en vez de NEW y que el Tribunal lo pese con esa duda.
+- **D8 (F56.d, RESUELTA):** `quarters_delta` marca UNKNOWN_BASELINE cuando el
+  filer no tiene filas en el trimestre previo — implementado en 56.e.2 con
+  test, el consenso lo lista con transparencia pero NO lo cuenta como señal
+  de compra confirmada (whale_count lo excluye).
 
 ## 24. Dogfood MCP post-F52 — [DONE]
 
@@ -1224,7 +1223,7 @@ re-deliberación de tesis caducadas, sin intervención humana.
   ventana no cuenta), service sin guard para source manual · workflow actualizado
   y REPUBLICADO en n8n viva (id oIYLCSlinNyZDmoG, activeVersion 3dde777d).
 
-## 30. Fase 56: Perfiles de ballenas — Superinversores · Políticos · Insiders — [PLANIFICADA]
+## 30. Fase 56: Perfiles de ballenas — Superinversores · Políticos · Insiders — [DONE]
 
 Ampliación del universo de señales: tres perfiles de dinero con ventaja
 informacional o credenciales, todos sobre disclosures PÚBLICOS (STOCK Act /
@@ -1373,7 +1372,7 @@ predice alpha).
 - **Fallback futuro documentado:** scrape House Clerk (JSON-ish) / Senate EFD
   (PDFs, doloroso) — soberanía total si Capitol Trades muere.
 
-### 56.d — Consensus + alertas + Tribunal + scoreboard — [PLANIFICADA]
+### 56.d — Consensus + alertas + Tribunal + scoreboard — [DONE]
 - **`GET /whales/consensus/{ticker}`:** por perfil — nº filers
   comprando/vendiendo en 90d, $ total (insiders exacto, 13F delta, políticos
   rango medio), fresco ≤ ventana. Service `insider_clusters(days=90,
@@ -1502,7 +1501,7 @@ políticos fuera de ventana (el feed trae 12 trades/90d — todos Blumenthal).
   ty/ruff limpios. Commits: modelo+tests / seed-metadata separados.
 
 
-## 31. Fase 56.e: Roster top-15% del Congreso + deuda activa + alpha v1 — [EN EJECUCIÓN]
+## 31. Fase 56.e: Roster top-15% del Congreso + deuda activa + alpha v1 — [DONE]
 
 Cambio de escala del perfil Políticos: en vez de un roster curado a mano, el
 top por actividad real. Hallazgo habilitante: la página /trades de Capitol
@@ -1511,7 +1510,7 @@ Trades incrusta un widget con 213 políticos y su `countTrades` histórico
 866, Tuberville 461…) — el ranking es calculable, no inventable. Top 15% =
 32 políticos.
 
-### 56.e.1: Descubrimiento y seed del top 15% — [EN EJECUCIÓN]
+### 56.e.1: Descubrimiento y seed del top 15% — [DONE]
 - **Parser:** `extract_top_politicians(html)` sobre el RSC payload de
   www.capitoltrades.com/trades → [{external_id=politicianId, name=fullName,
   count_trades}] × 213. Fixture de test con HTML real capturado.
@@ -1523,13 +1522,13 @@ Trades incrusta un widget con 213 políticos y su `countTrades` histórico
   informe {nuevos, ya-presentes, total_roster}. Los 15 del seed curado
   original permanecen.
 
-### 56.e.2: D8 — UNKNOWN_BASELINE — [PLANIFICADA]
+### 56.e.2: D8 — UNKNOWN_BASELINE — [DONE]
 - **What:** `quarters_delta` marca UNKNOWN_BASELINE cuando el filer no tiene
   filas en el trimestre previo (no distinguible continuado vs nuevo).
 - **Consenso:** listado con transparencia pero SIN sumar a whale_count ni a
   total_buying_power. Tests: filer que omite trimestre, semántica normal con 2.
 
-### 56.e.3: Matching por external_id + --pages — [PLANIFICADA]
+### 56.e.3: Matching por external_id + --pages — [DONE]
 - **What:** match del trade contra el roster PRIMERO por external_id
   (politicianId, asignado desde el seed) con fallback nombre normalizado.
   Comando `ingest_politicians --pages N` (default 10): el 90d del top-32
