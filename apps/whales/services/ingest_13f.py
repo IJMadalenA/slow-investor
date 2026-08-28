@@ -140,6 +140,8 @@ def resolve_info_tables(cik: str, accession: str) -> list[str]:
         return []
     urls: list[str] = []
     for item in payload.get("directory", {}).get("item", []):
+        if not isinstance(item, dict):  # cazado por test: items raros del index
+            continue
         name = str(item.get("name", ""))
         if name.startswith("/") or ".." in name:
             logger.warning("13F %s: nombre con traversal (%r) — skip", accession, name)

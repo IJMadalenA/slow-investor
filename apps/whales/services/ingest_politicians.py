@@ -5,8 +5,7 @@ campos esperado y verificado EN VIVO durante el Bloque 4/5 (el schema del
 proveedor puede derivar: raw_ref guarda el payload crudo para depurar).
 
 Diseño defensivo de la casa:
-- Sin CAPITOL_TRADES_API_KEY → {status: skipped_no_key}, sin red, sin lanzar.
-- API caída/timeout → resumen con fallo, sin lanzar.
+- Scraper caído / feed sin filas → fetch_failed, sin lanzar.
 - txType 'exchange' → descartada en v1 (solo BUY/SELL son la señal).
 - politicianName sin match contra el roster → contador, sin inventar filers.
 - transaction_id = txId del proveedor, o SHA-1 determinista de la transacción
@@ -17,26 +16,15 @@ from __future__ import annotations
 
 import hashlib
 import logging
-import os
-from datetime import date, timedelta
 from typing import Any
-
-import httpx
 
 from apps.whales.models import WatchedFiler
 
 logger = logging.getLogger(__name__)
 
-API_BASE = "https://api.capitoltrades.com/v2"
-API_KEY_ENV = "CAPITOL_TRADES_API_KEY"
 PAGE_SIZE = 100
 MAX_PAGES = 3
 LOOKBACK_DAYS = 90
-
-
-def get_api_key() -> str:
-    """Clave desde .env/environment — lazy, sin settings acoplados."""
-    return os.environ.get(API_KEY_ENV, "").strip()
 
 
 def _normalize_name(raw: str) -> str:
@@ -52,17 +40,26 @@ def deterministic_tx_id(parts: list[str]) -> str:
 
 
 def map_trade(raw: dict[str, Any]) -> dict[str, Any] | None:
-    """Payload crudo v2 → fila normalizada, o None si no es señal v1.
+    """Payload crudo del feed interno → fila normalizada, o None si no es señal.
 
-    Tolerante a campos ausentes; descarta exchanges y transacciones sin
-    ticker. El txId del proveedor manda; si no viene, SHA-1 determinista.
+    Schema real verificado contra el BFF (56.c-v2, live):
+    - txType lowercase: 'sell' / 'purchase' (buy) — otros tipos fuera.
+    - issuer.issuerTicker llega con sufijo de mercado: 'TKNO:US' → 'TKNO'.
+    - politician.firstName/lastName; owner ('spouse'/'self') va en raw_ref.
+    - txDate fecha de transacción; pubDate fecha de publicación (filing).
+    - value numérico (techo del tramo) → se formatea como tramo legal.
+    - _txId es el id estable del proveedor; fallback SHA-1 determinista.
     """
     tx_type = str(raw.get("txType", "")).strip().lower()
-    if tx_type not in ("buy", "sell"):
+    if tx_type in ("buy", "purchase"):
+        side = "BUY"
+    elif tx_type == "sell":
+        side = "SELL"
+    else:
         return None  # exchange y desconocidos fuera de la señal v1
 
     issuer = raw.get("issuer") or {}
-    ticker = str(issuer.get("tradingSymbol") or "").strip().upper()
+    ticker = str(issuer.get("issuerTicker") or "").split(":")[0].strip().upper()
     if not ticker:
         return None
 
@@ -71,99 +68,88 @@ def map_trade(raw: dict[str, Any]) -> dict[str, Any] | None:
     if not politician_name:
         return None
 
-    tx_id = str(raw.get("txId") or "").strip()
-    tx_date = str(raw.get("txDate") or "").strip()
-    amount = str(raw.get("amount") or "").strip()
+    tx_date = str(raw.get("txDate") or "").strip()[:10]
+    if not tx_date:
+        return None
+    filing_date = str(raw.get("pubDate") or "").strip()[:10]
+
+    tx_id = str(raw.get("_txId") or "").strip()
+    value = raw.get("value")
+    amount_range = f"${value:,.0f}" if isinstance(value, (int, float)) else str(value or "")[:64]
     if not tx_id:
-        tx_id = deterministic_tx_id([politician_name, ticker, tx_date, tx_type, amount])
+        tx_id = deterministic_tx_id([politician_name, ticker, tx_date, tx_type, amount_range])
 
     return {
         "ticker": ticker[:12],
         "company_name": str(issuer.get("issuerName") or "")[:200],
-        "side": tx_type.upper(),
-        "tx_date": tx_date[:10],
-        "filing_date": str(raw.get("filingDate") or "")[:10],
-        "amount_range": amount[:64],
+        "side": side,
+        "tx_date": tx_date,
+        "filing_date": filing_date,
+        "amount_range": amount_range,
         "transaction_id": tx_id,
         "politician_name": politician_name,
-        "external_id": str(politician.get("politicianId") or "").strip(),
+        "external_id": str(politician.get("_politicianId") or "").strip(),
         "raw": raw,
     }
 
 
-def fetch_trades(api_key: str, days: int = LOOKBACK_DAYS) -> tuple[list[dict[str, Any]], int]:
-    """Trades de los últimos N días, hasta MAX_PAGES páginas. Nunca lanza."""
-    start = (date.today() - timedelta(days=max(days, 1))).isoformat()
-    rows: list[dict[str, Any]] = []
-    try:
-        for page in range(1, MAX_PAGES + 1):
-            resp = httpx.get(
-                f"{API_BASE}/trades",
-                params={"startTxDate": start, "pageSize": PAGE_SIZE, "page": page},
-                headers={"x-api-key": api_key},
-                timeout=30.0,
-            )
-            resp.raise_for_status()
-            batch = resp.json()
-            if not isinstance(batch, list) or not batch:
-                break
-            rows.extend(batch)
-            if len(batch) < PAGE_SIZE:
-                break
-    except Exception:
-        logger.warning("Capitol Trades inaccesible — respuesta parcial", exc_info=True)
-    return rows, 0
-
-
 def ingest_politicians(days: int = LOOKBACK_DAYS) -> dict[str, Any]:
-    """Ciclo completo: key → fetch → map → match roster → upsert. Nunca lanza."""
-    api_key = get_api_key()
-    if not api_key:
-        logger.warning(
-            "%s no configurada: ingesta de políticos omitida (sin coste, sin red)",
-            API_KEY_ENV,
-        )
-        return {"status": "skipped_no_key", "ingested": 0}
+    """Ciclo completo: scraper → map → match roster → upsert. Nunca lanza."""
+    from apps.whales.services.scrapers.capitol_trades import scrape_capitol_trades
 
-    try:
-        raw_rows, _ = fetch_trades(api_key, days)
-    except Exception:
-        # Cazado por test: la red caída no rompe el contrato nunca-lanza.
-        logger.warning("fetch de Capitol Trades falló — corrida sin datos", exc_info=True)
+    raw_rows: list[dict[str, Any]] = []
+    failed = False
+    for page in range(1, MAX_PAGES + 1):
+        try:
+            rows = scrape_capitol_trades(page=page, page_size=PAGE_SIZE)
+        except Exception:
+            # Defensa en profundidad: el scraper ya es never-lanza por sí mismo.
+            logger.warning("scraper lanzó excepción — trato la página como fallida", exc_info=True)
+            failed = True
+            break
+        if rows is None:
+            failed = True
+            break
+        raw_rows.extend(rows)
+        if len(rows) < PAGE_SIZE:
+            break  # página corta: no hay más datos
+
+    if not raw_rows:
+        logger.warning("scraper de Capitol Trades sin filas — corrida sin datos")
         return {
-            "status": "fetch_failed",
+            "status": "fetch_failed" if failed else "ok_empty",
             "ingested": 0,
             "updated": 0,
             "unknown_politicians": 0,
             "fetched": 0,
         }
-    # Dedupe por txId: filas idénticas del proveedor no deben disparar
-    # múltiples upserts de la misma fila.
+
+    # Dedupe por transaction_id: filas idénticas del proveedor no deben
+    # disparar múltiples upserts de la misma fila.
     seen_ids: set[str] = set()
-    unique_rows = []
+    mapped_rows: list[dict[str, Any]] = []
     for raw in raw_rows:
-        raw_id = str(raw.get("txId") or "")
-        if raw_id and raw_id in seen_ids:
+        mapped = map_trade(raw)
+        if mapped is None:
             continue
-        seen_ids.add(raw_id)
-        unique_rows.append(raw)
-    raw_rows = unique_rows
+        if mapped["transaction_id"] in seen_ids:
+            continue
+        seen_ids.add(mapped["transaction_id"])
+        mapped_rows.append(mapped)
+
     roster = {
         _normalize_name(f.name): f
         for f in WatchedFiler.objects.filter(kind=WatchedFiler.KIND_POLITICIAN, active=True)
     }
 
     created = updated = unknown = 0
-    for raw in raw_rows:
-        mapped = map_trade(raw)
-        if mapped is None:
-            continue
+    for mapped in mapped_rows:
+        external_id = mapped.pop("external_id", "")
         key = _normalize_name(mapped.pop("politician_name"))
         filer = roster.get(key)
         if filer is None:
             unknown += 1
             continue
-        external_id = mapped.pop("external_id", "")
         if not filer.external_id and external_id:
             filer.external_id = external_id
             filer.save(update_fields=["external_id"])
@@ -175,7 +161,7 @@ def ingest_politicians(days: int = LOOKBACK_DAYS) -> dict[str, Any]:
             updated += 1
 
     return {
-        "status": "ok" if raw_rows else "ok_empty",
+        "status": "ok",
         "ingested": created,
         "updated": updated,
         "unknown_politicians": unknown,

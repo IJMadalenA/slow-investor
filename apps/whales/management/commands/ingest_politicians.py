@@ -6,7 +6,7 @@ Uso:
   python manage.py ingest_politicians --politician=Pelosi  # resumen filtrado
 
 La ingesta SIEMPRE trae la ventana completa (--politician solo filtra el
-resumen impreso). Sin CAPITOL_TRADES_API_KEY → aviso y salida limpia.
+resumen impreso). Scraper soberano curl_cffi (F56.c-v2).
 """
 
 from __future__ import annotations
@@ -28,15 +28,6 @@ class Command(BaseCommand):
         days = max(1, min(options["days"], 365))
 
         result = ingest_politicians(days=days)
-
-        if result["status"] == "skipped_no_key":
-            self.stdout.write(
-                self.style.WARNING(
-                    "CAPITOL_TRADES_API_KEY no configurada — nada que hacer. "
-                    "Pide la clave gratuita en capitoltrades.com/api y añádela al .env."
-                )
-            )
-            return
 
         self.stdout.write(
             f"window {days}d · fetched {result['fetched']} · "

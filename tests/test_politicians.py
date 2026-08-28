@@ -1,38 +1,47 @@
-"""Tests de la ingesta de políticos (F56.c: STOCK Act vía Capitol Trades)."""
+"""Tests de la ingesta de políticos (F56.c-v2: scraper soberano curl_cffi)."""
 
 from __future__ import annotations
 
-import httpx
+import io
+import json
+from types import SimpleNamespace
+
 import pytest
 from django.core.management import call_command
 
 from apps.whales.models import FilerTransaction, WatchedFiler
 from apps.whales.services.ingest_politicians import deterministic_tx_id, map_trade
 
+# Fixtures con el schema REAL verificado contra el BFF (56.c-v2, live).
+RAW_POLITICIAN = {"_politicianId": "P000197", "firstName": "Nancy", "lastName": "Pelosi"}
+RAW_ISSUER = {"issuerName": "NVIDIA CORP", "issuerTicker": "NVDA:US"}
 RAW_BUY = {
-    "txId": "tx-001",
-    "txType": "buy",
-    "txDate": "2026-08-01T00:00:00",
-    "filingDate": "2026-08-20",
-    "amount": "$1,001 - $15,000",
-    "politician": {"politicianId": "P1", "firstName": "Nancy", "lastName": "Pelosi"},
-    "issuer": {"issuerName": "NVIDIA CORP", "tradingSymbol": "NVDA"},
+    "_txId": 10000066643,
+    "txType": "purchase",
+    "txDate": "2026-08-01",
+    "pubDate": "2026-08-20T21:15:27Z",
+    "value": 15000,
+    "price": 120.5,
+    "chamber": "house",
+    "owner": "self",
+    "politician": RAW_POLITICIAN,
+    "issuer": RAW_ISSUER,
 }
 RAW_SELL = {
     **RAW_BUY,
-    "txId": "tx-002",
+    "_txId": 10000066644,
     "txType": "sell",
-    "issuer": {**RAW_BUY["issuer"], "tradingSymbol": "googl"},
+    "issuer": {**RAW_BUY["issuer"], "issuerTicker": "googl:us"},
 }
 RAW_EXCHANGE = {
     **RAW_BUY,
-    "txId": "tx-003",
+    "_txId": 10000066645,
     "txType": "exchange",
-    "issuer": {**RAW_BUY["issuer"], "tradingSymbol": "XOM"},
+    "issuer": {**RAW_BUY["issuer"], "issuerTicker": "XOM:US"},
 }
-RAW_NO_TICKER = {**RAW_BUY, "txId": "tx-004", "issuer": {"issuerName": "sin ticker"}}
-RAW_NO_ID = {k: v for k, v in RAW_BUY.items() if k != "txId"} | {
-    "issuer": {**RAW_BUY["issuer"], "tradingSymbol": "MSFT"}
+RAW_NO_TICKER = {**RAW_BUY, "_txId": 10000066646, "issuer": {"issuerName": "sin ticker"}}
+RAW_NO_ID = {k: v for k, v in RAW_BUY.items() if k != "_txId"} | {
+    "issuer": {**RAW_BUY["issuer"], "issuerTicker": "MSFT:US"}
 }
 
 
@@ -41,31 +50,29 @@ def pelosi(db) -> WatchedFiler:
     return WatchedFiler.objects.get(name="Nancy Pelosi", kind="politician")
 
 
-def _patch_fetch(monkeypatch, rows: list[dict], *, key="test-key", fail=False):
-    import apps.whales.services.ingest_politicians as mod
-
-    monkeypatch.setattr(mod, "get_api_key", lambda: key)
-
-    def fake_fetch(api_key, days=90):
-        assert api_key == key
+def _patch_scraper(monkeypatch, rows: list[dict], *, fail=False):
+    def fake_scrape(page=1, page_size=100):
         if fail:
-            raise RuntimeError("network down")  # nunca debe escapar
-        return rows, 0
+            return None  # contrato: None = scraper roto
+        return rows if page == 1 else []
 
-    monkeypatch.setattr(mod, "fetch_trades", fake_fetch)
+    monkeypatch.setattr(
+        "apps.whales.services.scrapers.capitol_trades.scrape_capitol_trades", fake_scrape
+    )
 
 
 # --- mapper puro ---
 
 
-def test_map_trade_buy_normalized() -> None:
+def test_map_trade_purchase_normalized() -> None:
     mapped = map_trade(RAW_BUY)
     assert mapped is not None
     assert mapped["side"] == "BUY"
-    assert mapped["ticker"] == "NVDA"  # upper-case
+    assert mapped["ticker"] == "NVDA"
     assert mapped["tx_date"] == "2026-08-01"
-    assert mapped["amount_range"] == "$1,001 - $15,000"
-    assert mapped["transaction_id"] == "tx-001"
+    assert mapped["filing_date"] == "2026-08-20"  # pubDate
+    assert mapped["amount_range"] == "$15,000"
+    assert mapped["transaction_id"] == "10000066643"
     assert mapped["raw"] is RAW_BUY  # raw_ref conserva el payload crudo
 
 
@@ -73,6 +80,7 @@ def test_map_trade_sell_and_exchange_and_no_ticker() -> None:
     sell = map_trade(RAW_SELL)
     assert sell is not None
     assert sell["side"] == "SELL"
+    assert sell["ticker"] == "GOOGL"  # sufijo :US pelado y upper
     assert map_trade(RAW_EXCHANGE) is None  # exchange fuera de la señal v1
     assert map_trade(RAW_NO_TICKER) is None
 
@@ -84,27 +92,15 @@ def test_map_trade_fallback_deterministic_id() -> None:
     assert b is not None
     assert a["transaction_id"] == b["transaction_id"]  # determinista
     assert a["transaction_id"].startswith("sha-")
+    assert a["amount_range"] == "$15,000"  # valor formateado del feed
     assert deterministic_tx_id(["x"]) != deterministic_tx_id(["y"])
 
 
 # --- ciclo de ingesta ---
 
 
-def test_ingest_without_key_is_defensive(db, monkeypatch) -> None:
-    import apps.whales.services.ingest_politicians as mod
-
-    monkeypatch.setattr(mod, "get_api_key", lambda: "")
-    monkeypatch.setattr(
-        mod,
-        "fetch_trades",
-        lambda *a, **k: (_ for _ in ()).throw(AssertionError("sin key no hay red")),
-    )
-    result = mod.ingest_politicians(days=30)
-    assert result == {"status": "skipped_no_key", "ingested": 0}
-
-
 def test_ingest_matches_roster_and_persists(pelosi, monkeypatch) -> None:
-    _patch_fetch(monkeypatch, [RAW_BUY, RAW_SELL, RAW_EXCHANGE, RAW_NO_TICKER])
+    _patch_scraper(monkeypatch, [RAW_BUY, RAW_SELL, RAW_EXCHANGE, RAW_NO_TICKER])
     from apps.whales.services.ingest_politicians import ingest_politicians
 
     result = ingest_politicians(days=90)
@@ -115,11 +111,11 @@ def test_ingest_matches_roster_and_persists(pelosi, monkeypatch) -> None:
     assert rows.count() == 2
     assert {r.side for r in rows} == {"BUY", "SELL"}
     pelosi.refresh_from_db()
-    assert pelosi.external_id == "P1"  # external_id asignado en la primera ingesta
+    assert pelosi.external_id == "P000197"  # external_id asignado en la primera ingesta
 
 
 def test_ingest_strict_idempotency(pelosi, monkeypatch) -> None:
-    _patch_fetch(monkeypatch, [RAW_BUY, RAW_BUY])
+    _patch_scraper(monkeypatch, [RAW_BUY, RAW_BUY])
     from apps.whales.services.ingest_politicians import ingest_politicians
 
     first = ingest_politicians(days=90)
@@ -133,10 +129,10 @@ def test_ingest_strict_idempotency(pelosi, monkeypatch) -> None:
 def test_ingest_unknown_politician_counted_not_created(pelosi, monkeypatch) -> None:
     unknown_trade = {
         **RAW_BUY,
-        "txId": "tx-009",
-        "politician": {"politicianId": "PX", "firstName": "Desconocido", "lastName": "Trader"},
+        "_txId": 10000066699,
+        "politician": {"_politicianId": "PX", "firstName": "Desconocido", "lastName": "Trader"},
     }
-    _patch_fetch(monkeypatch, [unknown_trade])
+    _patch_scraper(monkeypatch, [unknown_trade])
     from apps.whales.services.ingest_politicians import ingest_politicians
 
     result = ingest_politicians(days=90)
@@ -145,8 +141,8 @@ def test_ingest_unknown_politician_counted_not_created(pelosi, monkeypatch) -> N
     assert FilerTransaction.objects.count() == 0
 
 
-def test_ingest_network_failure_is_defensive(pelosi, monkeypatch) -> None:
-    _patch_fetch(monkeypatch, [], fail=True)
+def test_ingest_scraper_failure_is_defensive(pelosi, monkeypatch) -> None:
+    _patch_scraper(monkeypatch, [RAW_BUY], fail=True)
     from apps.whales.services.ingest_politicians import ingest_politicians
 
     result = ingest_politicians(days=90)
@@ -154,34 +150,79 @@ def test_ingest_network_failure_is_defensive(pelosi, monkeypatch) -> None:
     assert result["ingested"] == 0
 
 
+def test_ingest_empty_scraper_is_ok_empty(pelosi, monkeypatch) -> None:
+    _patch_scraper(monkeypatch, [])
+    from apps.whales.services.ingest_politicians import ingest_politicians
+
+    result = ingest_politicians(days=90)
+    assert result["status"] == "ok_empty"
+    assert result["ingested"] == 0
+
+
+def test_ingest_paginates_until_short_page(pelosi, monkeypatch) -> None:
+    """Página llena (100) continúa; la corta (2) corta el bucle."""
+
+    pages_called: list[int] = []
+
+    def fake_scrape(page=1, page_size=100):
+        pages_called.append(page)
+        base = 100_000 * page
+        n = 100 if page == 1 else 2
+        return [
+            {
+                **RAW_BUY,
+                "_txId": base + i,
+                "politician": {**RAW_POLITICIAN, "_politicianId": "P000197"},
+            }
+            for i in range(n)
+        ]
+
+    import apps.whales.services.ingest_politicians as mod
+
+    monkeypatch.setattr(
+        "apps.whales.services.scrapers.capitol_trades.scrape_capitol_trades", fake_scrape
+    )
+    # la fixture pelosi ya creó la fila del roster; parcheamos también el mapa
+    # de nombres? No — matching real: todas las filas son Nancy Pelosi ✓
+    result = mod.ingest_politicians(days=90)
+    assert pages_called == [1, 2]  # la página 2 es corta → fin
+    assert result["ingested"] == 102
+
+
 # --- comando ---
 
 
 @pytest.mark.django_db
-def test_command_without_key_is_clean(db, monkeypatch) -> None:
+def test_command_without_rows_is_clean(db, monkeypatch) -> None:
     import apps.whales.services.ingest_politicians as mod
 
-    monkeypatch.setattr(mod, "get_api_key", lambda: "")
+    monkeypatch.setattr(
+        mod,
+        "ingest_politicians",
+        lambda days=90: {
+            "status": "fetch_failed",
+            "ingested": 0,
+            "updated": 0,
+            "unknown_politicians": 0,
+            "fetched": 0,
+        },
+    )
     buffer = io_string()
     call_command("ingest_politicians", stdout=buffer)
-    assert "CAPITOL_TRADES_API_KEY" in buffer.getvalue()
+    assert "fetch_failed" in buffer.getvalue()
 
 
 @pytest.mark.django_db
 def test_command_with_data_and_filter(pelosi, monkeypatch) -> None:
     import apps.whales.services.ingest_politicians as mod
+    from apps.whales.management.commands import ingest_politicians as cmd
 
-    _patch_fetch(monkeypatch, [RAW_BUY, RAW_SELL])
-
-    real = mod.ingest_politicians
-    cmd_mod = "apps.whales.management.commands.ingest_politicians"
-    monkeypatch.setattr(f"{cmd_mod}.ingest_politicians", real)
-    monkeypatch.setattr(mod, "ingest_politicians", real)  # binding de handle()
+    _patch_scraper(monkeypatch, [RAW_BUY, RAW_SELL])
+    monkeypatch.setattr(cmd, "ingest_politicians", mod.ingest_politicians)
 
     buffer = io_string()
     call_command("ingest_politicians", days=90, stdout=buffer)
-    out = buffer.getvalue()
-    assert "ingested 2" in out
+    assert "ingested 2" in buffer.getvalue()
 
     buffer = io_string()
     call_command("ingest_politicians", politician="Pelosi", stdout=buffer)
@@ -189,111 +230,246 @@ def test_command_with_data_and_filter(pelosi, monkeypatch) -> None:
 
 
 def io_string():
-    import io
 
     return io.StringIO()
 
 
-# --- Cuerpos reales de get_api_key/fetch_trades (sin patch de funciones) ---
+# --- ramas de servicio y scraper (barra de cobertura 56.c-v2) ---
 
 
-def test_get_api_key_reads_env(monkeypatch) -> None:
-    import apps.whales.services.ingest_politicians as mod
-
-    monkeypatch.setenv("CAPITOL_TRADES_API_KEY", "  clave-secreta  ")
-    assert mod.get_api_key() == "clave-secreta"  # strip incluido
-    monkeypatch.delenv("CAPITOL_TRADES_API_KEY", raising=False)
-    assert mod.get_api_key() == ""
+def test_map_trade_without_politician_name_or_tx_date() -> None:
+    no_name = {**RAW_BUY, "politician": {"firstName": "", "lastName": ""}}
+    assert map_trade(no_name) is None
+    no_date = {**RAW_BUY, "txDate": ""}
+    assert map_trade(no_date) is None
 
 
-def test_fetch_trades_real_pagination_and_error(monkeypatch) -> None:
-    """Paginación real: página corta corta el loop; HTTP 500 → respuesta parcial."""
-    import apps.whales.services.ingest_politicians as mod
+@pytest.mark.django_db
+def test_ingest_survives_scraper_raising(pelosi, monkeypatch) -> None:
+    """Defensa en profundidad: si el scraper lanzase, el adaptador lo traga."""
 
-    class FakeResp:
-        def __init__(self, status, payload, url="http://x"):
-            self.status = status
-            self._payload = payload
-            self._url = url
+    def raiser(page=1, page_size=100):
+        raise RuntimeError("boom")
 
-        def raise_for_status(self):
-            if self.status >= 400:
-                request = httpx.Request("GET", self._url)
-                raise httpx.HTTPStatusError(
-                    "boom", request=request, response=httpx.Response(500, request=request)
-                )
-
-        def json(self):
-            return self._payload
-
-    pages = {
-        1: FakeResp(200, [{"txId": f"t{i}"} for i in range(100)]),  # página llena
-        2: FakeResp(200, [{"txId": "t100"}]),  # página corta → fin
-    }
-    seen_urls = []
-
-    def fake_get(url, **kwargs):
-        assert "startTxDate" in kwargs["params"]
-        assert kwargs["headers"]["x-api-key"] == "k"
-        seen_urls.append(url)
-        page = int(kwargs["params"]["page"])
-        return pages.get(page, FakeResp(500, {}, url=url))
-
-    monkeypatch.setattr(mod.httpx, "get", fake_get)
-    rows, _ = mod.fetch_trades("k", days=90)
-    assert len(rows) == 101
-
-    # Servidor 500 → respuesta parcial sin lanzar.
-    monkeypatch.setattr(mod.httpx, "get", lambda url, **kw: FakeResp(500, {}))
-    rows2, _ = mod.fetch_trades("k", days=90)
-    assert rows2 == []
-
-
-def test_ingest_real_body_with_fetch_patched_by_http(monkeypatch, pelosi) -> None:
-    """El cuerpo completo de ingest_politicians vía httpx mockeado (no funciones)."""
-    import apps.whales.services.ingest_politicians as mod
-
-    payload = [
-        {
-            "txId": "tx-real-1",
-            "txType": "buy",
-            "txDate": "2026-08-01",
-            "filingDate": "2026-08-20",
-            "amount": "$15,001 - $50,000",
-            "politician": {"politicianId": "P1", "firstName": "Nancy", "lastName": "Pelosi"},
-            "issuer": {"issuerName": "NVIDIA CORP", "tradingSymbol": "NVDA"},
-        }
-    ]
-
-    class FakeResp:
-        status = 200
-
-        def raise_for_status(self):
-            return None
-
-        def json(self):
-            return payload
-
-    monkeypatch.setattr(mod.httpx, "get", lambda url, **kw: FakeResp())
-    monkeypatch.setenv("CAPITOL_TRADES_API_KEY", "k")
-    result = mod.ingest_politicians(days=30)
-    assert result["ingested"] == 1
-    row = FilerTransaction.objects.get(transaction_id="tx-real-1")
-    assert row.ticker == "NVDA"
-    assert row.raw_ref["txId"] == "tx-real-1"
-
-
-def test_transaction_str(pelosi, db) -> None:
-    FilerTransaction.objects.create(
-        filer=pelosi,
-        ticker="NVDA",
-        company_name="NVIDIA CORP",
-        side="BUY",
-        tx_date="2026-08-01",
-        filing_date="2026-08-20",
-        amount_range="$1,001 - $15,000",
-        transaction_id="str-1",
+    monkeypatch.setattr(
+        "apps.whales.services.scrapers.capitol_trades.scrape_capitol_trades", raiser
     )
-    row = FilerTransaction.objects.get(transaction_id="str-1")
-    assert "Pelosi" in str(row)
-    assert "NVDA" in str(row)
+    from apps.whales.services.ingest_politicians import ingest_politicians
+
+    result = ingest_politicians(days=90)
+    assert result["status"] == "fetch_failed"
+    assert result["ingested"] == 0
+
+
+def test_scraper_bff_success(tmp_path, monkeypatch) -> None:
+    """BFF 200 → filas crudas tal cual, sin tocar RSC ni forense."""
+    import apps.whales.services.scrapers.capitol_trades as ct
+
+    monkeypatch.chdir(tmp_path)  # el log forense del repo no debe interferir
+
+    class FakeSession:
+        def __init__(self, *a, **kw):
+            self.cookies = {}
+
+        def get(self, url, **kwargs):
+            assert "bff.capitoltrades.com" in url
+            return SimpleNamespace(status_code=200, text="", json=lambda: [RAW_BUY])
+
+    monkeypatch.setattr(ct, "_session", lambda: FakeSession())
+    monkeypatch.setattr(ct, "_session_warmup", lambda s: None)
+
+    rows = ct.scrape_capitol_trades(page=1, page_size=100)
+    assert rows == [RAW_BUY]
+    assert not ct.DEBUG_LOG.exists() or "bff_http" not in ct.DEBUG_LOG.read_text()
+
+
+def test_scraper_bff_down_rsc_success(tmp_path, monkeypatch) -> None:
+    """BFF 503 → RSC devuelve filas embebidas y se extraen."""
+    import apps.whales.services.scrapers.capitol_trades as ct
+
+    long_rows = json.dumps(
+        [
+            {"txDate": "2026-08-01", "_txId": 7, "issuerName": "X", "extra": "pad" * 12},
+            {"txDate": "2026-08-02", "_txId": 8, "issuerName": "Y", "extra": "pad" * 12},
+        ]
+    )
+    flight = f"2:{long_rows}"
+
+    class FakeSession:
+        def __init__(self, *a, **kw):
+            self.cookies = {}
+
+        def get(self, url, **kwargs):
+            if "bff" in url:
+                return SimpleNamespace(status_code=503, text="gateway down", json=dict)
+            return SimpleNamespace(status_code=200, text=flight, json=dict)
+
+    monkeypatch.setattr(ct, "_session", lambda: FakeSession())
+    monkeypatch.setattr(ct, "_session_warmup", lambda s: None)
+    monkeypatch.chdir(tmp_path)
+
+    rows = ct.scrape_capitol_trades(page=1, page_size=100)
+    assert rows
+    assert rows[0]["txDate"] == "2026-08-01"
+
+
+def test_scraper_total_failure_dumps_forensics(tmp_path, monkeypatch) -> None:
+    """Ambos candidatos caen → None + volcado forense en storage/debug."""
+    import apps.whales.services.scrapers.capitol_trades as ct
+
+    class FakeSession:
+        def __init__(self, *a, **kw):
+            self.cookies = {}
+
+        def get(self, url, **kwargs):
+            return SimpleNamespace(status_code=503, text="down", json=dict)
+
+    monkeypatch.setattr(ct, "_session", lambda: FakeSession())
+    monkeypatch.setattr(ct, "_session_warmup", lambda s: None)
+    monkeypatch.chdir(tmp_path)
+
+    assert ct.scrape_capitol_trades(page=1) is None
+    log = tmp_path / "storage" / "debug" / "capitol_trades_last_error.log"
+    assert log.exists()
+    assert "bff_http_503" in log.read_text()
+    assert "rsc_http_503" in log.read_text()
+
+
+def test_scraper_network_exception_dumps_forensics(tmp_path, monkeypatch) -> None:
+    import apps.whales.services.scrapers.capitol_trades as ct
+
+    def raiser(url, **kwargs):
+        raise RuntimeError("connection refused")
+
+    class FakeSession:
+        def __init__(self, *a, **kw):
+            self.cookies = {}
+
+        def get(self, url, **kwargs):
+            return raiser(url, **kwargs)
+
+    monkeypatch.setattr(ct, "_session", lambda: FakeSession())
+    monkeypatch.setattr(ct, "_session_warmup", lambda s: None)
+    monkeypatch.chdir(tmp_path)
+
+    assert ct.scrape_capitol_trades() is None
+    log = tmp_path / "storage" / "debug" / "capitol_trades_last_error.log"
+    assert "bff_network_error" in log.read_text()
+
+
+def test_session_builds_chrome_impersonator(monkeypatch) -> None:
+    """_session construye Session de curl_cffi con impersonate chrome124."""
+    import apps.whales.services.scrapers.capitol_trades as ct
+
+    captured = {}
+
+    def fake_session_cls(*args, **kwargs):
+        captured.update(kwargs)
+        return SimpleNamespace(get=lambda *a, **k: None)
+
+    monkeypatch.setattr(ct_requests(), "Session", staticmethod(fake_session_cls))
+    ct._session()
+    assert captured.get("impersonate") == "chrome124"
+
+
+def ct_requests():
+    from curl_cffi import requests
+
+    return requests
+
+
+def test_session_warmup_swallows_site_failure(monkeypatch) -> None:
+    """El warmup del site puede fallar sin bloquear la ingesta."""
+    import apps.whales.services.scrapers.capitol_trades as ct
+
+    class BoomSession:
+        def get(self, *a, **kw):
+            raise RuntimeError("site caído")
+
+    ct._session_warmup(BoomSession())  # no lanza
+
+
+def test_scraper_bff_non_json_falls_back_to_rsc(tmp_path, monkeypatch) -> None:
+    """BFF 200 pero payload no-JSON → forense bff_non_json + intento RSC."""
+    import apps.whales.services.scrapers.capitol_trades as ct
+
+    class FakeSession:
+        def __init__(self):
+            self.cookies = {}
+
+        def get(self, url, **kwargs):
+            if "bff" in url:
+                return SimpleNamespace(
+                    status_code=200,
+                    text="<html>no json</html>",
+                    json=lambda: (_ for _ in ()).throw(ValueError("bad")),
+                )
+            return SimpleNamespace(status_code=200, text="", json=dict)
+
+    monkeypatch.setattr(ct, "_session", lambda: FakeSession())
+    monkeypatch.setattr(ct, "_session_warmup", lambda s: None)
+    monkeypatch.chdir(tmp_path)
+
+    assert ct.scrape_capitol_trades(page=1) == []  # RSC 200 sin filas → vacío legítimo
+    log = tmp_path / "storage" / "debug" / "capitol_trades_last_error.log"
+    assert "bff_non_json" in log.read_text()
+
+
+def test_extract_rsc_skips_malformed_segments() -> None:
+    import json as json_mod
+
+    from apps.whales.services.scrapers.capitol_trades import _extract_from_rsc
+
+    long_valid = json_mod.dumps([{"txDate": "2026-08-01", "_txId": 7}] * 3)
+    body = f"garbage [malformed {{ json {long_valid} more"
+    rows = _extract_from_rsc(body)
+    assert rows
+    assert rows[0]["txDate"] == "2026-08-01"
+
+
+def test_forensic_dump_oserror_is_silently_tolerated(tmp_path, monkeypatch) -> None:
+    """Si storage/debug no se puede escribir, el scraper sigue devolviendo."""
+    import apps.whales.services.scrapers.capitol_trades as ct
+
+    class LockedPath:
+        parent = SimpleNamespace(mkdir=lambda *a, **k: None)
+
+        def exists(self):
+            return False
+
+        def read_text(self, errors="replace"):
+            raise PermissionError("locked")
+
+        def write_text(self, *a, **kw):
+            raise PermissionError("locked")
+
+    class FakeSession:
+        def __init__(self):
+            self.cookies = {}
+
+        def get(self, url, **kwargs):
+            return SimpleNamespace(status_code=503, text="down", json=dict)
+
+    monkeypatch.setattr(ct, "_session", lambda: FakeSession())
+    monkeypatch.setattr(ct, "_session_warmup", lambda s: None)
+    monkeypatch.setattr(ct, "DEBUG_LOG", LockedPath())
+
+    assert ct.scrape_capitol_trades(page=1) is None  # no lanza aunque el dump falle
+
+
+def test_resolve_index_json_non_list_names_ignored(db, monkeypatch) -> None:
+    """Items no-dict o sin .xml del index se ignoran sin explotar."""
+    import json as json_mod
+
+    import apps.whales.services.ingest_13f as mod
+    from apps.whales.models import WatchedFiler
+
+    WatchedFiler.objects.get_or_create(
+        kind="superinvestor", cik="0001067983", defaults={"name": "Berkshire Hathaway"}
+    )
+
+    weird = {"directory": {"item": ["texto-plano", 42, {"name": "tabla.xml"}, {"other": 1}]}}
+    monkeypatch.setattr(mod, "_fetch_text", lambda url: json_mod.dumps(weird))
+    urls = mod.resolve_info_tables("0001067983", "0001193125-26-352200")
+    assert urls
+    assert urls[0].endswith("/tabla.xml")
