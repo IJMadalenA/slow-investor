@@ -29,11 +29,11 @@ def workflows() -> list[tuple[str, dict]]:
 def test_committed_workflows(workflows) -> None:
     names = {name for name, _ in workflows}
     assert names == {
-        "01_daily_ingestion.json",
+        "01_universe_ingestion.json",
         "02_investment_committee.json",
         "03_portfolio_monitor.json",
         "04_ticker_ingestion.json",
-        "05_semantic_radar.json",
+        "05_semantic_radar_v2.json",
         "06_score_verdicts.json",
         "07_weekly_report.json",
         "08_daily_alerts.json",
@@ -183,6 +183,20 @@ def test_daily_alerts_syncs_teable_before_alerting(workflows) -> None:
     sync_main = wf["connections"]["Sync Teable Positions"]["main"][0][0]["node"]
     assert cron_main == "Sync Teable Positions"
     assert sync_main == "Build & send daily alerts"
+
+
+def test_radar_v2_runs_every_3_days_with_universe(workflows) -> None:
+    """F56.e.9: el radar corre cada 3 días y toma tickers del universo."""
+    wf = next((data for name, data in workflows if name.startswith("05_")), None)
+    if wf is None:
+        pytest.skip("radar v2 aún no commiteado")
+    trigger = next(n for n in wf["nodes"] if "scheduleTrigger" in n["type"])
+    interval = trigger["parameters"]["rule"]["interval"][0]
+    assert interval.get("field") == "days"
+    assert interval.get("daysInterval") == 3
+    names = [n["name"] for n in wf["nodes"]]
+    assert "GET Universe" in names
+    assert "AAPL" not in str(wf["nodes"])  # sin hardcode
 
 
 def test_recheck_workflow_runs_daily_with_budget_sentinel(workflows) -> None:

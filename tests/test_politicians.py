@@ -767,3 +767,28 @@ def test_ensure_data_endpoint(monkeypatch, client, db) -> None:
     body = response.json()
     assert body["ok"] is False
     assert "prices: down" in body["errors"]
+
+
+@pytest.mark.django_db
+def test_universe_survives_failing_sources(monkeypatch) -> None:
+    """D3-style: fuentes caídas se omiten con warning — nunca lanza."""
+    from apps.core.services import universe as uni
+
+    monkeypatch.setattr(
+        "apps.core.services.margin_watch.build_watchlist",
+        lambda: (_ for _ in ()).throw(RuntimeError("watchlist caída")),
+    )
+
+    # TribunalVerdict se importa dentro de la función: parchear el manager
+    # del modelo real funciona porque el import lo resuelve al mismo objeto.
+    from apps.supply_chain.models import TribunalVerdict as VerdictModel
+
+    class BoomManager:
+        def filter(self, *a, **kw):
+            raise RuntimeError("db down")
+
+    monkeypatch.setattr(VerdictModel, "objects", SimpleNamespace(all=BoomManager()))
+
+    result = uni.active_universe()
+    assert "tickers" in result
+    assert "sources" in result
