@@ -33,7 +33,7 @@ from apps.market.services.calendar import upcoming_events
 from apps.market.services.radar import sector_rotation, sweep_compare
 from apps.portfolio.models import Position
 from apps.supply_chain.models import CustomerMention, Extraction, SupplierMention
-from apps.whales.models import Filer13FHolding
+from apps.whales.models import Filer13FHolding, WatchedFiler
 
 logger = logging.getLogger(__name__)
 
@@ -1206,7 +1206,12 @@ def whales_overview(request: HttpRequest) -> HttpResponse:
     from datetime import timedelta
 
     from apps.whales.models import FilerTransaction
-    from apps.whales.services.consensus import get_whale_consensus
+    from apps.whales.services import ingest_13f
+    from apps.whales.services.consensus import (
+        _insider_signals,
+        _politician_signals,
+        _superinvestor_signals_batch,
+    )
 
     tickers = sorted(
         set(
@@ -1217,11 +1222,33 @@ def whales_overview(request: HttpRequest) -> HttpResponse:
         | set(FilerTransaction.objects.values_list("ticker", flat=True))
     )
 
+    # B1: deltas 13F computados UNA vez por filer (~400 queries) en vez de
+    # get_whale_consensus por ticker (~52.000 queries de N+1).
+    since = timezone.now().date() - timedelta(days=90)
+    supers_batch = _superinvestor_signals_batch(set(tickers))
+
     consensus_rows: list[dict[str, Any]] = []
     for symbol in tickers:
-        c = get_whale_consensus(symbol, days=90)
-        if c["whale_count"]:
-            consensus_rows.append(c)
+        insiders = _insider_signals(symbol, since)
+        supers = supers_batch.get(symbol, {"count": 0, "filers": []})
+        politicians = _politician_signals(symbol, since)
+        whale_count = len(insiders["reporters"]) + supers["count"] + politicians["count"]
+        if not whale_count:
+            continue
+        consensus_rows.append(
+            {
+                "ticker": symbol,
+                "whale_count": whale_count,
+                "total_buying_power": round(
+                    insiders["total_value_usd"] + sum(f["value_usd"] for f in supers["filers"]),
+                    2,
+                ),
+                "has_cluster": insiders["has_cluster"],
+                "insiders": insiders,
+                "superinvestors": supers,
+                "politicians": politicians,
+            }
+        )
     consensus_rows.sort(key=lambda c: (-c["whale_count"], -c["total_buying_power"]))
     top_conviction = consensus_rows[:15]
 
@@ -1251,6 +1278,30 @@ def whales_overview(request: HttpRequest) -> HttpResponse:
                     "source": "STOCK Act",
                 }
             )
+    # B2: la spec incluía 13F — nuevas posiciones (NEW) del último trimestre
+    # de mayor valor, con ticker resuelto.
+    for filer in WatchedFiler.objects.filter(kind="superinvestor", active=True):
+        d_list = ingest_13f.quarters_delta(filer)  # vía módulo: testeable con patch
+        for d in d_list:
+            if d["action"] != "NEW":
+                continue
+            holding = Filer13FHolding.objects.filter(
+                filer=filer, quarter=d["quarter"], issuer_name=d["issuer_name"]
+            ).first()
+            if holding is None or not holding.issuer_ticker:
+                continue
+            relevant.append(
+                {
+                    "date": holding.quarter,
+                    "filer": filer.name,
+                    "party": "13F",
+                    "ticker": holding.issuer_ticker,
+                    "side": "NEW",
+                    "amount": f"${holding.value_usd:,.0f}",
+                    "source": "13F-HR",
+                }
+            )
+    relevant.sort(key=lambda r: r["date"], reverse=True)
     relevant = relevant[:10]
 
     return render(

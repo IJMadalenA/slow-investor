@@ -136,7 +136,7 @@ class WatchedFilerAdmin(ReadOnlyModelAdmin):
             url = reverse("admin:whales_filer13fholding_changelist")
             href = f"{url}?filer__id__exact={obj.pk}"
         else:
-            return format_html('<span style="color:#6b7280;">0</span>')
+            return '<span style="color:#6b7280;">0</span>'
         return format_html('<a href="{}"><b>{}</b></a>', href, total)
 
     @display(description="Comités / Enfoque")
@@ -159,6 +159,7 @@ class FilerTransactionAdmin(ReadOnlyModelAdmin):
     )
     list_filter = (
         "side",
+        "filer",
         "filer__party",
         "filer__chamber",
         "tx_date",

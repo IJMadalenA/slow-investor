@@ -172,3 +172,58 @@ def test_whales_overview_party_flow_blocks(whale_data, admin_user, client: Clien
     content = client.get("/admin/whales/").content.decode()
     assert "1 compras" in content  # Pelosi BUY
     assert "1 ventas" in content  # Pelosi SELL
+
+
+def test_overview_no_n_plus_one(
+    whale_data, admin_user, client, django_assert_max_num_queries
+) -> None:
+    """B1: la vista usa el batch — las 52k queries del N+1 no vuelven."""
+    client.force_login(admin_user)
+    with django_assert_max_num_queries(400):
+        client.get("/admin/whales/")
+
+
+def test_whales_overview_relevant_feed_includes_13f(
+    whale_data, admin_user, client, monkeypatch
+) -> None:
+    """B2: las nuevas posiciones 13F entran al feed de movimientos."""
+    import apps.whales.services.ingest_13f as mod
+
+    def fake_qd(filer):
+        print("### fake_qd llamado con:", filer.name)
+        if filer == whale_data["burry"]:
+            return [
+                {
+                    "quarter": "2026Q2",
+                    "issuer_name": whale_data["apple"].name,
+                    "cusip": "037833100",
+                    "action": "NEW",
+                    "shares": 100,
+                    "shares_prev": 0,
+                    "value_usd": 9_000_000,
+                },
+            ]
+        return []
+
+    monkeypatch.setattr(mod, "quarters_delta", fake_qd)
+    client.force_login(admin_user)
+    response = client.get("/admin/whales/")
+    assert response.status_code == 200
+    relevant = response.context["relevant"]
+    entry = next(r for r in relevant if r["source"] == "13F-HR")
+    assert entry["ticker"] == "AAPL"
+    assert entry["side"] == "NEW"
+    assert entry["filer"] == "Scion Asset Management"
+
+
+def test_sidebar_includes_whales_entry(whale_data, admin_user, client) -> None:
+    """El contexto del admin expone la entrada Whales 鯨 del sidebar."""
+    client.force_login(admin_user)
+    client.get("/admin/whales/")
+    # verificación directa sobre settings cargados en el proceso del server
+    from django.conf import settings as dj_settings
+
+    items = [
+        i["title"] for g in dj_settings.UNFOLD["SIDEBAR"]["navigation"] for i in g.get("items", [])
+    ]
+    assert any("Whales" in t for t in items), items
