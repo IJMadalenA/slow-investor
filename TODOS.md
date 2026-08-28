@@ -1563,6 +1563,31 @@ Trades incrusta un widget con 213 políticos y su `countTrades` histórico
   matured/pending, scoreboard con alpha). Suite 840+ green · ty/ruff limpios.
   Commits: 663515c · d2ba2e3 · 88e2e4a · f46b524 · 728334c · 192135d ·
   c8167f8.
+
+### 56.e.9: Corrección n8n + automatización del radar — [DONE]
+- **Auditoría n8n:** WF 09 en vivo MALFORMADO — el update MCP anterior anidó el
+  nuevo daily-10:30 bajo parameters.parameters dejando el sábado-semanal como
+  rule EFECTIVO (el modo de fallo que se quería evitar). WF 01 nunca se
+  reconstruyó (hardcode ['AAPL','MSFT','ASML'], sin precios/insiders/
+  dividendos). WF 05 inactive.
+- **Backend descubierto pendiente:** GET /universe y POST /ensure-data del
+  plan F53 no existían — implementados ahora. active_universe() (apps/core/
+  services/universe.py): build_watchlist U veredictos <180d U sweep <90d, con
+  tolerancia a fuentes caídas (32 tickers reales). ensure-data = wrapper fino
+  de pipeline.ensure_data (bloqueo estructural sin red, telemetría incluida).
+- **WF 09 fixed en vivo:** rule reemplazado a nivel /rule (everyDay 10:30
+  efectivo verificado), sentinel D8 activo en Cap node, republicado.
+- **WF 01 rebuild:** "1 - Universe Ingestion" — cron 02:00 → GET /universe →
+  Split → splitInBatches(1) → POST ensure-data (timeout 600s) → resumen.
+  Creado y PUBLICADO; el viejo hardcodeado DESPUBL ICADO.
+- **WF 05 v2:** cron cada 3 días 06:00 → GET /universe → Split Tickers →
+  pipeline RSS. Creado, PUBLICADO y activo; el viejo (50 hardcodeados, 1h)
+  ARCHIVADO.
+- **Verificación real:** universe = 32 tickers (watchlist 23 + veredictos 26
+  + sweep 0) · ensure-data NVTX bloqueado → ok=False sin gasto · re-ingesta
+  política: +3 McCormick (GS $750k totales en 90d) · FilerTransaction 27.
+- **Evidence:** 864 passed · ty/ruff limpios. Commits: 2127cab (endpoints) ·
+  983ebb2 (WF01) · e3318f7 (radar v2) · d1f3c10 (mini-lote admin review).
 - **Bugs cazados por tests:** adopción por nombre faltante en el seed
   (Pelosi duplicada), flag `failed` sin inicializar, matcher de entry por
   close más cercano (lección 56.b re-aplicada), trade_date/paginator.
