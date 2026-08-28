@@ -11,7 +11,7 @@ router = Router(tags=["whales"])
 TickerPath = Path(pattern=r"^[A-Za-z0-9.\-]{1,16}$")  # ty: ignore[call-non-callable]
 
 
-@router.get("/consensus/{ticker}")
+@router.get("/whales/consensus/{ticker}")
 def whale_consensus(request, ticker: str = TickerPath, days: int = 90):
     """Consenso de compra de ballenas sobre un ticker (insiders + 13F +
     políticos). Nunca lanza: ticker sin datos → payload en cero."""
