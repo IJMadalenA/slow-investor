@@ -545,3 +545,73 @@ def test_seed_top_politicians_idempotent(monkeypatch, capsys) -> None:
     assert pelosi.external_id == "P1"  # actualiza la filer existente del seed 0005
     assert WatchedFiler.objects.filter(kind="politician", external_id="P2").exists()
     assert WatchedFiler.objects.filter(kind="politician", active=True).count() == 16  # 15 seed + P2
+
+
+# --- F56.e.4: alpha v1 en el scoreboard ---
+
+
+@pytest.mark.django_db
+def test_signal_returns_matured_and_pending(pelosi, db) -> None:
+    """Con precios sembrados: matured con retorno exacto; sin futuro: pending."""
+    from datetime import date, timedelta
+
+    from apps.filings.models import Company
+    from apps.market.models import DailyPrice
+    from apps.whales.services.scoreboard import _signal_returns
+
+    company = Company.objects.create(ticker="ALFA", cik="0000000901")
+    signal_date = date.today() - timedelta(days=60)
+    for offset in (-2, 0, 30, 60):
+        DailyPrice.objects.create(
+            company=company,
+            trade_date=signal_date + timedelta(days=offset),
+            close=100.0 + offset * 0.5,
+        )
+    out = _signal_returns("ALFA", signal_date)
+    assert out["status"] == "matured"
+    assert out["entry"] == 100.0  # close en el día de la señal
+    assert out["return_30d"] == pytest.approx((115.0 - 100.0) / 100.0 * 100, abs=0.5)
+
+
+@pytest.mark.django_db
+def test_signal_returns_pending_without_prices(pelosi, db) -> None:
+    from datetime import date, timedelta
+
+    from apps.whales.services.scoreboard import _signal_returns
+
+    out = _signal_returns("NOPRICE", date.today() - timedelta(days=60))
+    assert out["status"] == "pending"
+    assert out["entry"] is None
+
+
+@pytest.mark.django_db
+def test_scoreboard_includes_alpha_fields(pelosi, db) -> None:
+    from datetime import date, timedelta
+
+    from apps.filings.models import Company
+    from apps.market.models import DailyPrice
+    from apps.whales.services.scoreboard import filer_scoreboard
+
+    company = Company.objects.create(ticker="BETA", cik="0000000902")
+    signal_date = date.today() - timedelta(days=60)
+    for offset in (0, 30):
+        DailyPrice.objects.create(
+            company=company,
+            trade_date=signal_date + timedelta(days=offset),
+            close=50.0,
+        )
+    FilerTransaction.objects.create(
+        filer=pelosi,
+        ticker="BETA",
+        company_name="Beta Corp",
+        side="BUY",
+        tx_date=signal_date,
+        filing_date=signal_date + timedelta(days=20),
+        amount_range="$1,001 - $15,000",
+        transaction_id="alpha-1",
+    )
+
+    board = filer_scoreboard()
+    pelosi_row = next(r for r in board if r["filer"] == "Nancy Pelosi")
+    assert pelosi_row["signals_matured"] == 1
+    assert pelosi_row["avg_return_30d"] == 0.0  # 50 → 50 = 0%

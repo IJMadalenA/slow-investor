@@ -48,6 +48,8 @@ VERDICT_BADGE_CLASS = {
     "WEAK_SELL": "bg-orange-700",
     "SELL": "bg-red-600",
     "TOXIC": "bg-red-800",
+    # D3: sin veredicto interpretable — neutro, no rojo.
+    "UNPARSEABLE": "bg-gray-600",
 }
 
 
