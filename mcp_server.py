@@ -258,6 +258,16 @@ def get_sector_rotation(months: int = 6) -> dict:
 
 
 @mcp.tool()
+def get_whale_consensus(ticker: str, days: int = 90) -> dict:
+    """Consenso de compra de ballenas sobre un ticker (Fase 56.d): insiders
+    (Form 4, cluster si ≥2 reporteros y ≥$10k), superinversores (deltas 13F)
+    y políticos (STOCK Act). whale_count = filers totales comprando."""
+    from apps.whales.services.consensus import get_whale_consensus
+
+    return get_whale_consensus(ticker, days)
+
+
+@mcp.tool()
 def get_upcoming_events(days_ahead: int = 45) -> dict:
     """Calendario de eventos próximos (Fase 52): ex-dividendos proyectados y
     ventanas esperadas del próximo 10-K/10-Q para posiciones activas y watchlist.

@@ -154,6 +154,52 @@ def resolve_info_tables(cik: str, accession: str) -> list[str]:
     return urls
 
 
+_NAME_SUFFIXES = (
+    "INC",
+    "CORP",
+    "LTD",
+    "PLC",
+    "LLC",
+    "CO",
+    "SA",
+    "NV",
+    "CLASS A",
+    "CLASS B",
+    "NEW",
+    "DEL",
+)
+
+
+def _normalize_company_name(raw: str) -> str:
+    """'Apple Inc.' → 'APPLE INC' — punto final fuera, mayúsculas."""
+    return raw.strip().upper().rstrip(". ").strip()
+
+
+def resolve_issuer_ticker(issuer_name: str) -> str | None:
+    """Ticker de una empresa por matching normalizado de nombre (F56.d).
+
+    El 13F no trae ticker — el resolver cruza issuer_name contra
+    Company.name. Ranking: match normalizado exacto primero (el nombre
+    completo manda sobre el limpio para no caer en micro-caps homónimas
+    como la APPLE real que no es Apple Inc.), luego el primer icontains.
+    """
+    from apps.filings.models import Company
+
+    full = _normalize_company_name(issuer_name)
+    cleaned = full
+    for suffix in sorted(_NAME_SUFFIXES, key=len, reverse=True):
+        if cleaned.endswith(" " + suffix):
+            cleaned = cleaned[: -len(suffix) - 1].strip()
+    if not cleaned:
+        return None
+
+    candidates = list(Company.objects.filter(name__icontains=cleaned))
+    exact = [c for c in candidates if _normalize_company_name(c.name or "") in (full, cleaned)]
+    if exact:
+        return exact[0].ticker
+    return candidates[0].ticker if candidates else None
+
+
 def parse_info_table(xml_bytes: bytes) -> list[dict[str, Any]]:
     """Holdings SH de una informationTable. [] si corrupto o vacío."""
 
@@ -228,6 +274,7 @@ def ingest_filer(filer: WatchedFiler, quarters: int = 2) -> dict[str, int]:
                     defaults={
                         "shares": row["shares"],
                         "value_usd": row["value_usd"],
+                        "issuer_ticker": resolve_issuer_ticker(row["issuer_name"]) or "",
                     },
                 )
                 totals["created" if created_flag else "updated"] += 1

@@ -31,15 +31,39 @@ CAP_LINES = 10  # cap por sección en Telegram (patrón F43)
 def build_daily_alerts(
     days_ahead: int = ALERT_DAYS_AHEAD, stale_days: int = STALE_BUY_DAYS
 ) -> dict[str, Any]:
-    """Tres secciones, todas sobre datos ya en BD (cero LLM, cero red externa)."""
+    """Cuatro secciones, todas sobre datos ya en BD (cero LLM, cero red externa)."""
     events = upcoming_events(days_ahead=days_ahead)
+    whales = _whale_alert_lines()
     return {
         "days_ahead": days_ahead,
         # solo posiciones ACTIVAS: el ex-div de una watchlist no es actionable
         "dividends": [d for d in events["dividends"] if d.get("has_position")],
         "filings": list(events["filings"]),
         "stale_buys": stale_buys(stale_days),
+        "whales": whales,
     }
+
+
+def _whale_alert_lines() -> list[str]:
+    """🐋 señal de ballenas sobre cartera U watchlist (F56.d)."""
+    from apps.core.services.margin_watch import build_watchlist
+    from apps.whales.services.consensus import get_whale_consensus
+
+    lines: list[str] = []
+    for symbol in sorted(build_watchlist()):
+        consensus = get_whale_consensus(symbol)
+        if consensus["whale_count"] == 0:
+            continue
+        parts: list[str] = []
+        if consensus["insiders"]["count"]:
+            parts.append(f"insiders {consensus['insiders']['count']}x")
+        if consensus["superinvestors"]["count"]:
+            parts.append(f"superinvestors {consensus['superinvestors']['count']}x")
+        if consensus["politicians"]["count"]:
+            parts.append(f"políticos {consensus['politicians']['count']}x")
+        cluster = " · CLUSTER" if consensus["has_cluster"] else ""
+        lines.append(f"🐋 {symbol}: {' + '.join(parts)}{cluster}")
+    return lines
 
 
 def _capped(items: list[Any]) -> tuple[list[Any], int]:
@@ -74,6 +98,11 @@ def daily_alerts_text(payload: dict[str, Any]) -> str:
         )
     if extra_stale:
         lines.append(f"…+{extra_stale} más re-evaluaciones")
+    whales, extra_whales = _capped(payload["whales"])
+    for w in whales:
+        lines.append(w)
+    if extra_whales:
+        lines.append(f"…+{extra_whales} más señales de ballenas")
 
     if len(lines) == 1:
         return ""

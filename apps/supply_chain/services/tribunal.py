@@ -281,6 +281,11 @@ def _quant_data(ticker: str) -> str:
     lines.append(sector_note_for(company))
     lines.append(conviction_note(ticker))
     lines.append(dividend_note(ticker))
+    from apps.whales.services.consensus import whale_note
+
+    whale = whale_note(ticker)
+    if whale:
+        lines.append(whale)
     if is_financial_sic(company.sic):
         return _bank_data_lines(company, lines)
     snapshot = scoring_snapshot(company)
