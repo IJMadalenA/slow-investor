@@ -93,13 +93,12 @@ def map_trade(raw: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
-def ingest_politicians(days: int = LOOKBACK_DAYS) -> dict[str, Any]:
+def ingest_politicians(days: int = LOOKBACK_DAYS, pages: int = MAX_PAGES) -> dict[str, Any]:
     """Ciclo completo: scraper → map → match roster → upsert. Nunca lanza."""
     from apps.whales.services.scrapers.capitol_trades import scrape_capitol_trades
 
     raw_rows: list[dict[str, Any]] = []
-    failed = False
-    for page in range(1, MAX_PAGES + 1):
+    for page in range(1, max(1, min(pages, 50)) + 1):
         try:
             rows = scrape_capitol_trades(page=page, page_size=PAGE_SIZE)
         except Exception:
@@ -137,16 +136,17 @@ def ingest_politicians(days: int = LOOKBACK_DAYS) -> dict[str, Any]:
         seen_ids.add(mapped["transaction_id"])
         mapped_rows.append(mapped)
 
-    roster = {
-        _normalize_name(f.name): f
-        for f in WatchedFiler.objects.filter(kind=WatchedFiler.KIND_POLITICIAN, active=True)
-    }
+    filers = WatchedFiler.objects.filter(kind=WatchedFiler.KIND_POLITICIAN, active=True)
+    roster_by_id = {f.external_id: f for f in filers if f.external_id}
+    roster_by_name = {_normalize_name(f.name): f for f in filers}
 
     created = updated = unknown = 0
     for mapped in mapped_rows:
         external_id = mapped.pop("external_id", "")
         key = _normalize_name(mapped.pop("politician_name"))
-        filer = roster.get(key)
+        # 56.e.3: el politicianId del proveedor es la clave primaria de match
+        # (asignado desde el seed); el nombre normalizado queda como fallback.
+        filer = roster_by_id.get(external_id) or roster_by_name.get(key)
         if filer is None:
             unknown += 1
             continue

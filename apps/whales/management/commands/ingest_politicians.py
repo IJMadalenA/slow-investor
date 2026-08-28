@@ -22,15 +22,19 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--politician", default="ALL", help="ALL o fragmento de nombre")
         parser.add_argument("--days", type=int, default=90, help="ventana de transacciones (días)")
+        parser.add_argument(
+            "--pages", type=int, default=10, help="páginas máx del feed (12 filas/pág)"
+        )
 
     def handle(self, *args, **options):
         fragment = options["politician"].strip()
         days = max(1, min(options["days"], 365))
+        pages = max(1, min(options["pages"], 50))
 
-        result = ingest_politicians(days=days)
+        result = ingest_politicians(days=days, pages=pages)
 
         self.stdout.write(
-            f"window {days}d · fetched {result['fetched']} · "
+            f"window {days}d · pages {pages} · fetched {result['fetched']} · "
             f"ingested {result['ingested']} · updated {result['updated']} · "
             f"unknown {result['unknown_politicians']}"
         )

@@ -200,7 +200,7 @@ def test_command_without_rows_is_clean(db, monkeypatch) -> None:
     monkeypatch.setattr(
         mod,
         "ingest_politicians",
-        lambda days=90: {
+        lambda days=90, pages=10: {
             "status": "fetch_failed",
             "ingested": 0,
             "updated": 0,
@@ -220,6 +220,7 @@ def test_command_with_data_and_filter(pelosi, monkeypatch) -> None:
 
     _patch_scraper(monkeypatch, [RAW_BUY, RAW_SELL])
     monkeypatch.setattr(cmd, "ingest_politicians", mod.ingest_politicians)
+    monkeypatch.setattr(mod, "ingest_politicians", mod.ingest_politicians)
 
     buffer = io_string()
     call_command("ingest_politicians", days=90, stdout=buffer)
