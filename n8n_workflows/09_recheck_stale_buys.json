@@ -6,21 +6,22 @@
         "rule": {
           "interval": [
             {
-              "triggerTimes": {
-                "item": [
-                  {
-                    "mode": "everyDay",
-                    "hour": 10,
-                    "minute": 30
-                  }
-                ]
-              }
+              "field": "days",
+              "triggerAtDay": [
+                1,
+                2,
+                3,
+                4,
+                5
+              ],
+              "triggerAtHour": 14,
+              "triggerAtMinute": 30
             }
           ]
         }
       },
       "id": "a1b2c3d4-0009-4000-8000-000000000001",
-      "name": "Daily Cron 10:30",
+      "name": "Recheck Cron 14:30 L-V",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
       "position": [
@@ -106,7 +107,7 @@
         ]
       ]
     },
-    "Daily Cron 10:30": {
+    "Recheck Cron 14:30 L-V": {
       "main": [
         [
           {

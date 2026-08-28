@@ -6,24 +6,28 @@
         "rule": {
           "interval": [
             {
-              "triggerTimes": {
-                "item": [
-                  {
-                    "mode": "everyDay",
-                    "hour": 10,
-                    "minute": 0
-                  }
-                ]
-              }
+              "field": "days",
+              "triggerAtDay": [
+                1,
+                2,
+                3,
+                4,
+                5
+              ],
+              "triggerAtHour": 11,
+              "triggerAtMinute": 0
             }
           ]
         }
       },
       "id": "a1b2c3d4-0006-4000-8000-000000000001",
-      "name": "Daily Cron 10:00",
+      "name": "Scoring Cron 11:00 L-V",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
-      "position": [0, 0]
+      "position": [
+        0,
+        0
+      ]
     },
     {
       "parameters": {
@@ -39,7 +43,10 @@
       "name": "Score outcomes",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [220, 0]
+      "position": [
+        220,
+        0
+      ]
     },
     {
       "parameters": {
@@ -55,26 +62,29 @@
       "name": "Check margins",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [440, 0]
+      "position": [
+        440,
+        0
+      ]
     }
   ],
   "connections": {
-    "Daily Cron 10:00": {
+    "Score outcomes": {
       "main": [
         [
           {
-            "node": "Score outcomes",
+            "node": "Check margins",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Score outcomes": {
+    "Scoring Cron 11:00 L-V": {
       "main": [
         [
           {
-            "node": "Check margins",
+            "node": "Score outcomes",
             "type": "main",
             "index": 0
           }

@@ -6,19 +6,28 @@
         "rule": {
           "interval": [
             {
-              "field": "weeks",
-              "triggerAtDay": [1],
-              "triggerAtHour": 10,
-              "triggerAtMinute": 0
+              "triggerTimes": {
+                "item": [
+                  {
+                    "mode": "everyWeek",
+                    "weekday": 1,
+                    "hour": 16,
+                    "minute": 0
+                  }
+                ]
+              }
             }
           ]
         }
       },
       "id": "a1b2c3d4-0007-4000-8000-000000000001",
-      "name": "Weekly Cron Mon 10:00",
+      "name": "Weekly Cron 16:00",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
-      "position": [0, 0]
+      "position": [
+        0,
+        0
+      ]
     },
     {
       "parameters": {
@@ -34,11 +43,14 @@
       "name": "Build & send weekly digest",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [220, 0]
+      "position": [
+        220,
+        0
+      ]
     }
   ],
   "connections": {
-    "Weekly Cron Mon 10:00": {
+    "Weekly Cron 16:00": {
       "main": [
         [
           {

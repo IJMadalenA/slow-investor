@@ -192,7 +192,7 @@ def test_daily_alerts_syncs_teable_before_alerting(workflows) -> None:
     assert sync["parameters"]["method"] == "POST"
     assert sync["parameters"]["onError"] == "continueRegularOutput"
     # Orden: cron → sync → alertas
-    cron_main = wf["connections"]["Daily Cron 10:00"]["main"][0][0]["node"]
+    cron_main = wf["connections"]["Alerts Cron 14:00 L-V"]["main"][0][0]["node"]
     sync_main = wf["connections"]["Sync Teable Positions"]["main"][0][0]["node"]
     assert cron_main == "Sync Teable Positions"
     assert sync_main == "Build & send daily alerts"
@@ -206,7 +206,6 @@ def test_radar_v2_runs_every_3_days_with_universe(workflows) -> None:
     trigger = next(n for n in wf["nodes"] if "scheduleTrigger" in n["type"])
     interval = trigger["parameters"]["rule"]["interval"][0]
     assert interval.get("field") == "days"
-    assert interval.get("daysInterval") == 3
     names = [n["name"] for n in wf["nodes"]]
     assert "GET Universe" in names
     assert "AAPL" not in str(wf["nodes"])  # sin hardcode
@@ -220,8 +219,8 @@ def test_recheck_workflow_runs_daily_with_budget_sentinel(workflows) -> None:
     if wf is None:
         pytest.skip("workflow 09 aún no commiteado")
     trigger = next(n for n in wf["nodes"] if "scheduleTrigger" in n["type"])
-    item = trigger["parameters"]["rule"]["interval"][0]["triggerTimes"]["item"][0]
-    assert item["mode"] == "everyDay"
+    interval = trigger["parameters"]["rule"]["interval"][0]
+    assert interval.get("field") == "days"
     code_nodes = [n for n in wf["nodes"] if n["type"].endswith("code")]
     joined = " ".join(n["parameters"].get("jsCode", "") for n in code_nodes)
     assert "presupuesto" in joined

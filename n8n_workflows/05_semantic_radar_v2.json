@@ -8,17 +8,25 @@
             {
               "field": "days",
               "daysInterval": 3,
-              "triggerAtHour": 6,
-              "triggerAtMinute": 0
+              "triggerAtDay": [
+                1,
+                3,
+                5
+              ],
+              "triggerAtHour": 10,
+              "triggerAtMinute": 30
             }
           ]
         }
       },
       "id": "a1b2c3d4-0502-4000-8000-000000000001",
-      "name": "Cron cada 3 días 06:00",
+      "name": "Radar Cron 10:30 cada 3d",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
-      "position": [0, 0]
+      "position": [
+        0,
+        0
+      ]
     },
     {
       "parameters": {
@@ -34,7 +42,10 @@
       "name": "GET Universe",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [220, 0]
+      "position": [
+        220,
+        0
+      ]
     },
     {
       "parameters": {
@@ -45,7 +56,10 @@
       "name": "Split Tickers",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [440, 0]
+      "position": [
+        440,
+        0
+      ]
     },
     {
       "parameters": {
@@ -56,21 +70,13 @@
       "name": "RSS Yahoo por ticker",
       "type": "n8n-nodes-base.noOp",
       "typeVersion": 1,
-      "position": [660, 0]
+      "position": [
+        660,
+        0
+      ]
     }
   ],
   "connections": {
-    "Cron cada 3 días 06:00": {
-      "main": [
-        [
-          {
-            "node": "GET Universe",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
     "GET Universe": {
       "main": [
         [
@@ -87,6 +93,17 @@
         [
           {
             "node": "RSS Yahoo por ticker",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Radar Cron 10:30 cada 3d": {
+      "main": [
+        [
+          {
+            "node": "GET Universe",
             "type": "main",
             "index": 0
           }

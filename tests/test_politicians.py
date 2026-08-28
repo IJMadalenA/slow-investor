@@ -792,3 +792,52 @@ def test_universe_survives_failing_sources(monkeypatch) -> None:
     result = uni.active_universe()
     assert "tickers" in result
     assert "sources" in result
+
+
+@pytest.mark.django_db
+def test_error_alert_endpoint_sends_telegram(monkeypatch) -> None:
+    """F56.e.9: errores de workflows n8n → Telegram con detalles."""
+    from apps.core.services import alerts as alerts_svc
+
+    sent = {}
+
+    def fake_send(text):
+        sent["text"] = text
+        return True
+
+    monkeypatch.setattr(alerts_svc, "send_telegram_alert", fake_send)
+
+    from django.test import Client
+
+    response = Client().post(
+        "/api/v1/alerts/error",
+        data=json.dumps(
+            {
+                "workflow": "1 - Universe Ingestion",
+                "node": "Ensure Data",
+                "error": "upstream timeout for RDDT",
+                "ticker": "RDDT",
+            }
+        ),
+        content_type="application/json",
+    )
+    assert response.status_code == 200
+    assert response.json()["sent"] is True
+    assert "🔴 ERROR · 1 - Universe Ingestion" in sent["text"]
+    assert "RDDT" in sent["text"]
+
+
+@pytest.mark.django_db
+def test_error_alert_endpoint_without_telegram_config(monkeypatch) -> None:
+    from apps.core.services import alerts as alerts_svc
+
+    monkeypatch.setattr(alerts_svc, "send_telegram_alert", lambda text: False)
+    from django.test import Client
+
+    response = Client().post(
+        "/api/v1/alerts/error",
+        data=json.dumps({"workflow": "wf", "node": "n", "error": "e"}),
+        content_type="application/json",
+    )
+    assert response.status_code == 200
+    assert response.json()["sent"] is False
