@@ -34,6 +34,10 @@ class WatchedFiler(models.Model):
         default="",
         help_text="ID externo del proveedor (ej. politicianId de Capitol Trades)",
     )
+    party = models.CharField(max_length=8, blank=True, default="")
+    chamber = models.CharField(max_length=12, blank=True, default="")
+    state = models.CharField(max_length=2, blank=True, default="")
+    notes = models.TextField(blank=True, default="")
     name = models.CharField(max_length=160)
     kind = models.CharField(
         max_length=16,

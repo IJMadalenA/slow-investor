@@ -539,12 +539,14 @@ def test_seed_top_politicians_idempotent(monkeypatch, capsys) -> None:
         "apps.whales.services.scrapers.capitol_trades.top_politicians", lambda percent=15: roster
     )
     call_command("seed_top_politicians", stdout=io_string())
+    count_after_first = WatchedFiler.objects.filter(kind="politician", active=True).count()
     call_command("seed_top_politicians", stdout=io_string())  # 2ª corrida idempotente
 
     pelosi = WatchedFiler.objects.get(kind="politician", name="Nancy Pelosi")
     assert pelosi.external_id == "P1"  # actualiza la filer existente del seed 0005
     assert WatchedFiler.objects.filter(kind="politician", external_id="P2").exists()
-    assert WatchedFiler.objects.filter(kind="politician", active=True).count() == 16  # 15 seed + P2
+    # 2ª corrida: mismos filers, cero duplicados (adopción por nombre)
+    assert WatchedFiler.objects.filter(kind="politician", active=True).count() == count_after_first
 
 
 # --- F56.e.4: alpha v1 en el scoreboard ---
@@ -615,3 +617,94 @@ def test_scoreboard_includes_alpha_fields(pelosi, db) -> None:
     pelosi_row = next(r for r in board if r["filer"] == "Nancy Pelosi")
     assert pelosi_row["signals_matured"] == 1
     assert pelosi_row["avg_return_30d"] == 0.0  # 50 → 50 = 0%
+
+
+# --- F56.e.7: Comité Top-25 con metadatos institucionales ---
+
+
+def test_top_25_seeded_with_metadata(db) -> None:
+    """Los 25 existen tras migrar; spot-check de metadatos exactos."""
+    pelosi = WatchedFiler.objects.get(kind="politician", name__iexact="Nancy Pelosi")
+    assert pelosi.party == "D"
+    assert pelosi.chamber == "House"
+    assert pelosi.state == "CA"
+    assert "LEAPS" in pelosi.notes
+
+    moody = WatchedFiler.objects.get(kind="politician", name__iexact="Ashley Moody")
+    assert moody.chamber == "Executive"
+    assert moody.party == "R"
+    assert moody.state == "FL"
+
+    assert WatchedFiler.objects.filter(kind="politician").count() >= 25
+    comite = WatchedFiler.objects.filter(notes__icontains="Financial Services")
+    assert comite.count() >= 3  # McCormick, Gottheimer, Davidson, Steil
+
+
+def test_top_25_seed_is_idempotent(db) -> None:
+    """Re-ejecutar la función de seed no duplica ni altera PKs."""
+    import importlib
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location(
+        "seed_top_25_migration",
+        "apps/whales/migrations/0009_seed_top_25_politicians.py",
+    )
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    from apps.whales.models import WatchedFiler
+
+    before = list(
+        WatchedFiler.objects.filter(
+            kind="politician", name__in=[e["name"] for e in module.TOP_25]
+        ).values_list("pk", flat=True)
+    )
+
+    class FakeApps:
+        def get_model(self, app_label, model_name):
+            return WatchedFiler
+
+    module.seed_top_25(FakeApps(), None)  # idempotencia: 2ª y 3ª ejecución
+    module.seed_top_25(FakeApps(), None)
+
+    after = list(
+        WatchedFiler.objects.filter(
+            kind="politician", name__in=[e["name"] for e in module.TOP_25]
+        ).values_list("pk", flat=True)
+    )
+    assert len(after) == len(set(after)) == 25  # 25 filers, 0 duplicados
+    assert set(after) >= set(before)  # los PKs previos se conservan
+
+
+def test_ingest_lastname_fallback_for_nickname_variants(pelosi, db, monkeypatch) -> None:
+    """56.c-v3: el feed rota variantes de nombre ("David" vs "Dave") y a veces
+    manda politicianId=None — el apellido único en el roster matchea igual."""
+
+    dave = WatchedFiler.objects.get_or_create(
+        kind="politician", name="Dave McCormick", defaults={"active": True, "cik": None}
+    )[0]
+    trade = {
+        "_txId": 10000099001,
+        "txType": "purchase",
+        "txDate": "2026-08-10",
+        "pubDate": "2026-08-25T12:00:00Z",
+        "value": 250000,
+        "owner": "self",
+        "politician": {"firstName": "David", "lastName": "McCormick"},  # sin _politicianId
+        "issuer": {"issuerName": "COMPASS MINERALS", "issuerTicker": "CMP:US"},
+    }
+
+    import apps.whales.services.ingest_politicians as mod
+
+    monkeypatch.setattr(
+        "apps.whales.services.scrapers.capitol_trades.scrape_capitol_trades",
+        lambda page=1, page_size=100: [trade],
+    )
+
+    result = mod.ingest_politicians(days=90)
+    assert result["unknown_politicians"] == 0
+    assert result["ingested"] == 1
+    row = FilerTransaction.objects.get(transaction_id="10000099001")
+    assert row.filer == dave
