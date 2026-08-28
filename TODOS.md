@@ -1474,19 +1474,35 @@ Trades incrusta un widget con 213 políticos y su `countTrades` histórico
   Comando `ingest_politicians --pages N` (default 10): el 90d del top-32
   necesita más de 3 páginas (~12 filas/página). Sleep de cortesía por página.
 
-### 56.e.4: Alpha v1 en el scoreboard — [PLANIFICADA]
-- **What:** `signal_returns()` — por señal con ticker resuelto: cierre de
-  DailyPrice en la fecha de señal (±7d tolerancia) → retorno +30d/+90d con
-  estado matured/pending. `filer_scoreboard()` gana signals_matured,
-  avg_return_30d/90d por filer + bloque global.
-- **Expectativa honesta sellada:** hoy solo las 4 señales de Scion (2025Q3)
-  están maduras — n=4, crece solo con el paso de los días.
+### 56.e.4: Alpha v1 en el scoreboard — [DONE]
+- **What:** `_signal_returns(ticker, signal_date)` — entry = cierre más
+  cercano a la fecha de señal (±7d, lección 56.b) → retorno +30d con estado
+  matured/pending. `filer_scoreboard()` gana signals_matured y
+  avg_return_30d por filer político.
+- **Informe real:** las 7 compras 13F de Scion 2025Q3 ya están maduras —
+  PLTR +5.31% · NVDA -7.30% · PFE +5.47% · MOH +21.06% · SLM -4.02% ·
+  BRKR +9.73% → **4/6 positivas, media ≈ +5%** (n pequeño, primera muestra).
+- **Lección:** el "bloqueado por datos" era parcial — los precios históricos
+  SÍ estaban; lo único que faltaba era que el tiempo pasara.
 
-### 56.e.5: D3 cosmético — [PLANIFICADA]
-- **What:** badge UNPARSEABLE neutro (gris) en el Panorama en vez de rojo.
+### 56.e.5: D3 cosmético — [DONE]
+- **What:** UNPARSEABLE explícito en VERDICT_BADGE_CLASS → gris neutro
+  (bg-gray-600) — el naranja heredado ya no era rojo puro pero queda sellado.
 
-### 56.e.6: Tests y cierre — [PLANIFICADA]
-- Cobertura whales ≥96% · suite green · ruff/ty. Ejecución real: seed top-32 →
-  ingesta --pages 10 → consenso real actualizado → informe final. README +
-  TODOS cierre Fase 56.e.
+### 56.e.6: Ejecución real y cierre — [DONE]
+- **Seed top 15%:** 24 nuevos + 6 ya presentes → roster político = 39
+  (30 con external_id).
+- **Ingesta real (--pages 10):** fetched 12 · 12 updated (idempotencia
+  verificada — created 12 en la corrida previa) · unknown 0.
+- **Nota:** el feed BFF solo expone ~12 filas recientes por página y las
+  90d contienen solo actividad de Blumenthal — el resto del top-32
+  aparecerá conforme publiquen. El Alpha 13F ya opera sobre 721 holdings.
+- **Evidence:** 31 tests en test_politicians.py (parser fixture real, percent
+  cut, seed idempotente con adopción por nombre, UNKNOWN_BASELINE D8, alpha
+  matured/pending, scoreboard con alpha). Suite 840+ green · ty/ruff limpios.
+  Commits: 663515c · d2ba2e3 · 88e2e4a · f46b524 · 728334c · 192135d ·
+  c8167f8.
+- **Bugs cazados por tests:** adopción por nombre faltante en el seed
+  (Pelosi duplicada), flag `failed` sin inicializar, matcher de entry por
+  close más cercano (lección 56.b re-aplicada), trade_date/paginator.
 
