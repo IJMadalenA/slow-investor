@@ -1427,6 +1427,31 @@ incluyen el bloque 🐋 y el scoreboard prepara la correlación por filer.
 Evoluciones bloqueadas por datos: alpha por señal (precios point-in-time),
 políticos fuera de ventana (el feed trae 12 trades/90d — todos Blumenthal).
 
+### 56.e.8: Capa de administración y Panorama de Ballenas — [DONE]
+- **`apps/whales/admin.py`:** 3 ModelAdmins ReadOnly de alta densidad —
+  WatchedFilerAdmin (badges de tipo/partido con format_html, chamber_state
+  mono, active_toggle booleano, total_signals como hipervínculo filtrado al
+  changelist correspondiente, notes_preview con tooltip; annotate tx_count +
+  holding_count con distinct=True — cero N+1) · FilerTransactionAdmin
+  (select_related + Subquery de Company por ticker anotada → enlace directo
+  al admin de Company con match, CUSIP/huérfano sin enlace · side BUY/SELL
+  translúcido · disclosure_lag verde ≤15d/ámbar 16-30d/rojo >30d ·
+  date_hierarchy) · Filer13FHoldingAdmin (ticker→Company o CUSIP fallback,
+  valor/acciones alineados a la derecha en mono).
+- **Overview `/admin/whales/` (Whales 鯨 en sidebar):** Top Convicción 90d
+  (consenso por ticker, cluster marcado), Flujo Partidista 90d
+  (compras/ventas/tickers por partido), Últimos Movimientos Relevantes
+  (≥$100k STOCK Act). Template con estética NERV (mono, translúcidos).
+- **Bugs cazados:** inyección de import dentro de función por replace
+  múltiple; register de admin silenciosamente no-op durante setup() —
+  resuelto moviéndolo a WhalesConfig.ready(); Filer13FHolding sin campo
+  ticker → Subquery parametrizada (issuer_ticker); fixture Scion duplicada.
+- **Evidence:** 10 tests (200s changelist+change ×3, enlaces cruzados con y
+  sin Company, badges D/R/I y BUY/SELL, lag ámbar/rojo, N+1 con
+  django_assert_max_num_queries(60), overview auth+contenido+flujo
+  partidista). Suite 853 green · ty/ruff limpios. Commits: f... admin ·
+  2908efd overview · 6c6a753 route fix (56.d) · docs c44b90f.
+
 ### Endurecimiento post-auditoría 56.d
 - **B1 (N+1 real):** las alertas diarias recomputaban quarters_delta por
   filer POR TICKER (~8.000 queries/corrida). Nuevo
