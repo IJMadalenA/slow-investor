@@ -7,6 +7,7 @@ from apps.market.api import router as market_router
 from apps.nlp.api import router as nlp_router
 from apps.portfolio.api import router as portfolio_router
 from apps.supply_chain.api import router as supply_chain_router
+from apps.whales.api import router as whales_router
 
 api = NinjaAPI(title="slow-investor", version="0.1.0")
 api.add_router("", core_router)
@@ -16,3 +17,4 @@ api.add_router("", supply_chain_router)
 api.add_router("", market_router)
 api.add_router("", portfolio_router)
 api.add_router("", nlp_router)
+api.add_router("", whales_router)
