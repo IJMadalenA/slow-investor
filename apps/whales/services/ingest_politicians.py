@@ -140,14 +140,34 @@ def ingest_politicians(days: int = LOOKBACK_DAYS, pages: int = MAX_PAGES) -> dic
     filers = WatchedFiler.objects.filter(kind=WatchedFiler.KIND_POLITICIAN, active=True)
     roster_by_id = {f.external_id: f for f in filers if f.external_id}
     roster_by_name = {_normalize_name(f.name): f for f in filers}
+    # 56.c-v3: fallback por apellido — el feed usa variantes de nombre
+    # ("David" vs "Dave" McCormick) y a veces envía politicianId=None.
+    lastname_counts: dict[str, int] = {}
+    for name in roster_by_name:
+        lastname_counts[name.split()[-1]] = lastname_counts.get(name.split()[-1], 0) + 1
+    roster_by_lastname = {
+        lastname: roster_by_name[name]
+        for name, lastname in ((name, name.split()[-1]) for name in roster_by_name)
+        if lastname_counts[lastname] == 1
+    }
 
     created = updated = unknown = 0
     for mapped in mapped_rows:
         external_id = mapped.pop("external_id", "")
         key = _normalize_name(mapped.pop("politician_name"))
         # 56.e.3: el politicianId del proveedor es la clave primaria de match
-        # (asignado desde el seed); el nombre normalizado queda como fallback.
-        filer = roster_by_id.get(external_id) or roster_by_name.get(key)
+        # (asignado desde el seed); el nombre normalizado queda como fallback,
+        # y el apellido como último recurso si es único en el roster (56.c-v3:
+        # el feed rota entre "David" y "Dave" McCormick con politicianId None).
+        filer = (
+            roster_by_id.get(external_id)
+            or roster_by_name.get(key)
+            or (
+                roster_by_lastname.get(key.split()[-1])
+                if key.split()[-1] in roster_by_lastname
+                else None
+            )
+        )
         if filer is None:
             unknown += 1
             continue
