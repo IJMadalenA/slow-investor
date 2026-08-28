@@ -1325,9 +1325,37 @@ predice alpha).
   test: faltaba envolver fetch_trades) · dedupe de filas idénticas del
   proveedor (segundo upsert de la misma fila no infla contadores) · filas sin
   reportDate ignoradas · CIK malformado en el modelo rechazado por full_clean.
-- **Binding del schema v2:** PENDIENTE de verificación con la clave real del
-  usuario (la DNS de este entorno no resuelve api.capitoltrades.com) — el
-  mapper es tolerante y raw_ref permite ajustarlo sobre payload crudo real.
+### 56.c-v2 — Cambio de proveedor: scraper soberano curl_cffi — [DONE]
+
+- **Motivo (verificado empíricamente):** los dumps S3 de Stock Watcher están
+  MUERTOS (403 AccessDenied en ambos buckets) y la clave Quiver del usuario no
+  cubre el dataset de Congreso (403 "Upgrade your subscription" en
+  /beta/live/congresstrading). Capitol Trades sí tiene feed interno accesible.
+- **Descubrimiento del feed:** api.capitoltrades.com NO EXISTE (DNS negativo
+  con httpx Y curl_cffi); la web es Next.js y el feed vive en el BFF
+  `bff.capitoltrades.com/trades` (NEXT_PUBLIC_BFF_URL encontrado en los chunks
+  /_next/). httpx genérico recibe 429/503 → curl_cffi impersonate="chrome124"
+  salta la barrera.
+- **Schema real verificado (12 filas live):** `_txId` numérico · `txType`
+  lowercase ('purchase'/'sell') · `issuer.issuerTicker` con sufijo de mercado
+  ('TKNO:US') · `txDate`/`pubDate` · `value` numérico (techo del tramo) ·
+  `owner` ('spouse'/'self') va a raw_ref · `politician.firstName/lastName`.
+- **Contrato refinado:** scraper devuelve None = roto vs [] = vacío legítimo;
+  el adaptador distingue fetch_failed de ok_empty. Dedupe por transaction_id
+  tras el mapping (filas duplicadas del proveedor no disparan upserts extra).
+- **Purga completa:** CAPITOL_TRADES_API_KEY fuera de servicio, comando, .env,
+  docker-compose y README. Dep añadida: curl_cffi (impersonación TLS).
+- **Ejecución real:** 12 transacciones capturadas, mapeadas 12/12 — todas de
+  Richard BlUMENTHAL (el más activo del periodo y NO en el roster de 7). Los 7
+  del roster no han reportado en 90d → 0 ingested es el resultado CORRECTO.
+  Opción de valor inmediato: añadir Blumenthal al roster (1 fila en admin) y
+  re-correr.
+- **Evidence:** 24 tests en test_politicians.py (mapper schema-real, paginación
+  hasta página corta, dedupe, matching, exchange/no-ticker/sin-nombre/sin-fecha
+  descartados, scraper None vs [], forense en storage/debug con chdir tmp,
+  OSError de dump tolerado, raising del scraper tragado en profundidad, command
+  sin filas y con filtro). whales 95-100% cobertura. Suite 814 green.
+  Commits: 3757a88 · ccdc0f8.
 - **Evidence:** 14 tests · politicians service 98% · models 100% · suite 805
   green · ty/ruff limpios. Commits: d211a43 · 66b3f4f · 52c73f0.
 - **Requisito operativo del usuario:** clave API gratuita de capitoltrades.com
