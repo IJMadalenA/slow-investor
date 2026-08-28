@@ -1440,6 +1440,21 @@ políticos fuera de ventana (el feed trae 12 trades/90d — todos Blumenthal).
 - **B4:** D8 promovida a ACTIVA en §23 (el test de EXITED la destapó en vivo:
   con un solo trimestre todo clasifica NEW).
 
+### 56.e.7: Comité Top-25 con metadatos institucionales — [DONE]
+- **0008 esquema:** WatchedFiler + party/chamber/state/notes (blank defaults —
+  superinvestors quedan vacíos).
+- **0009 datos:** seed idempotente de los 25 con update_or_create por
+  name__iexact. Verificado en BD: 8 actualizados (ya existían por seeds
+  previos) · 17 creados · roster político total 56.
+- **Bug real cazado en la ingesta post-migración:** el feed rotó a McCormick
+  ("David" vs "Dave" del roster, y politicianId=None en esa tanda) → 12
+  unknown. Fix: fallback por APELLIDO único en el roster (tercer nivel tras
+  external_id y nombre completo) + test de la variante. Re-ingesta: 12/12
+  ingested, unknown 0. FilerTransaction total: 24.
+- **Evidence:** 34 tests en test_politicians.py (25 con metadatos spot-check,
+  idempotencia con FakeApps shim, lastname fallback). Suite 843 green ·
+  ty/ruff limpios. Commits: modelo+tests / seed-metadata separados.
+
 
 ## 31. Fase 56.e: Roster top-15% del Congreso + deuda activa + alpha v1 — [EN EJECUCIÓN]
 
