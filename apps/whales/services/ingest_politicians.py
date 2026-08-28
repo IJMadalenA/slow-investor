@@ -98,6 +98,7 @@ def ingest_politicians(days: int = LOOKBACK_DAYS, pages: int = MAX_PAGES) -> dic
     from apps.whales.services.scrapers.capitol_trades import scrape_capitol_trades
 
     raw_rows: list[dict[str, Any]] = []
+    failed = False
     for page in range(1, max(1, min(pages, 50)) + 1):
         try:
             rows = scrape_capitol_trades(page=page, page_size=PAGE_SIZE)
