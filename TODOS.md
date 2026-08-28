@@ -1383,3 +1383,42 @@ predice alpha).
 - **Fuera de alcance:** Quiver de pago, scrape Senate EFD, ingesta de TODO el
   Congreso (piloto roster ~15 filers), señal tiempo-real.
 
+### 56.d — Consenso, Tribunal, alertas y scoreboard — [DONE]
+- **Resolver de ticker 13F:** el 13F no trae ticker — `resolve_issuer_ticker()`
+  cruza issuer_name contra Company.name normalizado (punto final fuera, sufijos
+  societarios pelados, nombre COMPLETO con prioridad sobre el limpio para no
+  caer en micro-caps homónimas como la APPLE real ≠ Apple Inc. — bug cazado en
+  vivo). Backfill: 268/419 holdings con ticker resuelto (132 tickers).
+- **`get_whale_consensus(ticker, days=90)`:** consenso cruzado — insiders con
+  cluster (≥2 reporteros, ≥$10k), deltas 13F positivos de holdings con ticker
+  resuelto, compras STOCK Act. `total_buying_power` = insiders+13F (los
+  políticos declaran RANGOS legales, no exactos — documentado).
+- **Tribunal MAGI:** `whale_note()` inyectada en `_quant_data` junto a
+  conviction_note — `[SYSTEM FLAG: WHALE CONSENSUS xN]` con la directiva de
+  obediencia ya existente en el system prompt del CIO.
+- **Alertas:** bloque 🐋 en las alertas diarias (cartera U watchlist con señal).
+- **Superficies:** `GET /api/v1/whales/consensus/{ticker}` (router apps/whales
+  — primera versión con prefijo vacío dio 404, cazado en test) · tool MCP
+  `get_whale_consensus` · `scoreboard.py` stub por filer (alpha/retorno a 30/90d
+  diferido por falta de precios point-in-time — patrón VerdictOutcome cuando
+  madure).
+- **Roster F56.d:** +8 políticos (Blumenthal, Fallon, Lofgren, Whitehouse,
+  Hickenlooper, Hern, Manning, Meuser) → migración 0007. Ingesta real: 12
+  transacciones de Blumenthal en FilerTransaction.
+- **Consenso real:** 52 tickers con señal · 132 tickers 13F resueltos ·
+  Berkshire BAC $558M · Fundsmith APP $358M/UBER $645M/TSM $548M · Himalaya
+  BRK-B $554M/TME $55M · Pabrai KASPI NEW.
+- **Evidence:** 14 tests en test_whale_consensus.py (matriz 3 fuentes, parcial,
+  vacío, reglas de cluster por reporteros/capital/ventana, nota MAGI completa,
+  endpoint 200/422, scoreboard). whales 95-100% cobertura. Suite 826 green.
+  ty/ruff limpios. Commits: 03e71b1 · f6dc877 · 6c6a753 · 7f57723.
+
+## FASE 56 — CIERRE DEFINITIVO — [DONE]
+
+Las tres ballenas están vivas (insiders Form 4 · superinversores 13F ·
+políticos STOCK Act vía scraper soberano), el consenso cruza las fuentes por
+ticker, el Tribunal MAGI pesa la señal con [SYSTEM FLAG], las alertas diarias
+incluyen el bloque 🐋 y el scoreboard prepara la correlación por filer.
+Evoluciones bloqueadas por datos: alpha por señal (precios point-in-time),
+políticos fuera de ventana (el feed trae 12 trades/90d — todos Blumenthal).
+

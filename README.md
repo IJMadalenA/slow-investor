@@ -64,6 +64,7 @@ GET  /api/v1/radar/sectors?months=6                            # rotación secto
 GET  /api/v1/calendar/upcoming?days_ahead=45                   # ex-dividendos proyectados y ventanas de filing (estimado) (F52)
 GET  /api/v1/tribunal/stale-buys?stale_days=30                 # veredictos BUY caducados, candidatos a re-chequeo (F55)
 POST /api/v1/tribunal/evaluate {ticker, model?}                # Tribunal completo síncrono (source=n8n; 1-5 min) (F55)
+GET  /api/v1/whales/consensus/{ticker}?days=90                 # consenso de compra de ballenas por perfil (F56)
 GET  /api/v1/tribunal/scorecard                                # precisión del Tribunal: hit-rate y alpha
 POST /api/v1/tribunal/score                                    # outcome diario + alerta misses Telegram (F43)
 POST /api/v1/reports/weekly                                    # informe semanal → Telegram (F47)
@@ -222,7 +223,12 @@ modelados en `apps/whales`:
   determinista); exchanges descartadas en v1; `raw_ref` guarda el payload
   crudo.
 - **Insiders (Form 4):** ya ingestado por `ensure_data` con el parser XSL
-  arreglado (56.a); el clúster multi-directivo es trabajo de 56.d.
+  arreglado (56.a).
+- **Consenso (56.d):** `GET /api/v1/whales/consensus/{ticker}` agrega las tres
+  fuentes — cluster insider (≥2 reporteros, ≥$10k), deltas 13F positivos con
+  ticker resuelto por nombre y compras STOCK Act. Flag
+  `[SYSTEM FLAG: WHALE CONSENSUS]` inyectado en el módulo QUANT del Tribunal y
+  bloque 🐋 en las alertas diarias. Tool MCP: `get_whale_consensus`.
 
 ## Calidad
 
