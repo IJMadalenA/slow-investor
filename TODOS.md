@@ -1452,6 +1452,27 @@ políticos fuera de ventana (el feed trae 12 trades/90d — todos Blumenthal).
   partidista). Suite 853 green · ty/ruff limpios. Commits: f... admin ·
   2908efd overview · 6c6a753 route fix (56.d) · docs c44b90f.
 
+### 56.e.8-bis: Whales 鯨 v2 por feedback de usuario — [DONE]
+- **Feedback:** faltaba el listado de personas vigiladas; tickers sin enlaces;
+  Top Convicción vertical y pobre (solo contadores, sin nombres).
+- **Overview v2:** Top Convicción en grid 2-col con NOMBRES de filers por
+  fuente (👤 insiders · 🏦 13F · 🏛 STOCK Act, truncados con tooltip) · ticker
+  enlaza al PANORAMA de la empresa (`/admin/panorama/empresa/{ticker}/`, la
+  vista de análisis rica) cuando Company existe — batch de 1 query, cero N+1 —
+  + icono 🔭 a transacciones filtradas · nueva sección **Rosters 鯨**: chips de
+  56 políticos (badge partido D/R, cámara·estado mono, contador de señales,
+  enlace al change view) y 13 superinversores (badge 13F, nº posiciones, 🔭 a
+  holdings filtrados) — annotate tx_count/holding_count, ordenados por
+  actividad.
+- **Bug cazado:** chip hardcodeado sin `/change/` — URL canónica con
+  `{% url 'admin:whales_watchedfiler_change' %}`; paréntesis literal en
+  filtro Django (default:"—") rompía el parseo del template.
+- **Sidebar:** verificado EN CONTENEDOR post-restart (settings se leen una vez
+  por proceso — lección operativa).
+- **Evidence:** 16 tests (context ticker_links/rosters, render Panorama link +
+  chips + nombres de whalers). Suite 859 green · ty/ruff limpios. Commit
+  1190fb1.
+
 ### Endurecimiento post-auditoría 56.d
 - **B1 (N+1 real):** las alertas diarias recomputaban quarters_delta por
   filer POR TICKER (~8.000 queries/corrida). Nuevo
