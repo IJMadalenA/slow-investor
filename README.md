@@ -230,12 +230,60 @@ modelados en `apps/whales`:
   `[SYSTEM FLAG: WHALE CONSENSUS]` inyectado en el módulo QUANT del Tribunal y
   bloque 🐋 en las alertas diarias. Tool MCP: `get_whale_consensus`.
 
+## Fase 57 — Epistemología, Descubrimiento y Prudencia
+
+Tres bloques que cierran el ciclo completo del Tribunal: juzgar sus tesis en el
+tiempo, descubrir por su cuenta y proponer sin autogobernarse.
+
+### Epistemología del veredicto (Bloque A)
+
+- `VerdictOutcome.thesis_state` (VIGENTE/CUMPLIDA/VENCIDA/INVALIDADA): la
+  causalidad teleológica de cada tesis, juzgada comparando el snapshot
+  fundamental al emitir el veredicto contra la realidad presente (XBRL).
+  CUMPLIDA = el precio cruza el fair_value; INVALIDADA = corrupción de
+  premisas (margen −3pp, D/E +0.5 o >1.5, ingresos −5%, inventario +30%;
+  reglas de deuda excluidas para SIC financiero).
+- `ThesisTransition` append-only: la historia no se reescribe, se evalúa.
+- `SystemEvent` (kind: thesis/score/error/proposal/discovery) + `dedup_key`
+  (huella causal): registro auditable único de todo lo que el sistema juzga
+  de sí mismo. El endpoint `POST /alerts/error` persiste antes de Telegram.
+- Corre por `run_daily_scoring()` (WF 06, L-V 11:00).
+
+### Descubrimiento proactivo (Bloque C)
+
+- Grafo proveedor→cliente de los 10-Ks: `centrality_candidates()` resuelve
+  cada nombre a empresa ANTES de agrupar (variantes del mismo proveedor se
+  fusionan) y filtra in-degree ≥ 2 clientes distintos.
+- Filtro de sustancia (FCF > 8%, D/E < 1, mcap ≤ $50B, financiero excluido) +
+  filtro de ruido (SearXNG, ≥4/7 titulares = "de moda") → `DiscoveryQueue`
+  con `discovery_score` determinista (jerarquía, no veredicto).
+- `process_discovery_queue --limit N`: despierta al Tribunal con cap por
+  corrida de 5 (protección API) y **sin techo semanal** — el top-5 semanal
+  (⭐) se marca por puntuación, el resto (•) se informa igual.
+- Referencia completa: `docs/descubrimiento.md`.
+
+### Prudencia operativa (Bloque B)
+
+- `run_prudence_monitor` (CLI/CRON): `scan_fundamental_inflections()` +
+  `audit_scorecard_health()` consolidados en un Telegram silencioso si nada cruza.
+- **Techo BUY** (OR): margen bruto −1.5pp acumulado en 2 trimestres (10-Q;
+  fallback YoY anual con los mismos umbrales) o inventario +20% YoY con
+  ingresos desacelerando → `CONSIDER_TRIM_OR_SELL`.
+- **Reversión SELL** (AND estricta, veredicto >90 días): D/E < 1.0 Y margen
+  +2pp Y ingresos acelerando → `RE_EVALUATE_TRIBUNAL`.
+- **Scorecard guard**: fuente o modelo con hit-rate < 40% y ≥5 veredictos
+  madurados → `SCORECARD_DEGRADATION`. Solo re-alerta si empeora.
+- Idempotencia por huella causal (`dedup_key = grupo:entidad:acción:hash de
+  señales`): condiciones idénticas jamás re-proponen, sea cual sea la cadencia.
+- El sistema SOLO PROPONE (`SystemEvent.kind=PROPOSAL`): la soberanía del
+  criterio es del operador — cero auto-mutaciones de prompts o umbrales.
+
 ## Calidad
 
 ```bash
 uv run ruff format . && uv run ruff check .
 uv run ty check
-DATABASE_URL=postgres://slow_investor:slow_investor@localhost:5433/slow_investor uv run pytest -q
+uv run pytest -q
 ```
 
 - Tipado estricto obligatorio; pragmas `# ty: ignore[...]` solo en fronteras de terceros (ORM dinámico, openbb).
