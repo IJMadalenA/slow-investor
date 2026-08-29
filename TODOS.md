@@ -1604,7 +1604,7 @@ Trades incrusta un widget con 213 políticos y su `countTrades` histórico
   close más cercano (lección 56.b re-aplicada), trade_date/paginator.
 
 
-## 32. Fase 57: Epistemología del Veredicto y Descubrimiento Proactivo
+## 32. Fase 57: Epistemología del Veredicto y Descubrimiento Proactivo — [CERRADA]
 
 ### Bloque A — Causalidad teleológica del veredicto — [DONE] (799b058)
 - **Máquina de estados**: `VerdictOutcome.thesis_state` (VIGENTE/CUMPLIDA/VENCIDA/INVALIDADA) + `premise_snapshot` retroactivo (statements datados `period_end <= veredicto`, sin backfill). `Status` de precios intacto — dimensiones distintas.
@@ -1651,5 +1651,11 @@ Centralidad supply-chain (grafo proveedor→cliente ya en DB) + filtro calidad (
 - Prefijo DATABASE_URL= al invocar pytest ya innecesario (default en settings).
 - 932 green · ty/ruff limpios.
 
-### Bloque B — Prudencia operativa — [PENDING]
+### Bloque B — Prudencia operativa — [DONE]
+- **`SystemEvent.dedup_key`** (migración core.0005): huella causal `grupo:entidad:acción:hash(señales)` — condiciones idénticas jamás re-proponen, cadencia irrelevante; condiciones cambian → nueva propuesta.
+- **`inflections.py`**: techo BUY (OR: margen −1.5pp en 2 trimestres 10-Q con fallback YoY anual · inventario +20% YoY con desaceleración) sobre veredictos BUY o posiciones ACTIVE → `CONSIDER_TRIM_OR_SELL`. Reversión SELL (AND estricta, >90 días: D/E<1 Y margen +2pp Y ingresos acelerando) → `RE_EVALUATE_TRIBUNAL`. Ingesta trimestral acotada del set vigilado, nunca lanza.
+- **`scorecard_guard.py`**: `by_source` + `by_model`, N≥5 y hit-rate<40% → `SCORECARD_DEGRADATION`; re-alerta solo si empeora (dedup por ratio).
+- **`run_prudence_monitor`** (comando + runner compartido): consolidado Telegram `🧭 PRUDENCIA — N propuesta(s)`, silencio total si nada cruza. Listo para CRON/n8n.
+- **Smoke real**: NVDA — inventario +112% YoY con ingresos desacelerando → propuesta `CONSIDER_TRIM_OR_SELL` emitida en la primera corrida.
+- **Gates**: 959 green (+27) · inflections/scorecard/comando 100% coverage · ty/ruff limpios. README actualizado con la arquitectura de los 3 bloques.
 Monitor de inflexiones XBRL (múltiplos vs crecimiento, márgenes secuenciales, inventario) + lazo de feedback no vinculante (propuestas SystemEvent + Telegram; el operador retiene la soberanía).
