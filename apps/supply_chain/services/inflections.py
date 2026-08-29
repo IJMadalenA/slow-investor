@@ -23,6 +23,7 @@ import time
 from datetime import timedelta
 from typing import Any
 
+from django.db import IntegrityError
 from django.utils import timezone
 
 from apps.supply_chain.services.tribunal import BUY_LEVELS, SELL_LEVELS
@@ -77,13 +78,19 @@ def emit_proposal(
     dedup_key = f"{group}:{entity or ticker}:{action}:{fingerprint}"
     if SystemEvent.objects.filter(kind=SystemEvent.Kind.PROPOSAL, dedup_key=dedup_key).exists():
         return False
-    SystemEvent.objects.create(
-        company=company,
-        kind=SystemEvent.Kind.PROPOSAL,
-        message=f"{ticker}: {action} — {reason}",
-        payload={"type": group, "action": action, "signals": signals},
-        dedup_key=dedup_key,
-    )
+    try:
+        SystemEvent.objects.create(
+            company=company,
+            kind=SystemEvent.Kind.PROPOSAL,
+            message=f"{ticker}: {action} — {reason}",
+            payload={"type": group, "action": action, "signals": signals},
+            dedup_key=dedup_key,
+        )
+    except IntegrityError:
+        # Carrera check-then-create: otro proceso la emitió entre el exists()
+        # y el create. La constraint UNIQUE es la última palabra — el dup no existe.
+        logger.info("prudencia: propuesta duplicada por carrera (%s)", dedup_key)
+        return False
     return True
 
 
@@ -92,6 +99,12 @@ def _margin_series(company: Any) -> tuple[list[float], str]:
 
     Granularidad declarada en el segundo elemento: las reglas consumen la
     serie sin saber de dónde viene (10-Q real vs fallback anual).
+    M2 (aceptado): con exactamente 2 trimestres la caída es de 1 paso aunque
+    la razón diga '2 periodos' — señal 1-paso defendible y honesta; el corpus
+    rara vez tiene solo 2 trimestres (o tiene ≥3, o ninguno).
+    L2 (aceptado): márgenes y crecimiento pueden caer en granularidades
+    distintas para la misma empresa (Q vs FY); cada serie es internamente
+    consistente y el OR/AND de las reglas lo tolera.
     """
     from apps.fundamentals.models import Statement
 
@@ -196,7 +209,13 @@ def _debt_to_equity(company: Any) -> float | None:
 
 
 def _buy_watch_companies() -> list[Any]:
-    """Empresas con último veredicto BUY o posición ACTIVE en cartera."""
+    """Empresas con último veredicto BUY o posición ACTIVE en cartera.
+
+    L1 (aceptado): 1 query por empresa para el último veredicto — patrón N+1
+    consagrado en margin_watch; a la escala del corpus (decenas) es despreciable.
+    ponytail: si el universo pasa de ~500 vigilados, una subconsulta de
+    latest-verdict por ventana la elimina.
+    """
     from apps.filings.models import Company
     from apps.portfolio.models import Position
     from apps.supply_chain.models import TribunalVerdict
@@ -228,21 +247,25 @@ def _sell_watch_companies() -> list[Any]:
 
 
 def _ensure_quarterly_statements(tickers: list[str]) -> None:
-    """Ingesta trimestral acotada (income) para el set vigilado. Nunca lanza.
+    """Ingesta trimestral acotada (income + balance) para el set vigilado.
 
-    El fallback FY es automático: si la red falla o no hay trimestres, las
-    reglas corren sobre datos anuales con los mismos umbrales (señal más
-    gruesa, jamás falsa). ponytail: sin cola ni reintentos — el monitor
-    quincenal lo re-intenta de sobra.
+    Nunca lanza. El fallback FY es automático: si la red falla o no hay
+    trimestres, las reglas corren sobre datos anuales con los mismos
+    umbrales (señal más gruesa, jamás falsa). El balance trimestral alimenta
+    `_yoy_inventory` y `_debt_to_equity` cuando llegue a existir en el corpus.
+    ponytail: sin cola ni reintentos — el monitor quincenal lo re-intenta de sobra.
     """
     from apps.fundamentals.services.statements import ingest_statements
 
     for ticker in tickers:
-        try:
-            ingest_statements(ticker, "income", period="quarter")
-            time.sleep(0.2)  # cortesía SEC
-        except Exception:
-            logger.warning("discovery/inflections: trimestres de %s no disponibles", ticker)
+        for statement_type in ("income", "balance"):
+            try:
+                ingest_statements(ticker, statement_type, period="quarter")
+                time.sleep(0.2)  # cortesía SEC
+            except Exception:
+                logger.warning(
+                    "prudencia: trimestres %s de %s no disponibles", statement_type, ticker
+                )
 
 
 def _ceiling_signal(company: Any) -> dict[str, Any] | None:
@@ -260,25 +283,19 @@ def _ceiling_signal(company: Any) -> dict[str, Any] | None:
     decelerating = len(growths) >= 2 and growths[-1] < growths[-2]
     inventory_bloating = inv_yoy is not None and inv_yoy >= INVENTORY_JUMP and decelerating
 
+    if not (margin_collapsing or inventory_bloating):
+        return None
+    signals = {
+        "granularity": gran,
+        "margin_drop_pp": margin_drop_pp,
+        "inventory_yoy": inv_yoy,
+        "growth_series": [round(g, 3) for g in growths[-3:]],
+    }
     if margin_collapsing:
-        signals = {
-            "granularity": gran,
-            "margin_drop_pp": margin_drop_pp,
-            "inventory_yoy": inv_yoy,
-            "growth_series": [round(g, 3) for g in growths[-3:]],
-        }
         reason = f"margen bruto {margin_drop_pp:+.1f}pp en 2 periodos ({gran}): techo operativo"
-        return {"signals": signals, "reason": reason}
-    if inventory_bloating:
-        signals = {
-            "granularity": gran,
-            "margin_drop_pp": margin_drop_pp,
-            "inventory_yoy": inv_yoy,
-            "growth_series": [round(g, 3) for g in growths[-3:]],
-        }
+    else:
         reason = f"inventario {inv_yoy:+.0%} YoY con ingresos desacelerando: acumulación sin venta"
-        return {"signals": signals, "reason": reason}
-    return None
+    return {"signals": signals, "reason": reason}
 
 
 def _reversal_signal(company: Any) -> dict[str, Any] | None:

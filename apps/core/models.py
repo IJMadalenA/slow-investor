@@ -58,8 +58,11 @@ class SystemEvent(TimeStampedUUIDModel):
     payload = models.JSONField(default=dict)
     # Huella causal (Fase 57-B): condiciones → hash estable. Mismas condiciones,
     # misma huella: jamás se re-propone, sea cual sea la cadencia. Cambian las
-    # condiciones, cambia la huella y la propuesta vuelve a emitirse.
-    dedup_key = models.CharField(max_length=255, null=True, blank=True, db_index=True)
+    # condiciones, cambia la huella y la propuesta vuelve a emitirse. UNIQUE
+    # cierra la carrera check-then-create: dos procesos concurrentes no pueden
+    # duplicar la propuesta (el segundo recibe IntegrityError y lo trata como
+    # 'ya existe'). Los NULL (errores) no colisionan en Postgres.
+    dedup_key = models.CharField(max_length=255, null=True, blank=True, db_index=True, unique=True)
 
     class Meta:
         ordering = ["-created_at"]

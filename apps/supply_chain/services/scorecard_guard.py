@@ -24,6 +24,8 @@ def audit_scorecard_health() -> list[dict[str, Any]]:
 
     scorecard = build_scorecard()
     proposals: list[dict[str, Any]] = []
+    # L3: los modelos vacíos llegan normalizados como "(sin modelo)" desde
+    # build_scorecard — la entidad nunca es cadena vacía.
     for group_name in ("by_source", "by_model"):
         for entity, bucket in sorted(scorecard.get(group_name, {}).items()):
             n = bucket.get("n", 0)

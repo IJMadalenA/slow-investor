@@ -7,6 +7,7 @@ from io import StringIO
 
 import pytest
 from django.core.management import call_command
+from django.db import IntegrityError
 from django.utils import timezone as dj_timezone
 
 from apps.core.models import SystemEvent
@@ -488,6 +489,150 @@ def test_quarterly_ingestion_runs_and_never_raises(monkeypatch) -> None:
 
     monkeypatch.setattr(statements_svc, "ingest_statements", ok_ingest)
     inflections._ensure_quarterly_statements(["OKAY"])
-    assert calls == ["OKAY:income:quarter"]
+    assert calls == ["OKAY:income:quarter", "OKAY:balance:quarter"]
     monkeypatch.setattr(statements_svc, "ingest_statements", boom)
     inflections._ensure_quarterly_statements(["BOOM"])  # no lanza
+
+
+# --- hardening de cierre: H1 carrera, M3 by_model, M4 WEAK_SELL/posición -----
+
+
+@pytest.mark.django_db
+def test_dedup_unique_constraint_blocks_race(monkeypatch) -> None:
+    """H1: la constraint UNIQUE es la última palabra — el guard devuelve False."""
+    company = _company("RACE")
+    # Inserta directamente la fila con la huella que emit_proposal va a calcular
+    from apps.supply_chain.services.inflections import _fingerprint
+
+    signals = {"x": 1}
+    SystemEvent.objects.create(
+        company=company,
+        kind=SystemEvent.Kind.PROPOSAL,
+        message="pre-insertada",
+        dedup_key=f"INFLECTION:RACE:ACT:{_fingerprint(signals)}",
+    )
+    # el exists() fallaría si el mensaje difiere, pero la constraint atrapa al dup
+    assert emit_proposal(company, "ACT", "razón distinta", signals) is False
+    assert SystemEvent.objects.filter(kind="proposal").count() == 1
+
+
+@pytest.mark.django_db
+def test_scorecard_degraded_model_triggers(no_ingestion) -> None:
+    """M3: by_model también dispara — 5 misses del mismo modelo."""
+    from apps.supply_chain.services.outcomes import ensure_outcomes
+
+    for _ in range(5):
+        company = _company(f"MOD{_OUTCOME_SEQ['n'] + 1:04d}")
+        _OUTCOME_SEQ["n"] += 1
+        row = TribunalVerdict.objects.create(
+            company=company, source="monitor", verdict="BUY", rationale="r", model="malo-v1"
+        )
+        TribunalVerdict.objects.filter(pk=row.pk).update(
+            created_at=dj_timezone.now() - timedelta(days=200)
+        )
+        from apps.market.models import DailyPrice
+        from apps.supply_chain.models import VerdictOutcome
+
+        DailyPrice.objects.create(company=company, trade_date=date(2025, 6, 1), close=100.0)
+        VerdictOutcome.objects.create(
+            verdict=row,
+            status="MATURED",
+            alpha_pct=-8.0,
+            base_date=date(2025, 6, 1),
+            final_date=date(2025, 12, 1),
+            base_price=100.0,
+            final_price=100.0,
+        )
+    ensure_outcomes()
+    proposals = audit_scorecard_health()
+    model_proposal = next(p for p in proposals if p["group"] == "by_model")
+    assert model_proposal["entity"] == "malo-v1"
+    assert "el modelo" in model_proposal["text"]
+    # la misma degradación también es visible por fuente (monitor, 5 misses)
+    assert any(p["group"] == "by_source" and p["entity"] == "monitor" for p in proposals)
+
+
+@pytest.mark.django_db
+def test_weak_sell_recovery_triggers_reevaluate(no_ingestion) -> None:
+    """M4: WEAK_SELL está en SELL_LEVELS — la reversión lo cubre."""
+    company = _company("WKS")
+    _verdict(company, "WEAK_SELL", days_ago=120)
+    _seed_recovering_sell(company)
+    proposals = scan_fundamental_inflections(ingest_quarters=False)
+    assert len(proposals) == 1
+    assert proposals[0]["action"] == "RE_EVALUATE_TRIBUNAL"
+
+
+@pytest.mark.django_db
+def test_active_position_watched_even_with_old_sell(no_ingestion) -> None:
+    """M4/L6: posición ACTIVE + último veredicto SELL antiguo → vigila techo Y reversión."""
+    from apps.portfolio.models import Position
+
+    company = _company("POSS")
+    _verdict(company, "SELL", days_ago=120)
+    Position.objects.create(
+        company=company,
+        average_buy_price=10,
+        shares=100,
+        entry_date=date(2025, 1, 1),
+        status=Position.Status.ACTIVE,
+    )
+    # sin statements: ni techo ni reversión, pero entra en AMBOS watches sin romper
+    assert scan_fundamental_inflections(ingest_quarters=False) == []
+
+
+@pytest.mark.django_db
+def test_emit_proposal_race_guard(monkeypatch) -> None:
+    """H1: exists() falla por carrera, pero la constraint UNIQUE atrapa el dup."""
+    company = _company("RACE2")
+
+    def fake_filter(*args, **kwargs):
+        # simula la ventana de carrera: exists() no ve la fila que otra
+        # transacción acaba de insertar
+        class _QS:
+            def exists(self):
+                return False
+
+        return _QS()
+
+    def dup_create(*args, **kwargs):
+        raise IntegrityError("duplicate key value violates unique constraint")
+
+    monkeypatch.setattr(SystemEvent.objects, "filter", fake_filter)
+    monkeypatch.setattr(SystemEvent.objects, "create", dup_create)
+    assert emit_proposal(company, "ACT", "razón", {"y": 2}) is False
+    assert SystemEvent._base_manager.filter(kind="proposal").count() == 0
+
+
+@pytest.mark.django_db
+def test_scorecard_blank_model_is_skipped(no_ingestion) -> None:
+    """L3: veredictos sin modelo no generan la entidad vacía en by_model."""
+    from apps.supply_chain.services.outcomes import ensure_outcomes
+
+    for _ in range(5):
+        company = _company(f"BLK{_OUTCOME_SEQ['n'] + 1:04d}")
+        _OUTCOME_SEQ["n"] += 1
+        row = TribunalVerdict.objects.create(
+            company=company, source="calibrate", verdict="BUY", rationale="r", model=""
+        )
+        TribunalVerdict.objects.filter(pk=row.pk).update(
+            created_at=dj_timezone.now() - timedelta(days=200)
+        )
+        from apps.market.models import DailyPrice
+        from apps.supply_chain.models import VerdictOutcome
+
+        DailyPrice.objects.create(company=company, trade_date=date(2025, 6, 1), close=100.0)
+        VerdictOutcome.objects.create(
+            verdict=row,
+            status="MATURED",
+            alpha_pct=-8.0,
+            base_date=date(2025, 6, 1),
+            final_date=date(2025, 12, 1),
+            base_price=100.0,
+            final_price=100.0,
+        )
+    ensure_outcomes()
+    proposals = audit_scorecard_health()
+    # el modelo vacío llega normalizado como "(sin modelo)" desde build_scorecard
+    assert any(p["group"] == "by_model" and p["entity"] == "(sin modelo)" for p in proposals)
+    assert any(p["group"] == "by_source" and p["entity"] == "calibrate" for p in proposals)

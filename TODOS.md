@@ -1651,6 +1651,12 @@ Centralidad supply-chain (grafo proveedor→cliente ya en DB) + filtro calidad (
 - Prefijo DATABASE_URL= al invocar pytest ya innecesario (default en settings).
 - 932 green · ty/ruff limpios.
 
+#### Hardening review del Bloque B [DONE]
+- **H1**: `dedup_key` UNIQUE (migración core.0006) — la idempotencia ya no es TOCTOU; guard `IntegrityError` en `emit_proposal` (la constraint es la última palabra ante carreras check-then-create). Sin duplicados preexistentes en producción.
+- **M1**: ingesta trimestral completa (income + balance) — antes solo income; el inventario YoY y el D/E ahora pueden alimentarse de 10-Q.
+- **M2/L1/L2/L3/L4 documentados**: borde de 2 trimestres, N+1 de vigilancia, granularidad mixta Q/FY, "(sin modelo)" normalizado upstream (guard muerto eliminado), signals dict unificado.
+- **M3/M4/L6 cubiertos por tests**: by_model degradado dispara, WEAK_SELL en reversión, posición ACTIVE + veredicto SELL, carrera simulada.
+- 33 tests del bloque (+6) · 965 green · 100% coverage en los 3 módulos · ty/ruff limpios.
 ### Bloque B — Prudencia operativa — [DONE]
 - **`SystemEvent.dedup_key`** (migración core.0005): huella causal `grupo:entidad:acción:hash(señales)` — condiciones idénticas jamás re-proponen, cadencia irrelevante; condiciones cambian → nueva propuesta.
 - **`inflections.py`**: techo BUY (OR: margen −1.5pp en 2 trimestres 10-Q con fallback YoY anual · inventario +20% YoY con desaceleración) sobre veredictos BUY o posiciones ACTIVE → `CONSIDER_TRIM_OR_SELL`. Reversión SELL (AND estricta, >90 días: D/E<1 Y margen +2pp Y ingresos acelerando) → `RE_EVALUATE_TRIBUNAL`. Ingesta trimestral acotada del set vigilado, nunca lanza.
