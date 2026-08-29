@@ -16,10 +16,10 @@ una regla, la regla se salta: jamás se penaliza por ausencia de información.
 
 from __future__ import annotations
 
-import logging
 from datetime import date
 from typing import Any
 
+from django.db import transaction
 from django.db.models import QuerySet
 from django.utils import timezone
 
@@ -27,8 +27,6 @@ from apps.core.models import SystemEvent
 from apps.fundamentals.models import Statement
 from apps.supply_chain.models import ThesisTransition, TribunalVerdict, VerdictOutcome
 from apps.supply_chain.services.tribunal import BUY_LEVELS, SELL_LEVELS
-
-logger = logging.getLogger(__name__)
 
 # Umbrales firmados por el operador (Fase 57): corrupción material de premisas.
 MARGIN_DROP_PP = 3.0  # margen bruto cae >= 3 puntos porcentuales
@@ -77,8 +75,10 @@ def premise_snapshot(company_id: Any, as_of: date) -> dict[str, Any] | None:
         "as_of": as_of.isoformat(),
         "gross_margin": _div(data.get("total_gross_profit"), revenue),
         "debt_to_equity": _div(balance.get("total_liabilities"), balance.get("total_equity")),
-        "revenue_growth": _div((revenue or 0) - (prev_revenue or 0), prev_revenue)
-        if prev_revenue is not None
+        # Solo con ingresos presentes en AMBOS periodos: un campo ausente no es
+        # una contracción del 100% (ausencia ≠ corrupción).
+        "revenue_growth": _div(revenue - prev_revenue, prev_revenue)
+        if revenue is not None and prev_revenue is not None
         else None,
         "net_inventory": _num(balance.get("net_inventory")),
     }
@@ -162,6 +162,8 @@ def _classify(
     if verdict.verdict in SELL_LEVELS:
         # La tesis de venta no se invalida por deterioro del negocio (lo
         # confirma): se cumple si el mercado purgó la sobrevaloración.
+        # L1 (aceptado): outcomes UNMEASURABLE sin alpha quedan VIGENTE para
+        # siempre y se re-escanean a diario — skip barato, sin acción.
         if outcome.status == VerdictOutcome.Status.MATURED and outcome.alpha_pct is not None:
             if float(outcome.alpha_pct) <= 0:
                 return (
@@ -203,21 +205,24 @@ def _transition(outcome: VerdictOutcome, state: str, reason: str, evidence: dict
     """Persiste el salto (append-only + SystemEvent). False si no hay cambio o es terminal."""
     if state == outcome.thesis_state or outcome.thesis_state in TERMINAL_STATES:
         return False
-    ThesisTransition.objects.create(
-        outcome=outcome,
-        from_state=outcome.thesis_state,
-        to_state=state,
-        reason=reason,
-        evidence=evidence,
-    )
-    outcome.thesis_state = state
-    outcome.save(update_fields=["thesis_state", "updated_at"])
-    SystemEvent.objects.create(
-        company=outcome.verdict.company,
-        kind=SystemEvent.Kind.THESIS,
-        message=f"{outcome.verdict.company.ticker} {outcome.verdict.verdict}: {state} — {reason}",
-        payload={"to_state": state, **evidence},
-    )
+    with transaction.atomic():
+        ThesisTransition.objects.create(
+            outcome=outcome,
+            from_state=outcome.thesis_state,
+            to_state=state,
+            reason=reason,
+            evidence=evidence,
+        )
+        outcome.thesis_state = state
+        outcome.save(update_fields=["thesis_state", "updated_at"])
+        SystemEvent.objects.create(
+            company=outcome.verdict.company,
+            kind=SystemEvent.Kind.THESIS,
+            message=(
+                f"{outcome.verdict.company.ticker} {outcome.verdict.verdict}: {state} — {reason}"
+            ),
+            payload={"to_state": state, **evidence},
+        )
     return True
 
 
@@ -235,7 +240,9 @@ def run_causal_backtest() -> dict[str, Any]:
 
     Nunca lanza por datos sucios: un ticker sin statements o sin ancla se
     salta (queda como está). Devuelve transiciones y propuestas para el
-    reporte diario de Telegram.
+    reporte diario de Telegram. L5 (aceptado): una excepción dura (DB caída)
+    propagaría y tumbaría el scoring diario completo — la suciedad de datos
+    está blindada; el fallo de infraestructura tumba el WF entero igualmente.
     """
     today = timezone.localtime().date()
     transitions: list[dict[str, Any]] = []
@@ -244,6 +251,8 @@ def run_causal_backtest() -> dict[str, Any]:
     for outcome in causal_outcomes():
         verdict = outcome.verdict
         ticker = verdict.company.ticker
+        # L2 (aceptado): created_at es UTC-aware y .date() puede desfasar un día
+        # frente a localtime cerca de medianoche — irrelevante a granularidad FY.
         before = outcome.premise_snapshot
         if before is None:
             before = premise_snapshot(verdict.company_id, verdict.created_at.date())
@@ -264,9 +273,11 @@ def run_causal_backtest() -> dict[str, Any]:
         transitions.append(
             {"ticker": ticker, "verdict": verdict.verdict, "to_state": state, "reason": reason}
         )
+        # Propuesta one-shot: solo al transicionar a VENCIDA (anti-spam). Si el
+        # operador la pierde, persiste en SystemEvent y en el admin. El upside
+        # se reutiliza del evidence del _classify: una sola lectura del ancla.
         if state == "VENCIDA" and verdict.verdict in BUY_LEVELS:
-            anchor = fair_upside(ticker)
-            upside = float(anchor["upside_pct"]) if anchor else None
+            upside = evidence.get("upside_pct")
             if upside is not None and upside >= DOUBLING_UPSIDE_MIN:
                 proposal = (
                     f"💡 PROPUESTA · doblar posición en {ticker}: tesis VENCIDA con premisas "
@@ -289,7 +300,7 @@ def causal_text(result: dict[str, Any]) -> str:
     proposals = result.get("proposals") or []
     if not transitions and not proposals:
         return ""
-    icon = {"CUMPLIDA": "📗", "INVALIDADA": "📕", "VENCIDA": "🕰", "VIGENTE": "🧭"}
+    icon = {"CUMPLIDA": "📗", "INVALIDADA": "📕", "VENCIDA": "🕰"}
     lines = [f"🧠 BACKTEST CAUSAL — {len(transitions)} transición(es)"]
     for t in transitions[:10]:
         lines.append(

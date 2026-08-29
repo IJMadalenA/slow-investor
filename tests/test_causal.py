@@ -717,3 +717,84 @@ def test_financial_sic_skips_debt_rules() -> None:
     before, after = _premise(de=10.0), _premise(de=11.2)
     assert deterioration(before, after, bank) == []
     assert deterioration(before, after, None) != []  # sin SIC conocido: la regla aplica
+
+
+# --- hardening review: H1 (historia indestructible) + H2 (dato ausente) ------
+
+
+@pytest.mark.django_db
+def test_deleting_company_preserves_system_events() -> None:
+    """H1: borrar la empresa NO borra la historia del evento (SET_NULL).
+
+    La cadena verdict→outcome→transition es PROTECT (ver test siguiente), así
+    que el SET_NULL se ejercita con un evento directo sobre la empresa.
+    """
+    company = _company()
+    SystemEvent.objects.create(
+        company=company,
+        kind=SystemEvent.Kind.ERROR,
+        message="evento de auditoría",
+        payload={},
+    )
+    company.delete()
+    event = SystemEvent.objects.filter(kind="error").first()
+    assert event is not None
+    assert event.company is None
+
+
+@pytest.mark.django_db
+def test_deleting_outcome_with_transitions_is_protected(monkeypatch) -> None:
+    """H1: la tesis con historia no se puede borrar por accidente (PROTECT)."""
+    from django.db.models import ProtectedError
+
+    _anchor(monkeypatch, upside=-2.0)
+    company = _company()
+    _statements(
+        company,
+        period_end=date(2024, 12, 31),
+        revenue=1_000.0,
+        gross=400.0,
+        liabilities=500.0,
+        equity=1_000.0,
+    )
+    verdict = _verdict(company, "BUY", days_ago=300)
+    outcome = _outcome(verdict, alpha_pct=1.0, premise=_premise())
+    run_causal_backtest()
+    assert ThesisTransition.objects.count() == 1
+    with pytest.raises(ProtectedError):
+        outcome.delete()
+
+
+@pytest.mark.django_db
+def test_missing_revenue_does_not_fabricate_contraction() -> None:
+    """H2: total_revenue ausente en el statement actual NO es contracción -100%."""
+    from apps.supply_chain.services.causal import premise_snapshot
+
+    company = _company()
+    _statement(
+        company,
+        "income",
+        date(2023, 12, 31),
+        {"total_revenue": 1_000.0, "total_gross_profit": 400.0},
+    )
+    # Statement actual sin total_revenue (dato ausente, no cero).
+    _statement(company, "income", date(2024, 12, 31), {"total_gross_profit": 380.0})
+    snapshot = premise_snapshot(company.id, date(2025, 6, 1))
+    assert snapshot is not None
+    assert snapshot["revenue_growth"] is None
+
+
+@pytest.mark.django_db
+def test_proposal_reuses_single_anchor_reading(monkeypatch) -> None:
+    """M2: el upside de la propuesta viene del evidence del _classify (una lectura)."""
+    from apps.supply_chain.services.causal import _classify
+
+    company = _company()
+    verdict = _verdict(company, "BUY", days_ago=300)
+    outcome = _outcome(verdict, status="MATURED", alpha_pct=-1.0)
+    outcome.thesis_state = "VIGENTE"
+    before, after = _premise(), _premise()
+    _anchor(monkeypatch, upside=40.0)
+    state, _, evidence = _classify(outcome, verdict, before, after)
+    assert state == "VENCIDA"
+    assert evidence["upside_pct"] == pytest.approx(40.0)

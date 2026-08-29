@@ -48,7 +48,7 @@ class SystemEvent(TimeStampedUUIDModel):
 
     company = models.ForeignKey(
         "filings.Company",
-        on_delete=models.CASCADE,
+        on_delete=models.SET_NULL,
         related_name="system_events",
         null=True,
         blank=True,

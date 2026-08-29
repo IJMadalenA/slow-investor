@@ -76,7 +76,8 @@ def ensure_data(request, ticker: str) -> EnsureDataOut:
 @router.post("/alerts/error")
 def error_alert(request, payload: ErrorAlertIn) -> dict:
     """Error de workflow n8n (F56.e.9/F57): persiste en SystemEvent (auditoría
-    incluso sin Telegram) y envía por Telegram."""
+    incluso sin Telegram) y envía por Telegram. L3 (aceptado): sin autenticación,
+    como el resto de la API — superficie LAN-only, payload acotado."""
     from apps.core.models import SystemEvent
     from apps.core.services.alerts import send_telegram_alert
 

@@ -157,7 +157,9 @@ class ThesisTransition(TimeStampedUUIDModel):
     """
 
     outcome = models.ForeignKey(
-        VerdictOutcome, on_delete=models.CASCADE, related_name="transitions"
+        VerdictOutcome,
+        on_delete=models.PROTECT,
+        related_name="transitions",
     )
     from_state = models.CharField(max_length=16)
     to_state = models.CharField(max_length=16)
