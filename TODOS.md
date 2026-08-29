@@ -1638,5 +1638,18 @@ Centralidad supply-chain (grafo proveedor→cliente ya en DB) + filtro calidad (
 - **M1**: fallback `dei_shares_outstanding` (SEC) documentado en `passes_substance` + test mockeado. **M2**: REJECTED terminal documentado con remedio del operador (borrar fila del admin → re-encola). **M3**: logger en discovery.py.
 - **Gates**: 932 green · discovery.py y comando 100% coverage · ty/ruff limpios · smoke real: fusiones y ambigüedades reales detectadas (sk hynix 2 matches → ambiguo; unnamed suppliers 3 → ambiguo).
 
+#### Documentación H2 + aislamiento de tests [DONE]
+- **docs/descubrimiento.md**: referencia completa del motor — pipeline, fórmula del
+  discovery_score con ejemplos, lógica del top-5 semanal (consulta viva + tier congelado
+  en SystemEvent), guía de retoque (qué constante tocar para qué), techos y vías de escala.
+  Tie-break añadido a weekly_top_ids (-created_at) para determinismo total.
+- **docs/tests.md + guard de aislamiento**: verificado que los tests corren en
+  test_slow_investor (pytest-django, settings/test). TEST.NAME explícito en
+  config/settings/test.py + guard en conftest.py que aborta la suite si la DB de tests
+  resuelta coincide con la real. Corregido el registro: el incidente "TSTFN" fue un bug
+  del código (ya arreglado), no contaminación — el aislamiento existía; ahora explícito.
+- Prefijo DATABASE_URL= al invocar pytest ya innecesario (default en settings).
+- 932 green · ty/ruff limpios.
+
 ### Bloque B — Prudencia operativa — [PENDING]
 Monitor de inflexiones XBRL (múltiplos vs crecimiento, márgenes secuenciales, inventario) + lazo de feedback no vinculante (propuestas SystemEvent + Telegram; el operador retiene la soberanía).
