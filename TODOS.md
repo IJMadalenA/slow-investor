@@ -1625,5 +1625,12 @@ Trades incrusta un widget con 213 políticos y su `countTrades` histórico
 ### Bloque C — Radar de cuellos de botella — [PENDING]
 Centralidad supply-chain (grafo proveedor→cliente ya en DB) + filtro calidad (FCF>8%, D/E<1) + ruido mediático SearXNG → DiscoveryQueue → Tribunal 3-5 empresas/semana.
 
+### Bloque C — Radar de cuellos de botella — [DONE]
+- **`DiscoveryQueue`** (OneToOne por empresa, idempotente): supplier_name, centrality_score, noise_score, status PENDING/EVALUATED/REJECTED, detail JSON, processed_at. Migración 0010.
+- **`discovery.py`**: centralidad (in-degree ≥2 clientes DISTINCTOS por proveedor normalizado — una query, agrupación local, sin N+1) → resolución nombre→ticker (exacto + contains bidireccional, solo unívocos) → sustancia (FCF>8%, D/E<1, mcap≤$50B, SIC financiero excluido; reuso `_db_metrics`) → higiene (veredicto <180d, IngestionBlock) → ruido SearXNG (≥4/7 titulares = descartado).
+- **`process_discovery_queue --limit N`** (cap duro 5, orden -centrality): `evaluate_and_record(source="discovery")` — veredicto emitido → EVALUATED + SystemEvent DISCOVERY; fallo técnico → REJECTED. Telegram batch "🕵️ DESCUBRIMIENTO".
+- **Realidad del corpus (verificada)**: 0 grupos centrales hoy — los 29 mentions provienen de extracciones repetidas de ~33 empresas; cada proveedor tiene 1 cliente distinto. El radar se enciende al crecer el corpus (ingesta diaria del universo). Funciona como debe: no fabrica cuellos de botella.
+- **Gates**: 923 green · discovery.py y comando 100% coverage · ty/ruff limpios.
+
 ### Bloque B — Prudencia operativa — [PENDING]
 Monitor de inflexiones XBRL (múltiplos vs crecimiento, márgenes secuenciales, inventario) + lazo de feedback no vinculante (propuestas SystemEvent + Telegram; el operador retiene la soberanía).

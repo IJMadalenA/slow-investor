@@ -171,3 +171,34 @@ class ThesisTransition(TimeStampedUUIDModel):
 
     def __str__(self) -> str:
         return f"{self.outcome.verdict.company.ticker} {self.from_state}→{self.to_state}"
+
+
+class DiscoveryQueue(TimeStampedUUIDModel):
+    """Cola de descubrimiento proactivo (Fase 57, Bloque C).
+
+    Empresas que el radar de centralidad encontró como cuellos de botella
+    sistémicos (proveedor de múltiples clientes) con fundamentales sólidos y
+    bajo ruido mediático. Idempotente por empresa (OneToOne): re-escanear el
+    grafo jamás duplica ni re-encola.
+    """
+
+    class Status(models.TextChoices):
+        PENDING = "PENDING"  # en cola, pendiente de deliberación del Tribunal
+        EVALUATED = "EVALUATED"  # el Tribunal emitió veredicto (cualquiera)
+        REJECTED = "REJECTED"  # fallo técnico: ingesta o Tribunal fallaron
+
+    company = models.OneToOneField(
+        "filings.Company", on_delete=models.CASCADE, related_name="discovery_queue_entry"
+    )
+    supplier_name = models.CharField(max_length=255)
+    centrality_score = models.PositiveSmallIntegerField()
+    noise_score = models.PositiveSmallIntegerField(default=0)
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.PENDING)
+    detail = models.JSONField(default=dict)
+    processed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-centrality_score", "-created_at"]
+
+    def __str__(self) -> str:
+        return f"{self.company.ticker} [{self.status}] centralidad={self.centrality_score}"

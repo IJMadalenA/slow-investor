@@ -8,6 +8,7 @@ from unfold.decorators import display
 from apps.core.admin import ReadOnlyModelAdmin
 from apps.supply_chain.models import (
     CustomerMention,
+    DiscoveryQueue,
     Extraction,
     RiskMention,
     SupplierMention,
@@ -184,3 +185,22 @@ class ThesisTransitionAdmin(ReadOnlyModelAdmin):
     @display(description="Ticker", ordering="outcome__verdict__company__ticker")
     def company_ticker(self, obj: ThesisTransition) -> str:
         return obj.outcome.verdict.company.ticker
+
+
+@admin.register(DiscoveryQueue)
+class DiscoveryQueueAdmin(ReadOnlyModelAdmin):
+    list_display = (
+        "company_ticker",
+        "supplier_name",
+        "centrality_score",
+        "noise_score",
+        "status",
+        "processed_at",
+    )
+    list_filter = ("status",)
+    search_fields = ("company__ticker", "supplier_name")
+    ordering = ("-centrality_score", "-created_at")
+
+    @display(description="Ticker", ordering="company__ticker")
+    def company_ticker(self, obj: DiscoveryQueue) -> str:
+        return obj.company.ticker
