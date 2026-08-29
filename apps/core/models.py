@@ -56,6 +56,10 @@ class SystemEvent(TimeStampedUUIDModel):
     kind = models.CharField(max_length=16, choices=Kind.choices)
     message = models.TextField()
     payload = models.JSONField(default=dict)
+    # Huella causal (Fase 57-B): condiciones → hash estable. Mismas condiciones,
+    # misma huella: jamás se re-propone, sea cual sea la cadencia. Cambian las
+    # condiciones, cambia la huella y la propuesta vuelve a emitirse.
+    dedup_key = models.CharField(max_length=255, null=True, blank=True, db_index=True)
 
     class Meta:
         ordering = ["-created_at"]
