@@ -1615,6 +1615,13 @@ Trades incrusta un widget con 213 políticos y su `countTrades` histórico
 - **Primera clasificación real**: CAT/WMT/UNH → INVALIDADA (D/E sobre línea roja); 4 transiciones, 0 propuestas.
 - **Gates**: 901 tests green · coverage causal.py 100% · ty/ruff limpios.
 
+#### Hardening review del Bloque A [DONE] (506567c)
+- **H1**: FKs de auditoría no destructibles — `SystemEvent.company` SET_NULL, `ThesisTransition.outcome` PROTECT (la cadena verdict→outcome→transición protege la historia completa hasta Company).
+- **H2**: `total_revenue` ausente ya no fabrica contracción -100% (ausencia ≠ corrupción) — guard en `premise_snapshot`.
+- **M1**: `_transition` atómico (`transaction.atomic`). **M2**: propuesta reutiliza el `upside_pct` del evidence (una sola lectura del ancla; one-shot documentado).
+- **L1-L6 documentados en código** como riesgos aceptados (UNMEASURABLE, off-by-one UTC, endpoint sin auth LAN, fallo duro propagaría, icono muerto eliminado).
+- 4 tests nuevos (SET_NULL, PROTECT, revenue ausente, single anchor reading) · 905 green · causal.py 100% · migraciones 0004/0009 aplicadas.
+
 ### Bloque C — Radar de cuellos de botella — [PENDING]
 Centralidad supply-chain (grafo proveedor→cliente ya en DB) + filtro calidad (FCF>8%, D/E<1) + ruido mediático SearXNG → DiscoveryQueue → Tribunal 3-5 empresas/semana.
 
