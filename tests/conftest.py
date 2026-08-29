@@ -12,6 +12,26 @@ if TYPE_CHECKING:
     from django.contrib.auth.models import User
 
 
+def pytest_configure(config: pytest.Config) -> None:
+    """Guard de aislamiento: los tests jamás deben apuntar a la DB real.
+
+    pytest-django crea una DB `test_` separada; este guard falla al arranque
+    si la configuración (TEST.NAME o DATABASE_URL) dejara los tests mirando
+    a la misma DB que desarrollo/producción. Más vale un arranque roto que
+    una suite escribiendo sobre datos reales.
+    """
+    from django.conf import settings
+
+    db = settings.DATABASES["default"]
+    test_name = db.get("TEST", {}).get("NAME") or f"test_{db['NAME']}"
+    if test_name == db["NAME"]:
+        pytest.exit(
+            f"riesgo de aislamiento roto: la DB de tests ({test_name}) es la misma "
+            "que la de desarrollo/producción. Revisa config/settings/test.py.",
+            returncode=1,
+        )
+
+
 @pytest.fixture
 def admin_user(db) -> User:
     from django.contrib.auth.models import User

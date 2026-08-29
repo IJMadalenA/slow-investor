@@ -320,7 +320,9 @@ def weekly_top_ids() -> set[Any]:
     week_ago = timezone.now() - timedelta(days=7)
     rows = DiscoveryQueue.objects.filter(
         status=DiscoveryQueue.Status.EVALUATED, processed_at__gte=week_ago
-    ).order_by("-discovery_score", "-centrality_score", "-processed_at")[:WEEKLY_TOP_N]
+    ).order_by("-discovery_score", "-centrality_score", "-processed_at", "-created_at")[
+        :WEEKLY_TOP_N
+    ]
     return {row.id for row in rows}
 
 
