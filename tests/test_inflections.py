@@ -636,3 +636,14 @@ def test_scorecard_blank_model_is_skipped(no_ingestion) -> None:
     # el modelo vacío llega normalizado como "(sin modelo)" desde build_scorecard
     assert any(p["group"] == "by_model" and p["entity"] == "(sin modelo)" for p in proposals)
     assert any(p["group"] == "by_source" and p["entity"] == "calibrate" for p in proposals)
+
+
+def test_fingerprint_tolerates_measurement_noise() -> None:
+    """Auditoría F57: re-ingesta que mueve el ratio ±1pp es la misma condición."""
+    from apps.supply_chain.services.inflections import _fingerprint
+
+    base = {"granularity": "FY", "inventory_yoy": 1.12, "growth_series": [0.05, 0.04]}
+    noisy = {"granularity": "FY", "inventory_yoy": 1.11, "growth_series": [0.051, 0.042]}
+    assert _fingerprint(base) == _fingerprint(noisy)
+    worse = {"granularity": "FY", "inventory_yoy": 1.21, "growth_series": [0.05, 0.04]}
+    assert _fingerprint(base) != _fingerprint(worse)  # cambio material sí re-alerta

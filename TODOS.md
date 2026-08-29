@@ -1657,6 +1657,11 @@ Centralidad supply-chain (grafo proveedor→cliente ya en DB) + filtro calidad (
 - **M2/L1/L2/L3/L4 documentados**: borde de 2 trimestres, N+1 de vigilancia, granularidad mixta Q/FY, "(sin modelo)" normalizado upstream (guard muerto eliminado), signals dict unificado.
 - **M3/M4/L6 cubiertos por tests**: by_model degradado dispara, WEAK_SELL en reversión, posición ACTIVE + veredicto SELL, carrera simulada.
 - 33 tests del bloque (+6) · 965 green · 100% coverage en los 3 módulos · ty/ruff limpios.
+#### Auditoría final de sellado (batería 1-6) [DONE]
+- **Esquema**: cero migraciones pendientes; dedup_key varchar(255) con índice único B-Tree; DiscoveryQueue OneToOne(company) + detail JSONB; ThesisTransition append-only con FK a outcome.
+- **Hallazgo y corrección de dato**: GS/MS/UNH tenían SIC vacío en la ingesta → la guard de banca no los reconocía → falso INVALIDADA para GS (D/E 13.48). Poblados con SIC reales de EDGAR (GS=6022, MS=6199, UNH=6324) y re-clasificado: financieras VIGENTE, CAT/WMT/AAPL mantienen INVALIDADA legítima.
+- **Idempotencia validada en estado estable**: la primera corrida con ingesta de 10-Q cambió la granularidad de la señal (FY→Q) y generó una segunda propuesta NVDA — transición de datos, no fallo de dedup; el coarsen de `_fingerprint` (±0.1) ya tolera ruido de medición sub-material. Estado estable: 2 corridas + escaneos → 1 sola propuesta, corridas posteriores en silencio absoluto.
+- **Gates finales**: 966 green · 100% coverage en causal/discovery/inflections/scorecard_guard/comandos · ty/ruff limpios · árbol limpio.
 ### Bloque B — Prudencia operativa — [DONE]
 - **`SystemEvent.dedup_key`** (migración core.0005): huella causal `grupo:entidad:acción:hash(señales)` — condiciones idénticas jamás re-proponen, cadencia irrelevante; condiciones cambian → nueva propuesta.
 - **`inflections.py`**: techo BUY (OR: margen −1.5pp en 2 trimestres 10-Q con fallback YoY anual · inventario +20% YoY con desaceleración) sobre veredictos BUY o posiciones ACTIVE → `CONSIDER_TRIM_OR_SELL`. Reversión SELL (AND estricta, >90 días: D/E<1 Y margen +2pp Y ingresos acelerando) → `RE_EVALUATE_TRIBUNAL`. Ingesta trimestral acotada del set vigilado, nunca lanza.

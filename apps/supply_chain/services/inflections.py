@@ -51,9 +51,25 @@ def _div(numerator: Any, denominator: Any) -> float | None:
     return float(numerator) / float(denominator)
 
 
+def _coarsen(value: Any) -> Any:
+    """Tolera ruido de medición en la huella: floats a 1 decimal, recursivo.
+
+    Un ratio de inventario que pasa de 1.12 a 1.11 (re-ingesta de SEC) es la
+    MISMA condición causal, no una nueva. La medición exacta queda en el
+    payload del evento; la huella solo distingue cambios materiales.
+    """
+    if isinstance(value, float):
+        return round(value, 1)
+    if isinstance(value, dict):
+        return {k: _coarsen(v) for k, v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_coarsen(v) for v in value]
+    return value
+
+
 def _fingerprint(signals: dict[str, Any]) -> str:
-    """Hash estable de las condiciones: mismo mundo, misma huella."""
-    canonical = json.dumps(signals, sort_keys=True, default=str)
+    """Hash estable de las condiciones (coarsenadas): mismo mundo, misma huella."""
+    canonical = json.dumps(_coarsen(signals), sort_keys=True, default=str)
     return hashlib.sha1(canonical.encode()).hexdigest()[:12]
 
 
