@@ -1603,3 +1603,20 @@ Trades incrusta un widget con 213 políticos y su `countTrades` histórico
   (Pelosi duplicada), flag `failed` sin inicializar, matcher de entry por
   close más cercano (lección 56.b re-aplicada), trade_date/paginator.
 
+
+## 32. Fase 57: Epistemología del Veredicto y Descubrimiento Proactivo
+
+### Bloque A — Causalidad teleológica del veredicto — [DONE] (799b058)
+- **Máquina de estados**: `VerdictOutcome.thesis_state` (VIGENTE/CUMPLIDA/VENCIDA/INVALIDADA) + `premise_snapshot` retroactivo (statements datados `period_end <= veredicto`, sin backfill). `Status` de precios intacto — dimensiones distintas.
+- **`ThesisTransition`** append-only (jamás UPDATE) + **`SystemEvent`** en core (kind: thesis/score/error/proposal/discovery) como registro auditable único.
+- **`causal.py`**: backtest causal determinista. INVALIDADA: margen bruto -3pp, D/E +0.5 o >1.5, ingresos -5%, inventario +30% (reglas D/E excluidas para SIC financiero — JPM 11x es banca, no corrupción). CUMPLIDA: precio cruza fair_value (convergencia con el valor intrínseco). VENCIDA: premisas intactas + horizonte vencido; con upside ≥25% → SystemEvent PROPOSAL "doblar posición" (nunca ejecución automática).
+- **Integración**: `run_daily_scoring()` (WF 06) corre causal tras medir precios; mensaje Telegram combinado. `/alerts/error` persiste en SystemEvent antes de Telegram (auditoría sin token).
+- **Admin**: SystemEventAdmin + ThesisTransitionAdmin (ReadOnly).
+- **Primera clasificación real**: CAT/WMT/UNH → INVALIDADA (D/E sobre línea roja); 4 transiciones, 0 propuestas.
+- **Gates**: 901 tests green · coverage causal.py 100% · ty/ruff limpios.
+
+### Bloque C — Radar de cuellos de botella — [PENDING]
+Centralidad supply-chain (grafo proveedor→cliente ya en DB) + filtro calidad (FCF>8%, D/E<1) + ruido mediático SearXNG → DiscoveryQueue → Tribunal 3-5 empresas/semana.
+
+### Bloque B — Prudencia operativa — [PENDING]
+Monitor de inflexiones XBRL (múltiplos vs crecimiento, márgenes secuenciales, inventario) + lazo de feedback no vinculante (propuestas SystemEvent + Telegram; el operador retiene la soberanía).
