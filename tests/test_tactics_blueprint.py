@@ -1,0 +1,313 @@
+"""Tests del motor de ejecución táctica (Fase 58): orquestador de blueprints."""
+
+from __future__ import annotations
+
+from decimal import Decimal
+
+import pytest
+from django.test.utils import override_settings
+
+from apps.core.models import SystemEvent
+from apps.filings.models import Company
+from apps.market.models import DailyPrice
+from apps.supply_chain.models import TribunalVerdict, VerdictOutcome
+from apps.supply_chain.services.tribunal import TribunalResult
+from apps.supply_chain.services.verdict_store import record_verdict
+from apps.tactics.models import TradeBlueprint
+from apps.tactics.services import blueprint as mod
+
+D = Decimal
+
+# --- fixtures ---------------------------------------------------------------
+
+
+@pytest.fixture
+def company(db) -> Company:
+    return Company.objects.create(ticker="TACT", sic="3571")
+
+
+@pytest.fixture
+def outcome(company: Company) -> VerdictOutcome:
+    record_verdict(
+        TribunalResult(
+            ticker="TACT",
+            quant="q",
+            supply="s",
+            geopolitical="g",
+            devil="d",
+            verdict="BUY",
+            rationale="sentencia",
+            model="test-model",
+        ),
+        source="hunt",
+    )
+    verdict = TribunalVerdict.objects.get(company=company)
+    return VerdictOutcome.objects.create(verdict=verdict, thesis_state="VIGENTE")
+
+
+@pytest.fixture
+def prices(company: Company) -> None:
+    """16 velas ascendentes con cierre final 100.00: ATR y entrada definidos."""
+    for i in range(16):
+        base = 90.0 + i
+        DailyPrice.objects.create(
+            company=company,
+            trade_date=f"2026-08-{10 + i:02d}",
+            open=base,
+            high=base + 2.0,
+            low=base - 1.0,
+            close=base + 1.0,
+            volume=1000,
+        )
+
+
+@pytest.fixture
+def fair_value_ok(monkeypatch):
+    """Ancla fundamental estable: fair_price 120.00 (techo por encima del TP)."""
+    monkeypatch.setattr(mod, "fair_value_fn", lambda ticker: {"fair_price": 120.0, "warnings": []})
+
+
+@pytest.fixture(autouse=True)
+def nominal_equity(settings):
+    settings.TACTICAL_NOMINAL_EQUITY = 10000
+
+
+# --- equity base ------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_equity_falls_back_to_nominal(db) -> None:
+    equity, source = mod.equity_base()
+    assert equity == D("10000.00")
+    assert source == "nominal"
+
+
+@pytest.mark.django_db
+def test_equity_without_any_base_is_zero(db) -> None:
+    with override_settings(TACTICAL_NOMINAL_EQUITY=0):
+        equity, source = mod.equity_base()
+    assert equity == D("0")
+    assert source == "ninguna"
+
+
+@pytest.mark.django_db
+def test_equity_uses_active_positions(company: Company, prices) -> None:
+    from apps.portfolio.models import Position
+
+    Position.objects.create(
+        company=company,
+        average_buy_price=D("50.0000"),
+        shares=D("10.0000"),
+        entry_date="2026-08-25",
+    )
+    equity, source = mod.equity_base()
+    assert source == "cartera"
+    assert equity == D("1060.00")  # 10 x 106.00 (último cierre)
+
+
+# --- heat -------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_heat_sums_live_blueprints_only(company: Company, outcome: VerdictOutcome) -> None:
+    TradeBlueprint.objects.create(
+        outcome=outcome,
+        atr_value=D("2.5000"),
+        atr_period=14,
+        atr_multiple=D("2.00"),
+        entry_price=D("100.0000"),
+        fair_value_price=D("120.0000"),
+        equity_value=D("10000.00"),
+        risk_pct=D("1.00"),
+        sl_price=D("95.0000"),
+        stop_distance=D("5.0000"),
+        tp_price=D("107.5000"),
+        shares=5,
+        capital_at_risk=D("25.00"),
+        position_value=D("500.00"),
+        limit_price=D("100.0000"),
+        oco_spec={},
+    )
+    assert mod.heat_used() == D("25.00")
+    TradeBlueprint.objects.update(order_status=TradeBlueprint.OrderStatus.CANCELLED)
+    assert mod.heat_used() == D("0")
+
+
+# --- generación -------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_happy_path_creates_generated_blueprint(
+    company: Company, outcome: VerdictOutcome, prices, fair_value_ok
+) -> None:
+    bp = mod.generate_blueprint(outcome)
+    assert bp is not None
+    assert bp.status == TradeBlueprint.Status.GENERATED
+    assert bp.entry_price == D("106.0000")
+    assert bp.shares >= 1
+    assert bp.sl_price < bp.entry_price
+    assert bp.tp_price <= bp.fair_value_price
+    assert bp.tp_price >= bp.entry_price
+    assert bp.entry_tif == "DAY"
+    assert bp.oco_tif == "GTC"
+    assert bp.oco_spec["stop_leg"]["tif"] == "GTC"
+    assert bp.oco_spec["limit_leg"]["tif"] == "GTC"
+    assert bp.oco_spec["stop_leg"]["stop_price"] == str(bp.sl_price)
+    assert SystemEvent.objects.filter(
+        kind="tactics", dedup_key__startswith="TACTICS:TACT:GENERATED"
+    ).exists()
+
+
+@pytest.mark.django_db
+def test_generation_is_idempotent_by_dedup(outcome: VerdictOutcome, prices, fair_value_ok) -> None:
+    mod.generate_blueprint(outcome)
+    mod.generate_blueprint(outcome)
+    assert SystemEvent.objects.filter(kind="tactics", dedup_key__contains="GENERATED").count() == 1
+
+
+@pytest.mark.django_db
+def test_abort_without_fair_value_records_event(
+    company: Company, outcome: VerdictOutcome, prices
+) -> None:
+    """Doctrina: sin ancla fundamental no hay fila, solo un evento de aborto."""
+    bp = mod.generate_blueprint(outcome)
+    assert bp is None
+    assert not TradeBlueprint.objects.exists()
+    abort_event = SystemEvent.objects.filter(kind="tactics", dedup_key__contains="ABORT").first()
+    assert abort_event is not None
+    assert "sin ancla fundamental" in abort_event.message
+
+
+@pytest.mark.django_db
+def test_abort_without_prices(company: Company, outcome: VerdictOutcome, fair_value_ok) -> None:
+    assert mod.generate_blueprint(outcome) is None
+    assert not TradeBlueprint.objects.exists()
+
+
+@pytest.mark.django_db
+def test_engine_skips_existing_and_marks_stale(
+    company: Company, outcome: VerdictOutcome, prices, fair_value_ok
+) -> None:
+    bp = mod.generate_blueprint(outcome)
+    assert bp is not None
+    result = mod.run_blueprint_engine()
+    assert result["generated"] == 0
+    assert result["skipped"] == 1
+    # la tesis muere → el blueprint se marca STALE, la póliza no se negocia
+    outcome.thesis_state = VerdictOutcome.ThesisState.INVALIDADA
+    outcome.save(update_fields=["thesis_state"])
+    result = mod.run_blueprint_engine()
+    bp.refresh_from_db()
+    assert bp.status == TradeBlueprint.Status.STALE
+    assert result["stale"] == 1
+
+
+@pytest.mark.django_db
+def test_heat_block_aborts_new_generation(
+    company: Company, outcome: VerdictOutcome, prices, fair_value_ok
+) -> None:
+    bp = mod.generate_blueprint(outcome)
+    assert bp is not None
+    # llenar el calor hasta el techo con un segundo blueprint (otra empresa)
+    other = Company.objects.create(ticker="HOTX", sic="3571")
+    record_verdict(
+        TribunalResult(
+            ticker="HOTX",
+            quant="q",
+            supply="s",
+            geopolitical="g",
+            devil="d",
+            verdict="BUY",
+            rationale="r",
+            model="m",
+        ),
+        source="hunt",
+    )
+    verdict = TribunalVerdict.objects.get(company=other)
+    out2 = VerdictOutcome.objects.create(verdict=verdict, thesis_state="VIGENTE")
+    for i in range(16):
+        base = 90.0 + i
+        DailyPrice.objects.create(
+            company=other,
+            trade_date=f"2026-08-{10 + i:02d}",
+            open=base,
+            high=base + 2.0,
+            low=base - 1.0,
+            close=base + 1.0,
+            volume=1000,
+        )
+    with override_settings(TACTICAL_NOMINAL_EQUITY=100):
+        # heat restante: 10000*6% ya consumido por el primer blueprint (riesgo alto
+        # relativo a un equity de 100) → aborto por calor
+        assert mod.generate_blueprint(out2) is None
+        assert (
+            SystemEvent.objects.filter(kind="tactics", dedup_key__contains="ABORT")
+            .filter(message__contains="calor de cartera")
+            .exists()
+        )
+
+
+@pytest.mark.django_db
+def test_engine_queries_bounded(
+    company: Company,
+    outcome: VerdictOutcome,
+    prices,
+    fair_value_ok,
+    django_assert_max_num_queries,
+) -> None:
+    """Una corrida para 1 empresa mantiene las queries acotadas (sin N+1 por campo)."""
+    with django_assert_max_num_queries(40):
+        mod.run_blueprint_engine()
+
+
+@pytest.mark.django_db
+def test_abort_without_enough_prices_for_atr(
+    company: Company, outcome: VerdictOutcome, fair_value_ok
+) -> None:
+    """Menos de period+1 velas: sin ATR no hay aproximación ni operación."""
+    for i in range(10):
+        base = 90.0 + i
+        DailyPrice.objects.create(
+            company=company,
+            trade_date=f"2026-08-{10 + i:02d}",
+            open=base,
+            high=base + 2.0,
+            low=base - 1.0,
+            close=base + 1.0,
+            volume=1000,
+        )
+    assert mod.generate_blueprint(outcome) is None
+    assert (
+        SystemEvent.objects.filter(kind="tactics", dedup_key__contains="ABORT")
+        .filter(message__contains="sin ATR")
+        .exists()
+    )
+
+
+@pytest.mark.django_db
+def test_abort_without_equity_base(
+    company: Company, outcome: VerdictOutcome, prices, fair_value_ok
+) -> None:
+    with override_settings(TACTICAL_NOMINAL_EQUITY=0):
+        assert mod.generate_blueprint(outcome) is None
+    assert (
+        SystemEvent.objects.filter(kind="tactics", dedup_key__contains="ABORT")
+        .filter(message__contains="sin equity base")
+        .exists()
+    )
+
+
+@pytest.mark.django_db
+def test_event_dedup_race_guard(outcome: VerdictOutcome) -> None:
+    """La constraint UNIQUE es la última palabra: re-intento idéntico no duplica."""
+    parts = {"ticker": "TACT"}
+    mod._record_event("ABORT", "TACT", "motivo", parts)
+    mod._record_event("ABORT", "TACT", "motivo", parts)
+    assert SystemEvent.objects.filter(kind="tactics").count() == 1
+
+
+@pytest.mark.django_db
+def test_engine_counts_aborts(company: Company, outcome: VerdictOutcome, prices) -> None:
+    """Sin ancla fundamental: la corrida cuenta el aborto, no fabrica filas."""
+    result = mod.run_blueprint_engine()
+    assert result == {"stale": 0, "generated": 0, "aborted": 1, "skipped": 0}

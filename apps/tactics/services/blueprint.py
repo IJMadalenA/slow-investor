@@ -1,0 +1,267 @@
+"""Motor de ejecución táctica (Fase 58): del veredicto a la póliza Risk-First.
+
+Orquestador delgado: compone medición (ATR), matemática pura (sizing) y
+anclas existentes (fair_value, cap por nivel) para materializar veredictos
+BUY vigentes en especificaciones de orden LIMIT + OCO. Jamás altera la tesis:
+si la epistemología (Fase 57) invalida la premisa, el blueprint muere (STALE).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from decimal import Decimal
+from typing import Any
+
+from django.conf import settings
+from django.db import IntegrityError, transaction
+
+from apps.core.models import SystemEvent
+from apps.filings.models import Company
+from apps.market.models import DailyPrice
+from apps.market.services.fair_value import fair_value as fair_value_fn
+from apps.market.services.prices import latest_price
+from apps.portfolio.models import Position
+from apps.portfolio.services.proposal import level_cap_pct
+from apps.supply_chain.models import VerdictOutcome
+from apps.supply_chain.services.tribunal import BUY_LEVELS
+from apps.tactics.models import TradeBlueprint
+from apps.tactics.services import atr as atr_svc
+from apps.tactics.services import sizing as sizing_svc
+from apps.tactics.services.sizing import ATR_MULTIPLE, ATR_PERIOD, RISK_PCT
+
+_DEAD_BLUEPRINT_ORDER_STATUS = (
+    TradeBlueprint.OrderStatus.CANCELLED,
+    TradeBlueprint.OrderStatus.REJECTED,
+)
+
+
+def equity_base() -> tuple[Decimal, str]:
+    """Equity operable: cartera activa valorada a último cierre, o nominal.
+
+    Fallback firmado (Fase 58): settings.TACTICAL_NOMINAL_EQUITY cuando la
+    cartera en DB está vacía. Devuelve (equity, fuente).
+    """
+    total = 0.0
+    for position in Position.objects.filter(status=Position.Status.ACTIVE).select_related(
+        "company"
+    ):
+        row = latest_price(position.company.ticker)
+        close = (
+            float(row.close)
+            if row is not None and row.close is not None and row.close > 0
+            else float(position.average_buy_price)
+        )
+        total += float(position.shares) * close
+    if total > 0:
+        return Decimal(str(round(total, 2))), "cartera"
+    nominal = Decimal(str(getattr(settings, "TACTICAL_NOMINAL_EQUITY", 0)))
+    if nominal > 0:
+        return nominal, "nominal"
+    return Decimal("0"), "ninguna"
+
+
+def heat_used() -> Decimal:
+    """Riesgo abierto total: capital en riesgo de blueprints vivos.
+
+    Vivos = GENERATED sin order_status cancelado ni rechazado. ponytail: los
+    FILLED retienen su riesgo hasta que el operador cierre o la tesis muera
+    (STALE); si algún día existen lotes reales, mover el conteo a Position.
+    """
+    rows = (
+        TradeBlueprint.objects.filter(status=TradeBlueprint.Status.GENERATED)
+        .exclude(order_status__in=_DEAD_BLUEPRINT_ORDER_STATUS)
+        .values_list("capital_at_risk", flat=True)
+    )
+    return sum((Decimal(v) for v in rows), Decimal("0"))
+
+
+def _fingerprint(parts: dict[str, Any]) -> str:
+    """Huella causal coarsenada (±0.1): mismo mundo, mismo dedup_key."""
+    canonical = json.dumps(parts, sort_keys=True, default=str)
+    return hashlib.sha1(canonical.encode()).hexdigest()[:12]
+
+
+def _record_event(suffix: str, ticker: str, message: str, parts: dict[str, Any]) -> None:
+    """Evento auditable con dedup: el mismo mundo jamás re-alerta."""
+    key = f"TACTICS:{ticker}:{suffix}:{_fingerprint(parts)}"
+    try:
+        with transaction.atomic():
+            SystemEvent.objects.create(kind="tactics", dedup_key=key, message=message)
+    except IntegrityError:
+        pass
+
+
+def _abort(reason: str, ticker: str, parts: dict[str, Any]) -> None:
+    _record_event("ABORT", ticker, reason, parts)
+
+
+def generate_blueprint(outcome: VerdictOutcome) -> TradeBlueprint | None:
+    """Materializa un veredicto BUY vigente en un blueprint (o aborta).
+
+    Devuelve el TradeBlueprint creado o None con su SystemEvent de aborto.
+    """
+    company: Company = outcome.verdict.company
+    ticker = company.ticker
+    parts: dict[str, Any] = {"ticker": ticker}
+
+    def abort(reason: str) -> None:
+        _abort(reason, ticker, parts)
+
+    price_row = latest_price(ticker)
+    entry = (
+        Decimal(str(price_row.close))
+        if price_row is not None and price_row.close is not None and price_row.close > 0
+        else None
+    )
+    if entry is None:
+        abort("sin precio de entrada")
+        return None
+    parts["entry"] = str(entry)
+
+    rows = list(
+        DailyPrice.objects.filter(
+            company=company, high__isnull=False, low__isnull=False, close__isnull=False
+        )
+        .order_by("-trade_date")
+        .values("high", "low", "close")[: ATR_PERIOD + 1]
+    )
+    rows.reverse()  # ascendente para el ATR de Wilder
+    atr_value = atr_svc.atr(rows, ATR_PERIOD)
+    if atr_value is None:
+        abort("sin ATR: datos de precios insuficientes")
+        return None
+    parts["atr"] = round(atr_value, 1)
+
+    fv = fair_value_fn(ticker)
+    fair_price = fv.get("fair_price")
+    if fair_price is None or Decimal(str(fair_price)) <= 0:
+        abort("sin ancla fundamental")
+        return None
+    parts["fv"] = str(fair_price)
+
+    equity, equity_source = equity_base()
+    if equity <= 0:
+        abort("sin equity base (cartera vacía y sin TACTICAL_NOMINAL_EQUITY)")
+        return None
+    parts["equity"] = str(equity)
+
+    cap_pct, _cap_warnings = level_cap_pct(outcome.verdict, company)
+
+    sizing = sizing_svc.size_position(
+        entry=entry,
+        atr_value=atr_value,
+        fair_value=Decimal(str(fair_price)),
+        equity=equity,
+        weight_cap_pct=Decimal(str(cap_pct)),
+        risk_pct=RISK_PCT,
+        atr_multiple=ATR_MULTIPLE,
+        heat_used=heat_used(),
+    )
+    if sizing.abort_reason is not None or sizing.sl_price is None:
+        assert sizing.abort_reason is not None
+        abort(sizing.abort_reason)
+        return None
+
+    assert sizing.stop_distance is not None
+    assert sizing.tp_price is not None
+    with transaction.atomic():
+        blueprint = TradeBlueprint.objects.create(
+            outcome=outcome,
+            atr_value=Decimal(str(round(atr_value, 4))),
+            atr_period=ATR_PERIOD,
+            atr_multiple=ATR_MULTIPLE,
+            entry_price=entry,
+            fair_value_price=Decimal(str(fair_price)),
+            equity_value=equity,
+            risk_pct=RISK_PCT,
+            sl_price=sizing.sl_price,
+            stop_distance=sizing.stop_distance,
+            tp_price=sizing.tp_price,
+            shares=sizing.shares,
+            capital_at_risk=sizing.capital_at_risk,
+            position_value=sizing.position_value,
+            limit_price=entry,
+            entry_tif=TradeBlueprint.TIF.DAY,
+            oco_tif=TradeBlueprint.TIF.GTC,
+            oco_spec={
+                "entry_leg": {
+                    "side": "BUY",
+                    "type": "LIMIT",
+                    "limit_price": str(entry),
+                    "tif": "DAY",
+                },
+                "stop_leg": {
+                    "side": "SELL",
+                    "type": "STOP",
+                    "stop_price": str(sizing.sl_price),
+                    "tif": "GTC",
+                },
+                "limit_leg": {
+                    "side": "SELL",
+                    "type": "LIMIT",
+                    "limit_price": str(sizing.tp_price),
+                    "tif": "GTC",
+                },
+            },
+            status=TradeBlueprint.Status.GENERATED,
+        )
+        parts["shares"] = sizing.shares
+        _record_event(
+            "GENERATED",
+            ticker,
+            f"{ticker}: blueprint GENERADO — {sizing.shares}x{entry} "
+            f"SL={sizing.sl_price} TP={sizing.tp_price} "
+            f"(riesgo {sizing.capital_at_risk} de {equity} vía {equity_source})",
+            parts,
+        )
+    return blueprint
+
+
+def run_blueprint_engine() -> dict[str, Any]:
+    """Corrida idempotente: muertes epistemológicas primero, generación después.
+
+    - Los GENERATED cuya tesis ya no está VIGENTE pasan a STALE (la póliza no
+      sobrevive a su tesis).
+    - Los elegibles sin blueprint GENERATED se generan; abortos quedan en
+      SystemEvent (sin fila, sin re-alerta por dedup).
+    """
+    stats: dict[str, Any] = {
+        "stale": 0,
+        "generated": 0,
+        "aborted": 0,
+        "skipped": 0,
+    }
+    for blueprint in TradeBlueprint.objects.filter(status=TradeBlueprint.Status.GENERATED).exclude(
+        outcome__thesis_state=VerdictOutcome.ThesisState.VIGENTE
+    ):
+        blueprint.status = TradeBlueprint.Status.STALE
+        blueprint.save(update_fields=["status", "updated_at"])
+        stats["stale"] += 1
+        _record_event(
+            "STALE",
+            blueprint.outcome.verdict.company.ticker,
+            f"{blueprint.outcome.verdict.company.ticker}: blueprint STALE — "
+            f"tesis {blueprint.outcome.thesis_state}, la póliza no sobrevive a su tesis",
+            {"ticker": blueprint.outcome.verdict.company.ticker},
+        )
+
+    eligible = (
+        VerdictOutcome.objects.filter(
+            verdict__verdict__in=BUY_LEVELS,
+            thesis_state=VerdictOutcome.ThesisState.VIGENTE,
+        )
+        .select_related("verdict__company")
+        .order_by("-created_at")
+    )
+    for outcome in eligible:
+        if TradeBlueprint.objects.filter(
+            outcome=outcome, status=TradeBlueprint.Status.GENERATED
+        ).exists():
+            stats["skipped"] += 1
+            continue
+        if generate_blueprint(outcome) is not None:
+            stats["generated"] += 1
+        else:
+            stats["aborted"] += 1
+    return stats

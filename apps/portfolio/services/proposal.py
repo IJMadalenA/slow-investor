@@ -28,6 +28,28 @@ WEIGHT_CAPS_PCT = {"STRONG_BUY": 5.0, "BUY": 3.0, "SPECULATIVE_BUY": 1.5}
 ADD_FRACTION = 0.5  # tramo ADD: mitad del cap del nivel
 
 
+def level_cap_pct(verdict, company) -> tuple[float, list[str]]:
+    """Cap de peso por nivel de veredicto + guard Altman distress.
+
+    DRY Fase 58: única fuente de la ley de cap, compartida con el motor
+    táctico (apps.tactics). Devuelve (cap_pct, warnings).
+    """
+    warnings: list[str] = []
+    cap = WEIGHT_CAPS_PCT.get(verdict.verdict, 0.0)
+    if verdict.verdict not in BUY_LEVELS:
+        return 0.0, warnings
+    snapshot = scoring_snapshot(company)
+    if snapshot is None:
+        warnings.append("scoring indisponible (faltan statements)")
+    else:
+        z = calculate_altman_z_score(snapshot.current, snapshot.market_cap)
+        zone = altman_zone(z) if z is not None else None
+        if zone == "distress":
+            cap /= 2
+            warnings.append("Altman distress: cap reducido a la mitad")
+    return cap, warnings
+
+
 def _last_close(ticker: str) -> float | None:
     row = latest_price(ticker)
     if row is None or row.close is None or row.close <= 0:
@@ -64,15 +86,7 @@ def position_proposal(ticker: str) -> dict[str, Any]:
         suggested = 0.0
         remaining = 0.0
     else:
-        snapshot = scoring_snapshot(verdict.company)
-        if snapshot is None:
-            warnings.append("scoring indisponible (faltan statements)")
-        else:
-            z = calculate_altman_z_score(snapshot.current, snapshot.market_cap)
-            zone = altman_zone(z) if z is not None else None
-            if zone == "distress":
-                cap /= 2
-                warnings.append("Altman distress: cap reducido a la mitad")
+        cap, warnings = level_cap_pct(verdict, verdict.company)
         remaining = round(cap - current_weight_pct, 2)
         if remaining <= 0:
             action = "HOLD_OBSERVE"

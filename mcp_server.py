@@ -207,6 +207,75 @@ def analyze_supply_chain(ticker: str, refresh: bool = False) -> SupplyChainResul
         raise ValueError(f"análisis LLM falló: {exc}") from exc
 
 
+class TradeBlueprintOut(BaseModel):
+    ticker: str
+    verdict: str
+    thesis_state: str
+    status: str
+    order_status: str | None
+    entry_price: float
+    atr_value: float
+    atr_multiple: float
+    sl_price: float
+    stop_distance: float
+    tp_price: float
+    fair_value_price: float
+    shares: int
+    capital_at_risk: float
+    position_value: float
+    risk_pct: float
+    equity_value: float
+    order_type: str
+    limit_price: float
+    entry_tif: str
+    oco_tif: str
+    oco_spec: dict
+
+
+@mcp.tool()
+def get_trade_blueprint(ticker: str) -> TradeBlueprintOut:
+    """Póliza táctica Risk-First (Fase 58) del último veredicto BUY vigente:
+    ATR, SL inmutable, TP con techo en fair_value, tamaño geométrico y
+    especificación LIMIT+OCO (entrada DAY, protección GTC). 404 si no existe."""
+    from apps.filings.models import Company
+    from apps.tactics.models import TradeBlueprint
+    from django.shortcuts import get_object_or_404
+
+    symbol = ticker.strip().upper()
+    company = get_object_or_404(Company, ticker=symbol)
+    bp = (
+        TradeBlueprint.objects.filter(outcome__verdict__company=company)
+        .select_related("outcome__verdict__company")
+        .first()
+    )
+    if bp is None:
+        raise ValueError(f"sin blueprint táctico para {symbol}")
+    return TradeBlueprintOut(
+        ticker=bp.outcome.verdict.company.ticker,
+        verdict=bp.outcome.verdict.verdict,
+        thesis_state=bp.outcome.thesis_state,
+        status=bp.status,
+        order_status=bp.order_status,
+        entry_price=float(bp.entry_price),
+        atr_value=float(bp.atr_value),
+        atr_multiple=float(bp.atr_multiple),
+        sl_price=float(bp.sl_price),
+        stop_distance=float(bp.stop_distance),
+        tp_price=float(bp.tp_price),
+        fair_value_price=float(bp.fair_value_price),
+        shares=bp.shares,
+        capital_at_risk=float(bp.capital_at_risk),
+        position_value=float(bp.position_value),
+        risk_pct=float(bp.risk_pct),
+        equity_value=float(bp.equity_value),
+        order_type=bp.order_type,
+        limit_price=float(bp.limit_price),
+        entry_tif=bp.entry_tif,
+        oco_tif=bp.oco_tif,
+        oco_spec=bp.oco_spec,
+    )
+
+
 @mcp.tool()
 def get_portfolio_positions(ticker: str | None = None) -> list[PositionOut]:
     """Posiciones activas del portfolio (opcionalmente filtradas por ticker). Solo lectura."""

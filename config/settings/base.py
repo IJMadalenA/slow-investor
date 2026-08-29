@@ -82,6 +82,7 @@ INSTALLED_APPS = [
     "apps.portfolio",
     "apps.nlp",
     "apps.whales",
+    "apps.tactics",
 ]
 
 MIDDLEWARE = [
@@ -344,3 +345,7 @@ LOGGING = {
         "apps": {"handlers": ["console"], "level": "INFO", "propagate": False},
     },
 }
+
+# --- Fase 58: Motor de Ejecución Táctica (Risk-First) ---
+# Equity nominal de respaldo si la cartera en DB está vacía (EUR/USD de cuenta).
+TACTICAL_NOMINAL_EQUITY = 0

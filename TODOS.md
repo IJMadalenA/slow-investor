@@ -1604,6 +1604,61 @@ Trades incrusta un widget con 213 políticos y su `countTrades` histórico
   close más cercano (lección 56.b re-aplicada), trade_date/paginator.
 
 
+## 33. Fase 58: Motor de Ejecución Táctica y Gestión de Riesgo (Risk-First) — [CERRADA]
+
+Plan aprobado por el operador con parámetros firmados: RISK_PCT 1.0% · ATR(14) ×2.0 ·
+PORTFOLIO_HEAT_MAX_PCT 6.0% · equity = cartera activa valorada con fallback a
+TACTICAL_NOMINAL_EQUITY · TIF entrada DAY / OCO GTC · fair_value None = aborto.
+
+### Paso 1 — Modelo TradeBlueprint [DONE]
+- apps/tactics (app nueva: portfolio es SOLO-lectura-humana; el blueprint es sistema-generado).
+- OneToOne a VerdictOutcome (PROTECT). Insumos congelados + derivados del riesgo +
+  microestructura LIMIT+OCO (oco_spec JSON con entry/stop/limit legs).
+- 5 CheckConstraints a nivel DB: SL < entrada, stop > 0, TP ≥ entrada, TP ≤ fair_value,
+  shares ≥ 1. Filas solo GENERATED: los abortos viven en SystemEvent, no como filas.
+- Django 6.1: CheckConstraint usa condition= (no check=).
+
+### Paso 2 — Subsistema 1: ATR de Wilder [DONE]
+- services/atr.py puro: TR = max(H-L, |H-prevC|, |L-prevC|) con gaps; semilla aritmética
+  + RMA. None si < period+1 velas o falta OHLC (ausencia de dato no es corrupción).
+- Serie hand-computada en tests (5 casos). 100% cov.
+
+### Paso 3 — Subsistemas 2-5: sizing geométrico puro [DONE]
+- services/sizing.py sin ORM: SL = entrada - k·ATR (inmutable, derivado — nadie lo
+  manipula); TP = entrada + 1.5R; REGLA MAESTRA: TP > fair_value → aborto por falta de
+  margen de seguridad; sizing = floor(riesgo/distancia); frenos por cap de nivel
+  (WEIGHT_CAPS_PCT reutilizados vía level_cap_pct extraída a proposal.py, DRY con
+  guard Altman) y por calor de cartera (heat 6%).
+- Decimal + ROUND_DOWN en toda la matemática monetaria; jamás redondear arriba.
+- Asimetrías como asserts: riesgo realizado ≤ presupuesto, ≤ hueco de calor, ≤ cap.
+- 100% cov; hallazgo de auditoría propia: guard de stop inalcanzable eliminado,
+  branches de aborto todos testeados.
+
+### Paso 4 — Orquestador blueprint.py [DONE]
+- equity_base(): cartera activa a último cierre → fallback TACTICAL_NOMINAL_EQUITY.
+- heat_used(): suma de capital_at_risk de blueprints vivos (excluye CANCELLED/REJECTED).
+- generate_blueprint(): elegibilidad BUY_LEVELS × thesis VIGENTE; abortos ordenados con
+  SystemEvent dedup_key (TACTICS:{ticker}:{suffix}:{hash} ±0.1, ruido de medición no
+  re-alerta); guard IntegrityError (la constraint es la última palabra).
+- run_blueprint_engine(): muertes epistemológicas primero (tesis no-VIGENTE → STALE:
+  la póliza no sobrevive a su tesis), generación después; idempotente.
+- Anti-N+1: 1 query de precios por empresa (ventana 15 velas, índice existente);
+  corrida de 1 empresa < 40 queries (test django_assert_max_num_queries).
+
+### Paso 5 — Superficies [DONE]
+- manage.py generate_trade_blueprints (vía única, idempotente).
+- GET /tactics/blueprints + GET /companies/{ticker}/trade-blueprint.
+- MCP tool get_trade_blueprint.
+- Admin unfold: ReadOnlyModelAdmin con order_status editable (única decisión del
+  operador: PLACED/FILLED/CANCELLED/REJECTED; la matemática queda congelada).
+
+### Paso 6 — Smoke real y sellado [DONE]
+- Suite: 1002 passed (+36). ty/ruff/format limpios. 100% cov en atr/sizing/blueprint.
+- Smoke real: 16 elegibles → 16 abortos por 'sin ancla fundamental' (corpus sin
+  anclas FCF/EPS/EBITDA/shares para fair_value — gap de datos conocido del corpus,
+  no del motor). Doctrina validada en producción: cero operaciones sin techo.
+  El motor emitirá blueprints cuando fair_value disponga de anclas.
+
 ## 32. Fase 57: Epistemología del Veredicto y Descubrimiento Proactivo — [CERRADA]
 
 ### Bloque A — Causalidad teleológica del veredicto — [DONE] (799b058)
