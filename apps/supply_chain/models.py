@@ -114,10 +114,29 @@ class VerdictOutcome(TimeStampedUUIDModel):
         MATURED = "MATURED"
         UNMEASURABLE = "UNMEASURABLE"
 
+    class ThesisState(models.TextChoices):
+        """Epistemología del veredicto (Fase 57): causalidad temporal y operativa.
+
+        VIGENTE: dentro del horizonte y premisas intactas. CUMPLIDA: el precio
+        cruzó el fair_value (convergencia con el valor intrínseco). VENCIDA:
+        horizonte superado sin reconocimiento del mercado pero con fundamentales
+        intactos (irracionalidad del mercado). INVALIDADA: corrupción empírica
+        de las premisas originales (privatio boni del negocio).
+        """
+
+        VIGENTE = "VIGENTE"
+        CUMPLIDA = "CUMPLIDA"
+        VENCIDA = "VENCIDA"
+        INVALIDADA = "INVALIDADA"
+
     verdict = models.OneToOneField(
         TribunalVerdict, on_delete=models.CASCADE, related_name="outcome"
     )
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.PENDING)
+    thesis_state = models.CharField(
+        max_length=16, choices=ThesisState.choices, default=ThesisState.VIGENTE
+    )
+    premise_snapshot = models.JSONField(null=True, blank=True)
     base_date = models.DateField(null=True, blank=True)
     final_date = models.DateField(null=True, blank=True)
     base_price = models.FloatField(null=True, blank=True)
@@ -128,3 +147,25 @@ class VerdictOutcome(TimeStampedUUIDModel):
 
     def __str__(self) -> str:
         return f"{self.verdict.company.ticker} {self.verdict.verdict} alpha={self.alpha_pct}"
+
+
+class ThesisTransition(TimeStampedUUIDModel):
+    """Salto de estado de una tesis (Fase 57). Append-only: jamás se edita.
+
+    La historia del veredicto no se reescribe: cada transición es una fila
+    nueva con su texto causal y la evidencia numérica que la sustenta.
+    """
+
+    outcome = models.ForeignKey(
+        VerdictOutcome, on_delete=models.CASCADE, related_name="transitions"
+    )
+    from_state = models.CharField(max_length=16)
+    to_state = models.CharField(max_length=16)
+    reason = models.TextField()
+    evidence = models.JSONField(default=dict)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self) -> str:
+        return f"{self.outcome.verdict.company.ticker} {self.from_state}→{self.to_state}"

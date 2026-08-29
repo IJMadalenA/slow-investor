@@ -8,7 +8,7 @@ from unfold.admin import ModelAdmin
 from unfold.decorators import display
 from unfold.forms import AdminPasswordChangeForm, UserChangeForm, UserCreationForm
 
-from apps.core.models import IngestionRun, MarginAlert
+from apps.core.models import IngestionRun, MarginAlert, SystemEvent
 
 admin.site.unregister(User)
 admin.site.unregister(Group)
@@ -59,3 +59,15 @@ class IngestionRunAdmin(ReadOnlyModelAdmin):
     list_filter = ("created_at",)
     search_fields = ("ticker",)
     ordering = ("-created_at",)
+
+
+@admin.register(SystemEvent)
+class SystemEventAdmin(ReadOnlyModelAdmin):
+    list_display = ("kind", "company_ticker", "message", "created_at")
+    list_filter = ("kind", "created_at")
+    search_fields = ("company__ticker", "message")
+    ordering = ("-created_at",)
+
+    @display(description="Ticker", ordering="company__ticker")
+    def company_ticker(self, obj: SystemEvent) -> str:
+        return obj.company.ticker if obj.company else "—"

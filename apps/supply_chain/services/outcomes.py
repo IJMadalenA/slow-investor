@@ -224,18 +224,31 @@ def miss_alert_text(events: list[dict[str, Any]]) -> str:
 
 
 def run_daily_scoring(horizon_months: int = DEFAULT_HORIZON_MONTHS) -> dict[str, Any]:
-    """Aprendizaje autónomo (F43): medir vencidos y alertar misses por Telegram.
+    """Aprendizaje autónomo (F43 + F57): medir vencidos y juzgar las tesis.
 
-    Vía única compartida por CLI y endpoint n8n. Sin vencimientos no hay
-    mensaje; sin token Telegram el envío es silencioso (dev).
+    Dos capas en la misma cadencia diaria: la medición de precios (alpha vs
+    mercado) y el backtest causal de premisas (Fase 57). Ambas alertan por
+    Telegram en un mensaje combinado; sin novedades no hay mensaje.
     """
     from apps.core.services import alerts
 
     stats = ensure_outcomes(horizon_months)
     events: list[dict[str, Any]] = stats.get("events") or []
+    from apps.supply_chain.services.causal import causal_text, run_causal_backtest
+
+    causal = run_causal_backtest()
     message = miss_alert_text(events) if events else ""
+    causal_block = causal_text(causal)
+    if causal_block:
+        message = f"{message}\n{causal_block}" if message else causal_block
     alerted = bool(message) and alerts.send_telegram_alert(message)
-    return {"stats": stats, "events": events, "message": message, "alerted": alerted}
+    return {
+        "stats": stats,
+        "events": events,
+        "causal": causal,
+        "message": message,
+        "alerted": alerted,
+    }
 
 
 def build_scorecard() -> dict[str, Any]:

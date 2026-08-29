@@ -3,6 +3,7 @@
 from ninja import Router, Schema
 
 from apps.core.services import ingestion_telemetry as svc
+from apps.filings.models import Company
 
 router = Router(tags=["health"])
 
@@ -17,6 +18,13 @@ class EnsureDataOut(Schema):
     ticker: str
     ok: bool
     errors: list[str]
+
+
+class ErrorAlertIn(Schema):
+    workflow: str
+    node: str
+    error: str
+    ticker: str = ""
 
 
 class BlockReason(Schema):
@@ -63,6 +71,29 @@ def ensure_data(request, ticker: str) -> EnsureDataOut:
     symbol = ticker.strip().upper()
     errors = ensure_data(symbol)
     return EnsureDataOut(ticker=symbol, ok=not errors, errors=errors)
+
+
+@router.post("/alerts/error")
+def error_alert(request, payload: ErrorAlertIn) -> dict:
+    """Error de workflow n8n (F56.e.9/F57): persiste en SystemEvent (auditoría
+    incluso sin Telegram) y envía por Telegram."""
+    from apps.core.models import SystemEvent
+    from apps.core.services.alerts import send_telegram_alert
+
+    company = (
+        Company.objects.filter(ticker=payload.ticker.upper()).first() if payload.ticker else None
+    )
+    SystemEvent.objects.create(
+        company=company,
+        kind=SystemEvent.Kind.ERROR,
+        message=f"{payload.workflow} · {payload.node}: {payload.error[:300]}",
+        payload={"workflow": payload.workflow, "node": payload.node, "error": payload.error[:1000]},
+    )
+    text = f"🔴 ERROR · {payload.workflow}\nNodo: {payload.node}\nError: {payload.error[:300]}"
+    if payload.ticker:
+        text += f"\nTicker: {payload.ticker}"
+    sent = send_telegram_alert(text)
+    return {"sent": sent}
 
 
 @router.get("/companies/{ticker}/brief", response=dict)

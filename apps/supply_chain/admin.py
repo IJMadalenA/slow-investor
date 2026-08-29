@@ -11,6 +11,7 @@ from apps.supply_chain.models import (
     Extraction,
     RiskMention,
     SupplierMention,
+    ThesisTransition,
     TribunalVerdict,
     VerdictOutcome,
 )
@@ -166,3 +167,20 @@ class VerdictOutcomeAdmin(ReadOnlyModelAdmin):
     @display(description="Veredicto", ordering="verdict__verdict")
     def verdict_level(self, obj: VerdictOutcome) -> str:
         return obj.verdict.verdict
+
+
+@admin.register(ThesisTransition)
+class ThesisTransitionAdmin(ReadOnlyModelAdmin):
+    list_display = (
+        "company_ticker",
+        "from_state",
+        "to_state",
+        "reason",
+        "created_at",
+    )
+    search_fields = ("outcome__verdict__company__ticker", "reason")
+    ordering = ("-created_at",)
+
+    @display(description="Ticker", ordering="outcome__verdict__company__ticker")
+    def company_ticker(self, obj: ThesisTransition) -> str:
+        return obj.outcome.verdict.company.ticker

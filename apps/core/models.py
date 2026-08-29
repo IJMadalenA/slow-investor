@@ -31,6 +31,41 @@ class IngestionRun(TimeStampedUUIDModel):
         verbose_name_plural = "ingestion runs"
 
 
+class SystemEvent(TimeStampedUUIDModel):
+    """Registro auditable de sucesos del sistema (Fase 57, Bloque A).
+
+    Un solo hogar para todo lo que el sistema juzga de sí mismo: transiciones
+    de tesis, scorecard, errores de workflows, propuestas y hallazgos de
+    descubrimiento. Append-only: la historia no se reescribe, se evalúa.
+    """
+
+    class Kind(models.TextChoices):
+        THESIS = "thesis"  # transición de máquina de estados de una tesis
+        SCORE = "score"  # métricas de scorecard / outcome tracking
+        ERROR = "error"  # fallo de workflow o ingesta
+        PROPOSAL = "proposal"  # sugerencia no vinculante para el operador
+        DISCOVERY = "discovery"  # hallazgo del radar proactivo (Bloque C)
+
+    company = models.ForeignKey(
+        "filings.Company",
+        on_delete=models.CASCADE,
+        related_name="system_events",
+        null=True,
+        blank=True,
+    )
+    kind = models.CharField(max_length=16, choices=Kind.choices)
+    message = models.TextField()
+    payload = models.JSONField(default=dict)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["kind", "-created_at"])]
+
+    def __str__(self) -> str:
+        ticker = self.company.ticker if self.company else "—"
+        return f"[{self.kind}] {ticker}: {self.message[:60]}"
+
+
 class MarginAlert(TimeStampedUUIDModel):
     """Alerta del Vigilante de margen (Fase 49): cruce de umbral vs fair value.
 
