@@ -4,14 +4,16 @@ El radar de cuellos de botella no espera a que el operador introduzca un
 ticker: recorre el grafo proveedor→cliente ya extraído de los 10-Ks, resuelve
 los proveedores más dependidos (alto in-degree), los cruza con el filtro de
 sustancia (FCF yield, D/E, capitalización) y el filtro de accidente (ruido
-mediático vía SearXNG). Los supervivientes entran en la DiscoveryQueue para
-que el Tribunal los destripe con contexto máximo y techo de volumen.
+mediático vía SearXNG). Los supervivientes entran en la DiscoveryQueue con una
+puntuación determinista que jerarquiza el consumo y el top-5 semanal.
 
-Studiositas, no curiositas: calidad extrema, volumen mínimo.
+Studiositas, no curiositas: calidad extrema, volumen mínimo — sin techos
+arriba de la jerarquía: si hay 10 candidatos extraordinarios, se informan 10.
 """
 
 from __future__ import annotations
 
+import logging
 import re
 from datetime import timedelta
 from typing import Any
@@ -19,6 +21,8 @@ from typing import Any
 from django.utils import timezone
 
 from apps.supply_chain.models import DiscoveryQueue, SupplierMention
+
+logger = logging.getLogger(__name__)
 
 # Umbrales del radar (Fase 57, firmados): 1 cliente no es cuello de botella;
 # ≥4 titulares de 7 es una empresa "de moda" (curiositas del mercado).
@@ -28,6 +32,21 @@ FCF_YIELD_MIN = 0.08
 DEBT_EQUITY_MAX = 1.0
 MAX_MARKET_CAP = 50_000_000_000
 VERDICT_FRESH_DAYS = 180
+
+# Protección por CORRIDA (anti-quiebra de OpenRouter), NO techo semanal: el
+# descubrimiento semanal no tiene límite duro — lo ordena la puntuación.
+DISCOVERY_RUN_CAP = 5
+WEEKLY_TOP_N = 5
+
+# Puntuación determinista (jerarquía, jamás veredicto): centralidad hasta 100,
+# exceso de FCF hasta 30, colchón de apalancamiento hasta 20, silencio hasta 12.
+SCORE_CENTRALITY_MAX_CLIENTS = 10
+SCORE_CENTRALITY_WEIGHT = 10
+SCORE_FCF_WEIGHT = 500
+SCORE_FCF_CAP = 30
+SCORE_DEBT_WEIGHT = 30
+SCORE_DEBT_CAP = 20
+SCORE_NOISE_WEIGHT = 3
 
 _LEGAL_TOKENS = (
     "inc",
@@ -60,26 +79,6 @@ def normalize_name(raw: str) -> str:
     return cleaned
 
 
-def centrality_index() -> dict[str, dict[str, Any]]:
-    """In-degree por proveedor normalizado: una sola query, agrupado en Python.
-
-    ponytail: la normalización de nombres no se expresa en SQL portable; a la
-    escala del corpus (miles de menciones) una query plana + agrupación local
-    es la forma más simple y sin N+1. Si el corpus crece 100x, migrar a una
-    columna normalizada materializada + GROUP BY nativo.
-    """
-    rows = SupplierMention.objects.values_list("name", "extraction__company_id")
-    index: dict[str, dict[str, Any]] = {}
-    for name, company_id in rows:
-        key = normalize_name(name)
-        if not key:
-            continue
-        entry = index.setdefault(key, {"names": set(), "clients": set()})
-        entry["names"].add(name.strip())
-        entry["clients"].add(company_id)
-    return {k: v for k, v in index.items() if len(v["clients"]) >= MIN_IN_DEGREE}
-
-
 def resolve_companies(supplier_key: str, companies: list[Any]) -> list[Any]:
     """Resolución nombre→empresas: exacto primero, contains bidireccional después.
 
@@ -93,14 +92,99 @@ def resolve_companies(supplier_key: str, companies: list[Any]) -> list[Any]:
     ]
     if exact:
         return exact
-    fuzzy = [
+    return [
         c
         for c in companies
         if supplier_key
         and c.name
         and (supplier_key in normalize_name(c.name) or normalize_name(c.name) in supplier_key)
     ]
-    return fuzzy
+
+
+def centrality_candidates() -> tuple[dict[int, dict[str, Any]], list[dict[str, Any]], int]:
+    """Resuelve PRIMERO y agrupa DESPUÉS (F57-Bis, H1): variantes de nombre del
+    mismo proveedor se fusionan en un solo candidato con in-degree combinado.
+
+    El filtro de in-degree se aplica SOLO tras fusionar: 'Fabrinet' (1 cliente)
+    + 'fabrinet international' (otro cliente) son 2 clientes del mismo nodo.
+    Devuelve (candidatos por company_id, claves ambiguas, no-evaluables). Un
+    proveedor sin cotización en EE.UU. (p. ej. Zeiss SMT) no es un rechazo: es
+    simplemente no evaluable y se cuenta aparte. Una query plana de menciones
+    + resolución una vez por nombre distinto — sin N+1.
+    ponytail: la normalización no se expresa en SQL portable y el pase fuzzy es
+    O(nombres x empresas) sobre strings; si el corpus crece 100x, columna
+    normalizada materializada + GROUP BY nativo o pg_trgm.
+    """
+    from apps.filings.models import Company
+
+    companies = list(Company.objects.all())
+    norm_of = {c.id: normalize_name(c.name) for c in companies}
+    by_name: dict[str, list[Any]] = {}
+    by_ticker: dict[str, Any] = {}
+    for c in companies:
+        if norm_of[c.id]:
+            by_name.setdefault(norm_of[c.id], []).append(c)
+        by_ticker[c.ticker.lower()] = c
+
+    keys: dict[str, dict[str, set[Any]]] = {}
+    for name, client_id in SupplierMention.objects.values_list("name", "extraction__company_id"):
+        key = normalize_name(name)
+        if not key:
+            continue
+        entry = keys.setdefault(key, {"names": set(), "clients": set()})
+        entry["names"].add(name.strip())
+        entry["clients"].add(client_id)
+
+    resolved: dict[int, dict[str, Any]] = {}
+    ambiguous: list[dict[str, Any]] = []
+    unresolvable = 0
+    for key, entry in keys.items():
+        matches = list(by_name.get(key, []))
+        ticker_hit = by_ticker.get(key)
+        if ticker_hit is not None and ticker_hit not in matches:
+            matches.append(ticker_hit)
+        if not matches:  # fuzzy contains bidireccional solo si no hay exacto
+            matches = [
+                c for c in companies if c.name and (key in norm_of[c.id] or norm_of[c.id] in key)
+            ]
+        if len(matches) != 1:
+            if len(entry["clients"]) < MIN_IN_DEGREE and len(matches) < 2:
+                continue  # ni ambiguo ni reportable: ruido de una sola mención
+            if matches:
+                logger.info("discovery: '%s' resolución no unívoca (%d)", key, len(matches))
+                ambiguous.append(
+                    {"supplier": key, "reason": f"resolución no unívoca ({len(matches)} matches)"}
+                )
+            else:
+                unresolvable += 1  # proveedor sin cotización en EE.UU.: no evaluable
+            continue
+        company = matches[0]
+        bucket = resolved.setdefault(
+            company.id, {"company": company, "names": set(), "clients": set()}
+        )
+        bucket["names"] |= entry["names"]
+        bucket["clients"] |= entry["clients"]
+    candidates = {
+        cid: bucket for cid, bucket in resolved.items() if len(bucket["clients"]) >= MIN_IN_DEGREE
+    }
+    return candidates, ambiguous, unresolvable
+
+
+def discovery_score(centrality: int, metrics: dict[str, Any], noise: int) -> int:
+    """Puntuación determinista de jerarquía: ordena la cola y el top semanal.
+
+    Componentes acotados y sumables; jamás es un veredicto ni filtra: un score
+    bajo solo significa 'después', no 'no'.
+    """
+    fcf = metrics.get("fcfYieldTTM")
+    debt = metrics.get("debtToEquityTTM")
+    score = min(centrality, SCORE_CENTRALITY_MAX_CLIENTS) * SCORE_CENTRALITY_WEIGHT
+    if fcf is not None:
+        score += min(max((fcf - FCF_YIELD_MIN) * SCORE_FCF_WEIGHT, 0), SCORE_FCF_CAP)
+    if debt is not None:
+        score += min(max((1 - debt) * SCORE_DEBT_WEIGHT, 0), SCORE_DEBT_CAP)
+    score += max((NOISE_MAX - noise) * SCORE_NOISE_WEIGHT, 0)
+    return round(score)
 
 
 def passes_substance(company: Any) -> tuple[bool, dict[str, Any]]:
@@ -108,6 +192,9 @@ def passes_substance(company: Any) -> tuple[bool, dict[str, Any]]:
 
     SIC financiero excluido de raíz: sin FCF no hay ancla de sustancia (misma
     categoría que fair_value). Reutiliza _db_metrics del screener (DRY).
+    M1 (aceptado): _db_metrics tiene fallback a dei_shares_outstanding (SEC
+    HTTP, cacheado y con timeout defensivo) cuando el statement no trae shares
+    — el escáner puede tocar red por candidato sin shares declarados.
     """
     from apps.fundamentals.services.scoring import is_financial_sic
     from apps.market.services.screener import _db_metrics
@@ -144,43 +231,37 @@ def is_structurally_blocked(ticker: str) -> bool:
 
 
 def run_discovery_scanner() -> dict[str, Any]:
-    """Escaneo completo del grafo: centralidad → resolución → sustancia → ruido.
+    """Escaneo completo del grafo: centralidad → sustancia → ruido → cola.
 
     Nunca lanza por datos sucios: cada descarte queda contado con su razón.
     Idempotente: re-escanear no re-encola (OneToOne por empresa).
     """
-    from apps.filings.models import Company
     from apps.market.services.news import get_company_news
 
     stats: dict[str, Any] = {
         "central_groups": 0,
         "resolved": 0,
+        "unresolvable": 0,
         "rejected": [],
         "already_queued": 0,
         "enqueued": [],
     }
-    index = centrality_index()
-    stats["central_groups"] = len(index)
-    companies = list(Company.objects.all())
-    if not companies:
-        return stats
+    candidates, ambiguous, unresolvable = centrality_candidates()
+    stats["rejected"].extend(ambiguous)
+    stats["unresolvable"] = unresolvable
+    stats["central_groups"] = len(candidates)
 
-    for supplier_key, entry in sorted(index.items()):
-        matches = resolve_companies(supplier_key, companies)
-        if len(matches) != 1:
-            stats["rejected"].append(
-                {
-                    "supplier": supplier_key,
-                    "reason": f"resolución no unívoca ({len(matches)} matches)",
-                }
-            )
-            continue
-        company = matches[0]
+    # Orden determinista: mayor in-degree primero, ticker como desempate.
+    for cid in sorted(
+        candidates, key=lambda c: (-len(candidates[c]["clients"]), candidates[c]["company"].ticker)
+    ):
+        bucket = candidates[cid]
+        company = bucket["company"]
         stats["resolved"] += 1
         if has_recent_verdict(company.id) or is_structurally_blocked(company.ticker):
             stats["rejected"].append(
                 {
-                    "supplier": supplier_key,
+                    "supplier": company.ticker,
                     "ticker": company.ticker,
                     "reason": "veredicto reciente o bloqueo estructural",
                 }
@@ -189,7 +270,7 @@ def run_discovery_scanner() -> dict[str, Any]:
         ok, evidence = passes_substance(company)
         if not ok:
             stats["rejected"].append(
-                {"supplier": supplier_key, "ticker": company.ticker, **evidence}
+                {"supplier": company.ticker, "ticker": company.ticker, **evidence}
             )
             continue
         news = get_company_news(company.ticker, company.name or company.ticker)
@@ -197,28 +278,32 @@ def run_discovery_scanner() -> dict[str, Any]:
         if noise >= NOISE_MAX:
             stats["rejected"].append(
                 {
-                    "supplier": supplier_key,
+                    "supplier": company.ticker,
                     "ticker": company.ticker,
                     "reason": f"ruido mediático ({noise} titulares)",
                 }
             )
             continue
+        score = discovery_score(len(bucket["clients"]), evidence["metrics"], noise)
+        supplier_name = sorted(bucket["names"])[0]
         _, created = DiscoveryQueue.objects.get_or_create(
             company=company,
             defaults={
-                "supplier_name": sorted(entry["names"])[0],
-                "centrality_score": len(entry["clients"]),
+                "supplier_name": supplier_name,
+                "centrality_score": len(bucket["clients"]),
                 "noise_score": noise,
-                "detail": {"supplier_key": supplier_key, **evidence},
+                "discovery_score": score,
+                "detail": {"supplier_key": supplier_name, **evidence},
             },
         )
         if created:
             stats["enqueued"].append(
                 {
                     "ticker": company.ticker,
-                    "supplier_name": sorted(entry["names"])[0],
-                    "centrality": len(entry["clients"]),
+                    "supplier_name": supplier_name,
+                    "centrality": len(bucket["clients"]),
                     "noise": noise,
+                    "score": score,
                 }
             )
         else:
@@ -226,25 +311,40 @@ def run_discovery_scanner() -> dict[str, Any]:
     return stats
 
 
-DISCOVERY_WEEKLY_CAP = 5
+def weekly_top_ids() -> set[Any]:
+    """Ids del top-5 semanal: EVALUADAS en los últimos 7 días por puntuación.
+
+    La jerarquía es una consulta viva, no un hecho histórico: el top de hoy
+    puede ser desplazado mañana y el SystemEvent conserva la puntuación.
+    """
+    week_ago = timezone.now() - timedelta(days=7)
+    rows = DiscoveryQueue.objects.filter(
+        status=DiscoveryQueue.Status.EVALUATED, processed_at__gte=week_ago
+    ).order_by("-discovery_score", "-centrality_score", "-processed_at")[:WEEKLY_TOP_N]
+    return {row.id for row in rows}
 
 
-def process_discovery_queue(limit: int = DISCOVERY_WEEKLY_CAP) -> dict[str, Any]:
-    """Despierta al Tribunal para un máximo de 5 candidatos PENDING (cap duro).
+def process_discovery_queue(limit: int = DISCOVERY_RUN_CAP) -> dict[str, Any]:
+    """Despierta al Tribunal para hasta DISCOVERY_RUN_CAP candidatos PENDING.
 
-    Orden por -centrality_score. Veredicto emitido (aunque sea TOXIC) →
+    Orden por -discovery_score. Veredicto emitido (aunque sea TOXIC) →
     EVALUATED + SystemEvent; fallo técnico → REJECTED con el error en detail.
-    Resumen consolidado por Telegram.
+    El resumen Telegram jerarquiza: ⭐ top-5 semanal, • resto. Sin techo
+    semanal duro: la puntuación ordena, no amputa.
+
+    M2 (aceptado): un REJECTED es terminal — un fallo transitorio no se
+    reintenta solo. Remedio del operador: borrar la fila en el admin (el
+    borrado está permitido) y el siguiente escaneo re-encola.
     """
     from apps.core.models import SystemEvent
     from apps.core.services.alerts import send_telegram_alert
     from apps.supply_chain.services.tribunal import evaluate_and_record
 
-    effective = max(1, min(limit, DISCOVERY_WEEKLY_CAP))
+    effective = max(1, min(limit, DISCOVERY_RUN_CAP))
     candidates = list(
-        DiscoveryQueue.objects.filter(status=DiscoveryQueue.Status.PENDING)
-        .select_related("company")
-        .order_by("-centrality_score", "-created_at")[:effective]
+        DiscoveryQueue.objects.filter(status=DiscoveryQueue.Status.PENDING).order_by(
+            "-discovery_score", "-centrality_score", "-created_at"
+        )[:effective]
     )
     evaluated: list[dict[str, Any]] = []
     rejected: list[dict[str, Any]] = []
@@ -253,6 +353,7 @@ def process_discovery_queue(limit: int = DISCOVERY_WEEKLY_CAP) -> dict[str, Any]
         try:
             result = evaluate_and_record(ticker, source="discovery")
         except Exception as exc:
+            logger.warning("discovery: %s evaluación falló: %s", ticker, exc)
             row.status = DiscoveryQueue.Status.REJECTED
             row.detail = {**row.detail, "error": str(exc)[:500]}
             row.processed_at = timezone.now()
@@ -268,29 +369,41 @@ def process_discovery_queue(limit: int = DISCOVERY_WEEKLY_CAP) -> dict[str, Any]
         }
         row.processed_at = timezone.now()
         row.save(update_fields=["status", "detail", "processed_at", "updated_at"])
-        SystemEvent.objects.create(
-            company=row.company,
-            kind=SystemEvent.Kind.DISCOVERY,
-            message=(
-                f"{ticker} veredicto {result['verdict']} "
-                f"(centralidad {row.centrality_score} clientes)"
-            ),
-            payload={
+        evaluated.append(
+            {
                 "ticker": ticker,
+                "company_id": row.company.id,
                 "verdict": result["verdict"],
                 "centrality": row.centrality_score,
+                "score": row.discovery_score,
+                "row_id": row.id,
+            }
+        )
+
+    top_ids = weekly_top_ids()
+    lines = []
+    for e in evaluated:
+        prefix = "⭐" if e["row_id"] in top_ids else "•"
+        lines.append(
+            f"{prefix} DESCUBRIMIENTO: {e['ticker']} evaluado. Veredicto: {e['verdict']}. "
+            f"Centralidad: {e['centrality']} clientes directos. Puntuación: {e['score']}."
+        )
+        SystemEvent.objects.create(
+            company_id=e["company_id"],
+            kind=SystemEvent.Kind.DISCOVERY,
+            message=(
+                f"{e['ticker']} veredicto {e['verdict']} "
+                f"(centralidad {e['centrality']} clientes, puntuación {e['score']})"
+            ),
+            payload={
+                "ticker": e["ticker"],
+                "verdict": e["verdict"],
+                "centrality": e["centrality"],
+                "score": e["score"],
+                "tier": "top" if e["row_id"] in top_ids else "secondary",
                 "source": "discovery",
             },
         )
-        evaluated.append(
-            {"ticker": ticker, "verdict": result["verdict"], "centrality": row.centrality_score}
-        )
-
-    lines = [
-        f"🕵️‍♂️ DESCUBRIMIENTO: {e['ticker']} evaluado. Veredicto: {e['verdict']}. "
-        f"Centralidad: {e['centrality']} clientes directos."
-        for e in evaluated
-    ]
     lines.extend(f"⛔ {r['ticker']}: evaluación falló — {r['error']}" for r in rejected)
     message = "\n".join(lines)
     alerted = bool(message) and send_telegram_alert(message)

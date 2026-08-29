@@ -19,7 +19,7 @@ class Command(BaseCommand):
         parser.add_argument(
             "--limit",
             type=int,
-            default=discovery.DISCOVERY_WEEKLY_CAP,
+            default=discovery.DISCOVERY_RUN_CAP,
             help="Máximo de evaluaciones en esta corrida (cap duro: 5).",
         )
 

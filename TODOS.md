@@ -1632,5 +1632,11 @@ Centralidad supply-chain (grafo proveedor→cliente ya en DB) + filtro calidad (
 - **Realidad del corpus (verificada)**: 0 grupos centrales hoy — los 29 mentions provienen de extracciones repetidas de ~33 empresas; cada proveedor tiene 1 cliente distinto. El radar se enciende al crecer el corpus (ingesta diaria del universo). Funciona como debe: no fabrica cuellos de botella.
 - **Gates**: 923 green · discovery.py y comando 100% coverage · ty/ruff limpios.
 
+#### Hardening review del Bloque C [DONE]
+- **H1**: reorden resolve-first — cada nombre se resuelve UNA vez (exacto O(1) vía dict + fuzzy contains con nombres precomputados) y el in-degree se cuenta por empresa RESUELTA: variantes del mismo proveedor se fusionan ('Fabrinet' 1 cliente + 'fabrinet international' otro = in-degree 2). El filtro ≥2 se aplica SOLO tras fusionar. Proveedores sin cotización (Zeiss) → contador `unresolvable`, no rechazo.
+- **H2 (criterio del operador)**: sin techo semanal duro. `DISCOVERY_RUN_CAP=5` solo protege la corrida; campo `discovery_score` determinista (centralidad≤100 + FCF≤30 + apalancamiento≤20 + silencio≤12) jerarquiza consumo y `weekly_top_ids()` marca ⭐ top-5 semanal vs • secondary en Telegram y SystemEvent. Migración 0011.
+- **M1**: fallback `dei_shares_outstanding` (SEC) documentado en `passes_substance` + test mockeado. **M2**: REJECTED terminal documentado con remedio del operador (borrar fila del admin → re-encola). **M3**: logger en discovery.py.
+- **Gates**: 932 green · discovery.py y comando 100% coverage · ty/ruff limpios · smoke real: fusiones y ambigüedades reales detectadas (sk hynix 2 matches → ambiguo; unnamed suppliers 3 → ambiguo).
+
 ### Bloque B — Prudencia operativa — [PENDING]
 Monitor de inflexiones XBRL (múltiplos vs crecimiento, márgenes secuenciales, inventario) + lazo de feedback no vinculante (propuestas SystemEvent + Telegram; el operador retiene la soberanía).

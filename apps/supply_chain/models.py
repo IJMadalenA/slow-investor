@@ -193,12 +193,15 @@ class DiscoveryQueue(TimeStampedUUIDModel):
     supplier_name = models.CharField(max_length=255)
     centrality_score = models.PositiveSmallIntegerField()
     noise_score = models.PositiveSmallIntegerField(default=0)
+    # Jerarquía (F57-Bis): puntuación determinista centralidad+FCF+apalancamiento+
+    # silencio. Ordena el consumo de la cola y el top-5 semanal; jamás es un veredicto.
+    discovery_score = models.PositiveSmallIntegerField(default=0)
     status = models.CharField(max_length=16, choices=Status.choices, default=Status.PENDING)
     detail = models.JSONField(default=dict)
     processed_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
-        ordering = ["-centrality_score", "-created_at"]
+        ordering = ["-discovery_score", "-centrality_score", "-created_at"]
 
     def __str__(self) -> str:
         return f"{self.company.ticker} [{self.status}] centralidad={self.centrality_score}"

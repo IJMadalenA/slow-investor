@@ -12,7 +12,7 @@ from apps.core.models import SystemEvent
 from apps.filings.models import Company, Filing, IngestionBlock
 from apps.supply_chain.models import DiscoveryQueue, Extraction, SupplierMention, TribunalVerdict
 from apps.supply_chain.services.discovery import (
-    centrality_index,
+    centrality_candidates,
     normalize_name,
     process_discovery_queue,
     resolve_companies,
@@ -111,13 +111,18 @@ def test_normalize_name_strips_legal_suffixes() -> None:
 
 @pytest.mark.django_db
 def test_centrality_groups_normalized_names_and_needs_two_clients() -> None:
+    _company("FN", "Fabrinet")  # resuelve el grupo fusionado
     a, b = _company("APLE", "Apple Inc."), _company("GOOGL", "Alphabet Inc.")
     _mention(a, "Fabrinet")
     _mention(b, "fabrinet, inc.")
     _mention(a, "Solitary Supplier LLC")  # un solo cliente: no es cuello de botella
-    index = centrality_index()
-    assert set(index) == {"fabrinet"}
-    assert len(index["fabrinet"]["clients"]) == 2
+    candidates, ambiguous, unresolvable = centrality_candidates()
+    assert ambiguous == []
+    assert unresolvable == 0
+    assert len(candidates) == 1
+    bucket = next(iter(candidates.values()))
+    assert len(bucket["clients"]) == 2
+    assert bucket["names"] == {"Fabrinet", "fabrinet, inc."}
 
 
 @pytest.mark.django_db
@@ -276,10 +281,10 @@ def test_scanner_without_companies(monkeypatch) -> None:
 # --- worker de evaluación ----------------------------------------------------
 
 
-def _enqueued(count: int) -> list[DiscoveryQueue]:
+def _enqueued(count: int, prefix: str = "DISC") -> list[DiscoveryQueue]:
     rows = []
     for i in range(count):
-        company = _company(f"DISC{i}", f"Discovery {i} Inc.")
+        company = _company(f"{prefix}{i}", f"Discovery {i} Inc.")
         _statements(company)
         rows.append(
             DiscoveryQueue.objects.create(
@@ -431,4 +436,202 @@ def test_scanner_rejects_ambiguous_resolution(monkeypatch) -> None:
     result = run_discovery_scanner()
     reasons = " | ".join(str(r) for r in result["rejected"])
     assert "no unívoca" in reasons
+    assert DiscoveryQueue.objects.count() == 0
+
+
+# --- hardening F57-Bis: H1 fusión de variantes, H2 jerarquía, M1 dei, L5 ----
+
+
+@pytest.mark.django_db
+def test_variant_names_merge_into_single_candidate(monkeypatch) -> None:
+    """H1: 'Fabrinet' (1 cliente) + 'fabrinet international' (otro cliente)
+    se fusionan en UN candidato con in-degree 2 — el bug de variantes divididas."""
+    fn = _company("FN", "Fabrinet")
+    _mention(_company("APLE", "Apple Inc."), "Fabrinet")
+    _mention(_company("GOOGL", "Alphabet Inc."), "fabrinet international")
+    _statements(fn)
+    monkeypatch.setattr("apps.market.services.news.get_company_news", _news_mock(1))
+    result = run_discovery_scanner()
+    assert len(result["enqueued"]) == 1
+    row = DiscoveryQueue.objects.get(company=fn)
+    assert row.centrality_score == 2
+
+
+@pytest.mark.django_db
+def test_unresolvable_central_supplier_counted_not_rejected(monkeypatch) -> None:
+    """Proveedor central sin cotización (Zeiss): no evaluable, no rechazado."""
+    for client_ticker in ("APLE", "GOOGL"):
+        _mention(_company(client_ticker, f"{client_ticker} Inc."), "Carl Zeiss SMT GmbH")
+    monkeypatch.setattr("apps.market.services.news.get_company_news", _news_mock(0))
+    result = run_discovery_scanner()
+    assert result["unresolvable"] == 1
+    assert result["rejected"] == []
+    assert DiscoveryQueue.objects.count() == 0
+
+
+def test_discovery_score_components_bounded() -> None:
+    """Puntuación determinista y acotada: centralidad≤100, FCF≤30, D/E≤20, ruido≤12."""
+    from apps.supply_chain.services.discovery import discovery_score
+
+    metrics = {"fcfYieldTTM": 0.50, "debtToEquityTTM": 0.0}
+    assert discovery_score(20, metrics, 0) == 100 + 30 + 20 + 12
+    assert discovery_score(1, {"fcfYieldTTM": 0.08, "debtToEquityTTM": 0.99}, 3) == 10 + 0 + 0 + 3
+    assert discovery_score(3, {"fcfYieldTTM": None, "debtToEquityTTM": None}, 7) == 30
+
+
+@pytest.mark.django_db
+def test_process_orders_by_discovery_score(monkeypatch, silence_alerts) -> None:
+    """El worker consume por -discovery_score (jerarquía), no por centralidad cruda."""
+    high = _company("HIGH", "High Score Inc.")
+    _statements(high, ocf=10_000.0, capex=-100.0)  # FCF yield enorme → score alto
+    DiscoveryQueue.objects.create(
+        company=high, supplier_name="High", centrality_score=2, noise_score=0, discovery_score=100
+    )
+    low = _company("LOWQ", "Low Score Inc.")
+    _statements(low)
+    DiscoveryQueue.objects.create(
+        company=low, supplier_name="Low", centrality_score=9, noise_score=1, discovery_score=20
+    )
+    calls: list[str] = []
+
+    def fake_evaluate(ticker: str, model: str | None = None, *, source: str = "mcp") -> dict:
+        calls.append(ticker)
+        return {
+            "ticker": ticker,
+            "verdict": "BUY",
+            "rationale": "r",
+            "model": "m",
+            "persisted": True,
+        }
+
+    monkeypatch.setattr("apps.supply_chain.services.tribunal.evaluate_and_record", fake_evaluate)
+    process_discovery_queue(limit=1)
+    assert calls == ["HIGH"]
+
+
+@pytest.mark.django_db
+def test_weekly_top5_tier_marks_extraordinary(monkeypatch, silence_alerts) -> None:
+    """⭐ top-5 semanal; el 6º por puntuación desplaza y se marca secondary."""
+    for i in range(5):
+        company = _company(f"TOP{i}", f"Top {i} Inc.")
+        _statements(company)
+        DiscoveryQueue.objects.create(
+            company=company,
+            supplier_name=f"Top {i}",
+            centrality_score=2,
+            noise_score=0,
+            discovery_score=50 + i,
+        )
+    monkeypatch.setattr(
+        "apps.supply_chain.services.tribunal.evaluate_and_record",
+        lambda ticker, model=None, source="mcp": {
+            "ticker": ticker,
+            "verdict": "BUY",
+            "rationale": "r",
+            "model": "m",
+            "persisted": True,
+        },
+    )
+    first = process_discovery_queue()
+    assert all("⭐" in line for line in first["message"].splitlines() if "TOP" in line)
+    # 6ª empresa de la semana con la puntuación más alta: entra al top y desplaza
+    star = _company("STAR", "Star Inc.")
+    _statements(star, ocf=10_000.0, capex=-100.0)
+    DiscoveryQueue.objects.create(
+        company=star, supplier_name="Star", centrality_score=3, noise_score=0, discovery_score=99
+    )
+    second = process_discovery_queue()
+    assert "⭐ DESCUBRIMIENTO: STAR" in second["message"]
+    # 7ª evaluación de la semana con puntuación baja: secondary (fuera del top-5)
+    low = _company("LOWW", "Low Weekly Inc.")
+    _statements(low)
+    DiscoveryQueue.objects.create(
+        company=low,
+        supplier_name="Low Weekly",
+        centrality_score=2,
+        noise_score=1,
+        discovery_score=10,
+    )
+    third = process_discovery_queue()
+    assert "• DESCUBRIMIENTO: LOWW" in third["message"]
+    low_event = SystemEvent.objects.filter(kind="discovery").order_by("-created_at").first()
+    assert low_event is not None
+    assert low_event.payload["tier"] == "secondary"
+    assert low_event.payload["score"] == 10
+
+
+@pytest.mark.django_db
+def test_no_weekly_hard_cap_across_runs(monkeypatch, silence_alerts) -> None:
+    """Sin techo semanal: 5 evaluadas esta semana y otras 5 PENDING → se evalúan."""
+    _enqueued(5)
+    monkeypatch.setattr(
+        "apps.supply_chain.services.tribunal.evaluate_and_record",
+        lambda ticker, model=None, source="mcp": {
+            "ticker": ticker,
+            "verdict": "BUY",
+            "rationale": "r",
+            "model": "m",
+            "persisted": True,
+        },
+    )
+    process_discovery_queue()
+    _enqueued(5, prefix="WEEK")
+    second = process_discovery_queue()
+    assert len(second["evaluated"]) == 5
+    assert DiscoveryQueue.objects.filter(status=DiscoveryQueue.Status.EVALUATED).count() == 10
+
+
+@pytest.mark.django_db
+def test_limit_zero_still_evaluates_one(monkeypatch, silence_alerts) -> None:
+    """L5: --limit 0/negativo se protege a 1 evaluación (max(1,...))."""
+    _enqueued(3)
+    calls: list[str] = []
+
+    def fake_evaluate(ticker: str, model: str | None = None, *, source: str = "mcp") -> dict:
+        calls.append(ticker)
+        return {
+            "ticker": ticker,
+            "verdict": "BUY",
+            "rationale": "r",
+            "model": "m",
+            "persisted": True,
+        }
+
+    monkeypatch.setattr("apps.supply_chain.services.tribunal.evaluate_and_record", fake_evaluate)
+    process_discovery_queue(limit=0)
+    assert len(calls) == 1
+
+
+@pytest.mark.django_db
+def test_substance_uses_dei_fallback_without_shares(monkeypatch) -> None:
+    """M1: statement sin shares → fallback dei (mockeado, sin red real)."""
+    import apps.market.services.screener as screener
+
+    company = _company("NODEI", "No Dei Co")
+    monkeypatch.setattr(screener, "dei_shares_outstanding", lambda cik: 1_000.0)
+    _statements(company)
+    # reescribe los incomes sin shares para forzar el fallback
+    from apps.fundamentals.models import Statement
+
+    Statement.objects.filter(company=company, statement_type="income").update(
+        data={"total_revenue": 1_000.0, "total_gross_profit": 400.0}
+    )
+    ok, evidence = __import__(
+        "apps.supply_chain.services.discovery", fromlist=["passes_substance"]
+    ).passes_substance(company)
+    assert ok
+    assert evidence["metrics"]["marketCapTTM"] == 10.0 * 1_000.0
+
+
+@pytest.mark.django_db
+def test_ticker_and_name_collision_is_ambiguous(monkeypatch) -> None:
+    """Una empresa llamada Orion y otra con ticker ORION: colisión → ambigua."""
+    _company("ORI1", "Orion Corp")
+    _company("ORION", "Orion Systems")
+    _mention(_company("APLE", "Apple Inc."), "Orion")
+    _mention(_company("GOOGL", "Alphabet Inc."), "Orion")
+    monkeypatch.setattr("apps.market.services.news.get_company_news", _news_mock(0))
+    result = run_discovery_scanner()
+    reasons = " | ".join(str(r) for r in result["rejected"])
+    assert "no unívoca (2 matches)" in reasons
     assert DiscoveryQueue.objects.count() == 0

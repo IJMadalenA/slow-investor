@@ -194,12 +194,13 @@ class DiscoveryQueueAdmin(ReadOnlyModelAdmin):
         "supplier_name",
         "centrality_score",
         "noise_score",
+        "discovery_score",
         "status",
         "processed_at",
     )
     list_filter = ("status",)
     search_fields = ("company__ticker", "supplier_name")
-    ordering = ("-centrality_score", "-created_at")
+    ordering = ("-discovery_score", "-centrality_score", "-created_at")
 
     @display(description="Ticker", ordering="company__ticker")
     def company_ticker(self, obj: DiscoveryQueue) -> str:
