@@ -1,0 +1,68 @@
+{
+  "name": "12 - Descubrimiento Proactivo",
+  "description": "Slow Investor · ver TODOS.md §35 y docs/manual-operador.md",
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "4akp3N42xDOWxbS2"
+  },
+  "nodes": [
+    {
+      "name": "Domingo 19:30",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "triggerAtDay": [
+                0
+              ],
+              "triggerAtHour": 19,
+              "triggerAtMinute": 30
+            }
+          ]
+        }
+      },
+      "id": "pk4UtalQJE5bwwYE-node-1"
+    },
+    {
+      "name": "1 · Cola de descubrimiento (F57-C)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://web:8000/api/v1/supply-chain/process-discovery",
+        "sendBody": false,
+        "options": {
+          "timeout": 900000
+        }
+      },
+      "id": "pk4UtalQJE5bwwYE-node-2"
+    }
+  ],
+  "connections": {
+    "Domingo 19:30": {
+      "main": [
+        [
+          {
+            "node": "1 · Cola de descubrimiento (F57-C)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "meta": {
+    "slow-investor-id": "pk4UtalQJE5bwwYE"
+  }
+}

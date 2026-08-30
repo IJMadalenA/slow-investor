@@ -1,0 +1,97 @@
+{
+  "name": "11 - Ciclo de Valor y Táctica",
+  "description": "Slow Investor · ver TODOS.md §35 y docs/manual-operador.md",
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "4akp3N42xDOWxbS2"
+  },
+  "nodes": [
+    {
+      "name": "Domingo 18:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "triggerAtDay": [
+                0
+              ],
+              "triggerAtHour": 18,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "ADdzJEq8qAKu2fl1-node-1"
+    },
+    {
+      "name": "1 · Anclas intrínsecas (F59)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://web:8000/api/v1/fundamentals/ingest-anchors",
+        "sendBody": false,
+        "options": {
+          "timeout": 600000
+        }
+      },
+      "id": "ADdzJEq8qAKu2fl1-node-2"
+    },
+    {
+      "name": "2 · Blueprints tácticos (F58)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://web:8000/api/v1/tactics/generate-blueprints",
+        "sendBody": false,
+        "options": {
+          "timeout": 600000
+        }
+      },
+      "id": "ADdzJEq8qAKu2fl1-node-3"
+    }
+  ],
+  "connections": {
+    "Domingo 18:00": {
+      "main": [
+        [
+          {
+            "node": "1 · Anclas intrínsecas (F59)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "1 · Anclas intrínsecas (F59)": {
+      "main": [
+        [
+          {
+            "node": "2 · Blueprints tácticos (F58)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "meta": {
+    "slow-investor-id": "ADdzJEq8qAKu2fl1"
+  }
+}

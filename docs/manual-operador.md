@@ -28,10 +28,31 @@ El sistema funciona solo. Esto es lo que corre cada día sin intervención:
 | 10:00 | WF 06 · Outcome Scoring | Mide veredictos del Tribunal vencidos contra el mercado · margin watcher |
 | 10:30 | WF 09 · Recheck Stale Buys | Re-delibera (hasta 5) posiciones BUY sin refresh en 30+ días — presupuesto ≤5/semana |
 | Lunes 10:00 | WF 07 · Weekly Report | Digest Telegram semanal: embudo, drift de veredictos, outcomes, joyas, scorecard por fuente, cartera |
+| Domingo 18:00 | WF 11 · Ciclo de Valor y Táctica | **Cadena causal**: 1) anclas intrínsecas (DCF+Graham) → 2) SOLO si tiene éxito, blueprints tácticos Risk-First cruzando veredictos BUY con las anclas nuevas |
+| Domingo 19:30 | WF 12 · Descubrimiento Proactivo | Cola de descubrimiento (cap 5 evaluaciones del Tribunal MAGI) |
+| Miércoles 22:00 (quincenal) | WF 10 · Monitor de Prudencia | Inflexiones fundamentales (techo BUY, reversión SELL) + salud del scorecard — pasa solo en semanas ISO impares |
+
+**La cadena causal del valor (WF 11).** El Motor Táctico (Blueprints) **NUNCA se
+ejecuta antes de calcular las Anclas Intrínsecas**. Sin ancla no hay techo
+fundamental, y sin techo el Cruce Teleológico (TP técnico ≤ fair_value) no tiene
+contra qué validar: el nodo de blueprints solo corre si el de anclas terminó con
+éxito. Así se garantiza que toda orden táctica nazca con su margen de seguridad
+fundamental.
+
+**Cómo leer los abortos "falta de ancla fundamental"** (y sus primos "falta de
+margen de seguridad", "límite de calor de cartera"): son una **medida de
+protección del capital, no un bug**. El sistema solo materializa una orden donde
+existen simultáneamente (1) un veredicto BUY vigente, (2) un valor intrínseco
+cuantificado que sirve de techo y (3) asimetría ≥1:1.5. Si falta cualquiera de
+los tres, la operación se deniega y queda registrada en `SystemEvent`
+(kind=tactics). Un aborto masivo (como el visto cuando el corpus no tenía
+anclas) significa "el mercado no ofrece nada comprable bajo nuestra doctrina" —
+exactamente lo que un escudo disciplinario debe decir.
 
 **Si la PC estaba apagada** a la hora de un workflow: no se recupera — pero
 08/09 corren a diario, así que solo se retrasa 24h (09 tenía problema semanal,
-ya corregido a diario).
+ya corregido a diario). Los WF 10/11/12 son idempotentes por `dedup_key`: la
+siguiente corrida semanal/quincenal repone lo perdido sin duplicar alertas.
 
 ---
 
@@ -76,14 +97,26 @@ empresa.
 | 07 | Weekly Report | Lunes 10:00 | POST `/reports/weekly` → Telegram: embudo 7d, drift, outcomes, joyas, scorecard | Se pierde esa semana (re-lunes) |
 | 08 | Daily Alerts | Diario 10:00 | POST `/portfolio/sync-teable` → POST `/alerts/daily` → Telegram: ex-divs, filings, BUYs caducados, ballenas | 24h después |
 | 09 | Recheck Stale Buys | Diario 10:30 | GET `/tribunal/stale-buys` → hasta 5 re-deliberaciones POST `/tribunal/evaluate` (presupuesto 429 server-side) | 24h después |
+| 10 | Monitor de Prudencia | Miércoles 22:00 (quincenal, semanas ISO impares) | POST `/supply-chain/prudence-monitor`: inflexiones (techo BUY, reversión SELL) + scorecard guard | Error Handler WF 99 → Telegram técnico |
+| 11 | Ciclo de Valor y Táctica | Domingo 18:00 | POST `/fundamentals/ingest-anchors` → SOLO si OK → POST `/tactics/generate-blueprints`. Cadena causal inquebrantable | Error Handler WF 99 |
+| 12 | Descubrimiento Proactivo | Domingo 19:30 | POST `/supply-chain/process-discovery` (cap 5 evaluaciones Tribunal) | Error Handler WF 99 |
+| 99 | Error Handler | (Error Trigger) | Captura fallos de 10/11/12 → POST `/alerts/error` → SystemEvent + Telegram técnico | — |
+
+**Nota Telegram**: el canal de Telegram vive en Django (`send_telegram_alert`).
+Los endpoints de orquestación emiten sus digests con silencio doctrinal: solo
+hay mensaje cuando hay novedad (anclas nuevas, blueprints generados/obsoletos,
+propuestas de prudencia, joyas del discovery). Corridas sin novedad = silencio
+absoluto.
 
 ### Manuales (disparas cuando quieres)
 
 | # | Nombre | Función |
 |---|---|---|
-| 02 | Investment Committee | Tribunal completo multi-agente via MCP (alternativa al botón Evaluar del admin) |
-| 03 | Portfolio Monitor | Monitor legacy de posiciones con agente LLM (sustituido por margin watcher F49) |
-| 04 | Ticker Ingestion | Ingesta manual de un ticker individual (validación + 6 pasos en cadena) |
+| — | Botón **Evaluar** del admin | Tribunal completo multi-agente (alternativa a la CLI `manage.py evaluate`) |
+| — | Comandos CLI vía única | `manage.py evaluate / hunt / fetch_10k / analyze_10k / …` — los mismos servicios que consumen los endpoints |
+
+Los workflows legacy 02/03/04 fueron **archivados** (cierre al orquestador):
+sus JSON quedan en `n8n_workflows/legacy/` como historial.
 
 ### Qué mirar si un workflow falla
 
@@ -184,6 +217,11 @@ POST /margin/check                         # cheap/overpaid
 POST /alerts/daily                         # alertas Telegram
 POST /portfolio/sync-teable                # sync cartera
 POST /reports/weekly                       # informe semanal
+POST /fundamentals/ingest-anchors          # F59: anclas intrínsecas (WF 11 paso 1)
+POST /tactics/generate-blueprints          # F58: blueprints Risk-First (WF 11 paso 2)
+POST /supply-chain/process-discovery       # F57-C: cola de descubrimiento (WF 12)
+POST /supply-chain/prudence-monitor        # F57-B: monitor de prudencia (WF 10)
+POST /alerts/error                         # captura de errores de n8n (WF 99)
 ```
 
 ---

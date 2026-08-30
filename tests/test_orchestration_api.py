@@ -1,0 +1,180 @@
+"""Tests de los endpoints de orquestación n8n (entrega al orquestador)."""
+
+from __future__ import annotations
+
+import pytest
+from django.test import Client
+
+from apps.filings.models import Company
+from apps.fundamentals.services import intrinsic as intrinsic_mod
+from apps.market.models import DailyPrice
+from apps.supply_chain.models import TribunalVerdict, VerdictOutcome
+
+
+@pytest.fixture
+def company(db) -> Company:
+    return Company.objects.create(ticker="ORCH", cik="0009988776", sic="3571")
+
+
+def _seed(company: Company, monkeypatch) -> None:
+    from apps.fundamentals.models import Statement
+
+    monkeypatch.setattr(
+        intrinsic_mod,
+        "fair_value_fn",
+        lambda ticker: {"fair_price": 120.0, "warnings": []},
+        raising=False,
+    )
+    verdict = TribunalVerdict.objects.create(
+        company=company, source="hunt", verdict="BUY", rationale="r"
+    )
+    VerdictOutcome.objects.create(verdict=verdict, thesis_state="VIGENTE")
+    for stype, data in (
+        ("income", {"weighted_ave_diluted_shares_os": 40_000_000, "diluted_eps": 4.0}),
+        (
+            "balance",
+            {
+                "total_equity": 8_000_000_000,
+                "goodwill": 500_000_000,
+                "intangible_assets": 100_000_000,
+                "long_term_debt": 800_000_000,
+                "cash_and_equivalents": 300_000_000,
+            },
+        ),
+        (
+            "cash",
+            {
+                "net_cash_from_operating_activities": 900_000_000,
+                "purchase_of_plant_property_and_equipment": -100_000_000,
+            },
+        ),
+    ):
+        Statement.objects.get_or_create(
+            company=company,
+            statement_type=stype,
+            period_end="2025-12-31",
+            defaults={"fiscal_year": 2025, "fiscal_period": "FY", "data": data},
+        )
+    for i in range(16):
+        base = 90.0 + i
+        DailyPrice.objects.get_or_create(
+            company=company,
+            trade_date=f"2026-08-{10 + i:02d}",
+            defaults={
+                "open": base,
+                "high": base + 2.0,
+                "low": base - 1.0,
+                "close": base + 1.0,
+                "volume": 1000,
+            },
+        )
+
+
+@pytest.mark.django_db
+def test_ingest_anchors_endpoint(company: Company, monkeypatch, settings) -> None:
+    settings.TACTICAL_NOMINAL_EQUITY = 10000
+    _seed(company, monkeypatch)
+    response = Client().post("/api/v1/fundamentals/ingest-anchors")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["computed"] == 1
+
+
+@pytest.mark.django_db
+def test_generate_blueprints_endpoint(company: Company, monkeypatch, settings) -> None:
+    settings.TACTICAL_NOMINAL_EQUITY = 10000
+    _seed(company, monkeypatch)
+    assert intrinsic_mod.upsert_valuation_fact(company) is not None
+    response = Client().post("/api/v1/tactics/generate-blueprints")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["generated"] == 1
+    # segunda corrida: idempotente
+    response = Client().post("/api/v1/tactics/generate-blueprints")
+    assert response.json()["skipped"] == 1
+
+
+@pytest.mark.django_db
+def test_process_discovery_endpoint(company: Company) -> None:
+    response = Client().post("/api/v1/supply-chain/process-discovery")
+    assert response.status_code == 200
+    assert "evaluated" in response.json()
+
+
+@pytest.mark.django_db
+def test_prudence_monitor_endpoint(company: Company, monkeypatch, settings) -> None:
+    settings.TACTICAL_NOMINAL_EQUITY = 10000
+    _seed(company, monkeypatch)
+    response = Client().post("/api/v1/supply-chain/prudence-monitor")
+    assert response.status_code == 200
+    body = response.json()
+    assert "inflections" in body
+    assert "alerted" in body
+
+
+@pytest.mark.django_db
+def test_endpoints_survive_service_failure(company: Company, monkeypatch) -> None:
+    """Un servicio caído → 500 limpio (el Error Trigger de n8n lo captura)."""
+
+    def boom(*a, **k):
+        raise RuntimeError("db down")
+
+    from apps.core import api_orchestration
+
+    monkeypatch.setattr(api_orchestration, "run_anchor_ingestion", boom)
+    response = Client().post("/api/v1/fundamentals/ingest-anchors")
+    assert response.status_code == 500
+
+
+@pytest.mark.django_db
+def test_endpoint_blueprint_500_on_failure(monkeypatch) -> None:
+    def boom(*a, **k):
+        raise RuntimeError("boom")
+
+    from apps.core import api_orchestration
+
+    monkeypatch.setattr(
+        api_orchestration,
+        "blueprint_svc",
+        type("m", (), {"run_blueprint_engine": staticmethod(boom)}),
+    )
+    response = Client().post("/api/v1/tactics/generate-blueprints")
+    assert response.status_code == 500
+
+
+# --- consolidación Telegram (silencio doctrinal) -----------------------------
+
+
+@pytest.mark.django_db
+def test_anchors_telegram_only_when_new(company: Company, monkeypatch, settings) -> None:
+    from apps.core import api_orchestration
+
+    sent = []
+    monkeypatch.setattr(
+        api_orchestration, "send_telegram_alert", lambda text: sent.append(text) or True
+    )
+    _seed(company, monkeypatch)
+    settings.TACTICAL_NOMINAL_EQUITY = 10000
+    Client().post("/api/v1/fundamentals/ingest-anchors")
+    assert len(sent) == 1
+    assert "ANCLAS" in sent[0]
+    Client().post("/api/v1/fundamentals/ingest-anchors")
+    assert len(sent) == 1  # segunda corrida sin novedad: silencio
+
+
+@pytest.mark.django_db
+def test_blueprints_telegram_only_when_new(company: Company, monkeypatch, settings) -> None:
+    from apps.core import api_orchestration
+
+    sent = []
+    monkeypatch.setattr(
+        api_orchestration, "send_telegram_alert", lambda text: sent.append(text) or True
+    )
+    _seed(company, monkeypatch)
+    settings.TACTICAL_NOMINAL_EQUITY = 10000
+    assert intrinsic_mod.upsert_valuation_fact(company) is not None
+    Client().post("/api/v1/tactics/generate-blueprints")
+    assert len(sent) == 1
+    assert "TÁCTICA" in sent[0]
+    Client().post("/api/v1/tactics/generate-blueprints")
+    assert len(sent) == 1  # sin blueprints nuevos: silencio

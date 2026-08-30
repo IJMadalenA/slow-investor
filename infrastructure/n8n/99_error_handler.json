@@ -1,0 +1,56 @@
+{
+  "name": "99 - Error Handler",
+  "description": "Slow Investor · ver TODOS.md §35 y docs/manual-operador.md",
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "nodes": [
+    {
+      "name": "Captura de errores globales",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {},
+      "id": "4akp3N42xDOWxbS2-node-1"
+    },
+    {
+      "name": "Alerta técnica a Django/Telegram",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://web:8000/api/v1/alerts/error",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ workflow: $json.workflow.name, node: $json.execution.lastNodeExecuted, error: $json.execution.error.message }) }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "4akp3N42xDOWxbS2-node-2"
+    }
+  ],
+  "connections": {
+    "Captura de errores globales": {
+      "main": [
+        [
+          {
+            "node": "Alerta técnica a Django/Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "meta": {
+    "slow-investor-id": "4akp3N42xDOWxbS2"
+  }
+}

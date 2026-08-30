@@ -1604,6 +1604,39 @@ Trades incrusta un widget con 213 políticos y su `countTrades` histórico
   close más cercano (lección 56.b re-aplicada), trade_date/paginator.
 
 
+## 35. Entrega al Orquestador (n8n) — [COMPLETADA Y SELLADA]
+
+### Higiene [DONE]
+- 4 workflows legacy archivados en n8n (1 Daily SEC Ingestion viejo, 2 Investment Committee,
+  3 Portfolio Monitor, 4 Ticker Ingestion). Sus JSON en `n8n_workflows/legacy/` (historial).
+
+### Endpoints de orquestación (vía única comando CLI + HTTP) [DONE]
+- POST /fundamentals/ingest-anchors · /tactics/generate-blueprints ·
+  /supply-chain/process-discovery · /supply-chain/prudence-monitor — wrappers finos sobre los
+  mismos servicios que los comandos CLI. Sin auth (red interna Docker, patrón de la casa).
+- Telegram con silencio doctrinal en el ciclo de valor: mensaje solo con novedad (anclas
+  nuevas / blueprints generados u obsoletos). 8 tests de superficie + digests.
+
+### Workflows n8n [DONE] (JSON canónicos en infrastructure/n8n/)
+- **WF 11 - Ciclo de Valor y Táctica** (dom 18:00): ingest-anchors → SOLO si OK →
+  generate-blueprints. Orden causal inquebrantable: sin ancla no hay techo fundamental y el
+  Cruce Teleológico no tiene contra qué validar.
+- **WF 12 - Descubrimiento Proactivo** (dom 19:30): process-discovery (cap 5 Tribunal).
+- **WF 10 - Monitor de Prudencia** (mié 22:00, quincenal determinista): nodo Code de paridad
+  de semana ISO — corre solo en semanas impares (en pares devuelve 0 items y la cadena muere).
+- **WF 99 - Error Handler** (compartido, DRY): Error Trigger → POST /alerts/error →
+  SystemEvent + Telegram técnico. Vinculado vía settings.errorWorkflow a 10/11/12.
+- Los 4 creados vía MCP (SDK → validate → create → publish) y exportados como JSON de control.
+- Desviación documentada: n8n no tiene credencial Telegram (solo OpenRouter/OpenAI) — los
+  digests Telegram los emite Django (canal existente), n8n queda como disparador + captura
+  de errores.
+
+### Gates de cierre [DONE]
+- 1074 passed (suite completa) · ty/ruff/format limpios · árbol limpio · cero migraciones
+  pendientes · cero TODO/FIXME en el código · rama única master.
+- El sistema está listo para operar orquestado: ingesta diaria → veredictos → anclas →
+  blueprints → prudencia → descubrimiento → informes. La soberanía sigue siendo del operador.
+
 ## 34. Fase 59: Epistemología del Valor Intrínseco — [COMPLETADA Y SELLADA]
 
 Ancla autocontenida (DCF + Graham) que da visión al Motor Táctico de F58. Diagnóstico previo:

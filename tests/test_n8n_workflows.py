@@ -14,7 +14,9 @@ from pathlib import Path
 import pytest
 
 WORKFLOWS_DIR = Path(__file__).resolve().parent.parent / "n8n_workflows"
-WORKFLOW_FILES = sorted(WORKFLOWS_DIR.glob("*.json"))
+ORCHESTRATION_DIR = Path(__file__).resolve().parent.parent / "infrastructure" / "n8n"
+LEGACY_DIR = WORKFLOWS_DIR / "legacy"
+WORKFLOW_FILES = sorted(WORKFLOWS_DIR.glob("*.json")) + sorted(ORCHESTRATION_DIR.glob("*.json"))
 
 
 def _load_workflows() -> list[tuple[str, dict]]:
@@ -40,17 +42,56 @@ def test_no_legacy_node_api_in_code_nodes(workflows) -> None:
 
 
 def test_committed_workflows(workflows) -> None:
+    """Entrega al orquestador (§35): 6 activos originales (n8n_workflows/) +
+    4 de orquestación (infrastructure/n8n/); los legacy viven en
+    n8n_workflows/legacy/ y no pasan por estos guards."""
     names = {name for name, _ in workflows}
     assert names == {
         "01_universe_ingestion.json",
-        "02_investment_committee.json",
-        "03_portfolio_monitor.json",
-        "04_ticker_ingestion.json",
         "05_semantic_radar_v2.json",
         "06_score_verdicts.json",
         "07_weekly_report.json",
         "08_daily_alerts.json",
         "09_recheck_stale_buys.json",
+        "10_monitor_prudencia.json",
+        "11_valor_tactica.json",
+        "12_descubrimiento.json",
+        "99_error_handler.json",
+    }
+
+
+def test_orchestration_workflows_chain_error_handler() -> None:
+    """Los 3 operativos apuntan al Error Handler compartido (WF 99)."""
+    for name in ("10_monitor_prudencia.json", "11_valor_tactica.json", "12_descubrimiento.json"):
+        wf = json.loads((ORCHESTRATION_DIR / name).read_text())
+        assert wf["settings"].get("errorWorkflow") == "4akp3N42xDOWxbS2", (
+            f"{name}: sin Error Handler compartido"
+        )
+
+
+def test_valor_tactica_causal_chain() -> None:
+    """WF 11: anclas → blueprints en secuencia inquebrantable (doctrina §35)."""
+    wf = json.loads((ORCHESTRATION_DIR / "11_valor_tactica.json").read_text())
+    connections = wf["connections"]
+    chain = [node["node"] for node in connections["Domingo 18:00"]["main"][0]]
+    assert chain == ["1 · Anclas intrínsecas (F59)"]
+    follow = [node["node"] for node in connections["1 · Anclas intrínsecas (F59)"]["main"][0]]
+    assert follow == ["2 · Blueprints tácticos (F58)"]
+    # onError por defecto (stop): los nodos NO llevan continueRegularOutput
+    for node in wf["nodes"]:
+        if node["type"] == "n8n-nodes-base.httpRequest":
+            assert node.get("onError") != "continueRegularOutput", (
+                f"{node['name']}: la cadena causal no puede continuar en error"
+            )
+
+
+def test_legacy_workflows_are_archived_from_active_dir() -> None:
+    """Los 4 legacy siguen versionados (historial) pero fuera del índice activo."""
+    legacy = {p.name for p in LEGACY_DIR.glob("*.json")}
+    assert legacy == {
+        "02_investment_committee.json",
+        "03_portfolio_monitor.json",
+        "04_ticker_ingestion.json",
     }
 
 
@@ -125,10 +166,11 @@ def test_code_nodes_js_compiles(workflows) -> None:
             )
 
 
-def test_ticker_ingestion_http_nodes_have_on_error(workflows) -> None:
-    """El workflow 04 debe continuar ante fallos de un paso y reportarlos en Summary."""
-    wf = dict(workflows).get("04_ticker_ingestion.json")
-    assert wf is not None, "falta 04_ticker_ingestion.json"
+def test_ticker_ingestion_http_nodes_have_on_error() -> None:
+    """El workflow 04 (legacy) debe continuar ante fallos de un paso y reportarlos."""
+    path = LEGACY_DIR / "04_ticker_ingestion.json"
+    assert path.exists(), "falta n8n_workflows/legacy/04_ticker_ingestion.json"
+    wf = json.loads(path.read_text())
     for node in wf["nodes"]:
         if node["type"] == "n8n-nodes-base.httpRequest":
             assert node.get("onError") == "continueRegularOutput", (
@@ -155,8 +197,9 @@ def test_tribunal_agents_carry_grounding_rule(workflows) -> None:
     Guarda la fuente de verdad del flujo n8n VIVO (no solo el fallback Python):
     el Devil alucinó un margen del -24.34% contra el 24.0% verificado.
     """
-    wf = dict(workflows).get("02_investment_committee.json")
-    assert wf is not None, "falta 02_investment_committee.json"
+    path = LEGACY_DIR / "02_investment_committee.json"
+    assert path.exists(), "falta n8n_workflows/legacy/02_investment_committee.json"
+    wf = json.loads(path.read_text())
     agents = {
         node["name"]: node
         for node in wf["nodes"]

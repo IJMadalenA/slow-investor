@@ -1,0 +1,93 @@
+{
+  "name": "10 - Monitor de Prudencia",
+  "description": "Slow Investor · ver TODOS.md §35 y docs/manual-operador.md",
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "4akp3N42xDOWxbS2"
+  },
+  "nodes": [
+    {
+      "name": "Miércoles 22:00 (quincenal vía filtro ISO)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "triggerAtDay": [
+                3
+              ],
+              "triggerAtHour": 22,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "JrKD590QXYxMhUpu-node-1"
+    },
+    {
+      "name": "Solo semanas ISO impares (quincenal determinista)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "// Quincenal determinista: corre solo en semanas ISO impares. En pares\n// devuelve 0 items y el resto de la cadena no se ejecuta.\nconst now = new Date();\nconst target = new Date(now.valueOf());\nconst dayNr = (now.getDay() + 6) % 7;\ntarget.setDate(target.getDate() - dayNr + 3);\nconst thursday = new Date(target.getFullYear(), 0, 4);\nconst isoWeek = Math.ceil(((target - thursday) / 86400000 + 1) / 7);\nif (isoWeek % 2 === 0) { return []; }\nreturn [{ json: { isoWeek } }];"
+      },
+      "id": "JrKD590QXYxMhUpu-node-2"
+    },
+    {
+      "name": "1 · Monitor de prudencia (F57-B)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://web:8000/api/v1/supply-chain/prudence-monitor",
+        "sendBody": false,
+        "options": {
+          "timeout": 900000
+        }
+      },
+      "id": "JrKD590QXYxMhUpu-node-3"
+    }
+  ],
+  "connections": {
+    "Miércoles 22:00 (quincenal vía filtro ISO)": {
+      "main": [
+        [
+          {
+            "node": "Solo semanas ISO impares (quincenal determinista)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Solo semanas ISO impares (quincenal determinista)": {
+      "main": [
+        [
+          {
+            "node": "1 · Monitor de prudencia (F57-B)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "meta": {
+    "slow-investor-id": "JrKD590QXYxMhUpu"
+  }
+}
