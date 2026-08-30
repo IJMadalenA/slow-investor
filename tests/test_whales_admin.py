@@ -271,3 +271,68 @@ def test_overview_renders_names_of_whalers(whale_data, admin_user, client) -> No
     content = client.get("/admin/whales/").content.decode()
     assert "Nancy Pelosi" in content  # filer político con BUY AAPL
     assert "Scion Asset Management" in content  # filer 13F
+
+
+# --- escalado de queries (Fase A, hallazgo A-4) ------------------------------
+
+
+def _seed_signals(prefix: str, filer: WatchedFiler, n: int, start: int) -> list[Company]:
+    """n tickers con señal de insider y de político cada uno."""
+    from apps.filings.models import InsiderTransaction
+
+    companies: list[Company] = []
+    for i in range(n):
+        ticker = f"{prefix}{i}"
+        company = Company.objects.create(ticker=ticker, name=f"Corp {ticker}")
+        InsiderTransaction.objects.create(
+            company=company,
+            accession_number=f"{prefix}-acc-{i}",
+            row_index=1,
+            transaction_date=date(2026, 8, 1),
+            filing_date=date(2026, 8, 5),
+            reporter_name="CEO Convicto",
+            shares=100.0,
+            price_per_share=10.0,
+            total_value=20_000.0,
+        )
+        FilerTransaction.objects.create(
+            filer=filer,
+            ticker=ticker,
+            company_name=f"Corp {ticker}",
+            side="BUY",
+            tx_date=date(2026, 8, 2),
+            filing_date=date(2026, 8, 20),
+            amount_range="$1,001 - $15,000",
+            transaction_id=f"{prefix}-tx-{i}",
+        )
+        companies.append(company)
+    return companies
+
+
+@pytest.mark.django_db
+def test_whales_overview_query_count_does_not_scale_with_tickers(
+    whale_data, admin_user, client: Client
+) -> None:
+    """Carrera A-4: la vista no escala N+1 con el número de tickers con señal.
+
+    Con 3 tickers señalizados la cuenta de queries es Q. Se añaden 5 tickers
+    más con señal idéntica: Q debe seguir igual (batch por fuente). Con el
+    bucle por-ticker (insiders/políticos), cada ticker nuevo añade ~3 queries.
+    """
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    client.force_login(admin_user)
+    pelosi = whale_data["pelosi"]
+    _seed_signals("AAA", pelosi, 3, start=0)
+    with CaptureQueriesContext(connection) as base_ctx:
+        assert client.get("/admin/whales/").status_code == 200
+
+    _seed_signals("BBB", pelosi, 5, start=0)
+    with CaptureQueriesContext(connection) as grown_ctx:
+        assert client.get("/admin/whales/").status_code == 200
+
+    assert len(grown_ctx) == len(base_ctx), (
+        f"N+1: {len(base_ctx)} queries con 3 tickers → {len(grown_ctx)} con 8 "
+        f"(+{len(grown_ctx) - len(base_ctx)} por solo 5 tickers nuevos)"
+    )

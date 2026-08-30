@@ -1208,8 +1208,8 @@ def whales_overview(request: HttpRequest) -> HttpResponse:
     from apps.whales.models import FilerTransaction
     from apps.whales.services import ingest_13f
     from apps.whales.services.consensus import (
-        _insider_signals,
-        _politician_signals,
+        _insider_signals_batch,
+        _politician_signals_batch,
         _superinvestor_signals_batch,
     )
 
@@ -1224,14 +1224,21 @@ def whales_overview(request: HttpRequest) -> HttpResponse:
 
     # B1: deltas 13F computados UNA vez por filer (~400 queries) en vez de
     # get_whale_consensus por ticker (~52.000 queries de N+1).
+    # Fase A (A-4): insiders y políticos también en batch — una query por
+    # fuente para TODO el universo de tickers, no una query por ticker.
     since = timezone.now().date() - timedelta(days=90)
-    supers_batch = _superinvestor_signals_batch(set(tickers))
+    ticker_set = set(tickers)
+    supers_batch = _superinvestor_signals_batch(ticker_set)
+    insiders_batch = _insider_signals_batch(ticker_set, since)
+    politicians_batch = _politician_signals_batch(ticker_set, since)
 
     consensus_rows: list[dict[str, Any]] = []
     for symbol in tickers:
-        insiders = _insider_signals(symbol, since)
+        insiders = insiders_batch.get(
+            symbol, {"count": 0, "total_value_usd": 0.0, "reporters": [], "has_cluster": False}
+        )
         supers = supers_batch.get(symbol, {"count": 0, "filers": []})
-        politicians = _politician_signals(symbol, since)
+        politicians = politicians_batch.get(symbol, {"count": 0, "filers": []})
         whale_count = len(insiders["reporters"]) + supers["count"] + politicians["count"]
         if not whale_count:
             continue

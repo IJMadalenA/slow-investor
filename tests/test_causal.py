@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 from datetime import date, timedelta
 
@@ -798,3 +799,58 @@ def test_proposal_reuses_single_anchor_reading(monkeypatch) -> None:
     state, _, evidence = _classify(outcome, verdict, before, after)
     assert state == "VENCIDA"
     assert evidence["upside_pct"] == pytest.approx(40.0)
+
+
+# --- carrera de transición (Fase A, hallazgo A-3) ----------------------------
+
+
+@pytest.mark.django_db(transaction=True)
+def test_concurrent_transitions_persist_exactly_one() -> None:
+    """Carrera A-3: dos monitores transicionan el MISMO outcome en paralelo.
+
+    Sin lock, ambos leen thesis_state=VIGENTE antes de que cualquiera persista
+    (barrera sincronizada en el create) y ambas filas se insertan: la máquina
+    append-only queda con historia contradictoria (VIGENTE→CUMPLIDA y
+    VIGENTE→INVALIDADA). Con select_for_update del outcome, el segundo hilo
+    re-lee el estado ya terminal bajo lock y no persiste nada.
+    """
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    from django.db import connections
+
+    from apps.supply_chain.services.causal import _transition
+
+    company = _company("CARRERA")
+    verdict = _verdict(company, "BUY", days_ago=300)
+    outcome = VerdictOutcome.objects.create(verdict=verdict, thesis_state="VIGENTE")
+
+    barrier = threading.Barrier(2, timeout=2)
+    real_create = ThesisTransition.objects.create
+
+    def racing_create(*args: object, **kwargs: object) -> ThesisTransition:
+        with contextlib.suppress(threading.BrokenBarrierError):
+            barrier.wait()  # en verde, el 2º hilo llega tarde y rompe la barrera
+        return real_create(*args, **kwargs)
+
+    monkeypatch_transition_create = racing_create
+    original = ThesisTransition.objects.create
+    ThesisTransition.objects.create = monkeypatch_transition_create  # ty: ignore[invalid-assignment]
+    try:
+
+        def run(state: str) -> bool:
+            try:
+                return _transition(outcome, state, f"razón {state}", {})
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(run, ["CUMPLIDA", "INVALIDADA"]))
+    finally:
+        ThesisTransition.objects.create = original  # ty: ignore[invalid-assignment]
+
+    states = list(ThesisTransition.objects.values_list("to_state", flat=True))
+    assert ThesisTransition.objects.count() == 1, f"HISTORIA CONTRADICTORIA: {states}"
+    outcome.refresh_from_db()
+    assert outcome.thesis_state in {"CUMPLIDA", "INVALIDADA"}
+    assert any(results)

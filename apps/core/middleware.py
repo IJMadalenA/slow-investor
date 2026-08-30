@@ -18,6 +18,8 @@ class ApiKeyMiddleware:
         if not api_key or any(request.path.startswith(p) for p in self.PUBLIC_PATHS):
             return self.get_response(request)
         supplied = request.headers.get("X-API-Key", "")
-        if not hmac.compare_digest(supplied, api_key):
+        # Bytes, no str: compare_digest lanza TypeError con no-ASCII (Fase A,
+        # A-6) y un header hostil respondería 500 en vez de 401.
+        if not hmac.compare_digest(supplied.encode("latin-1"), api_key.encode("utf-8")):
             return JsonResponse({"detail": "Unauthorized"}, status=401)
         return self.get_response(request)

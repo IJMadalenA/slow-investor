@@ -25,6 +25,45 @@ MIN_CLUSTER_REPORTERS = 2
 MIN_CLUSTER_VALUE_USD = 10_000
 
 
+def _insider_signals_batch(tickers: set[str], since: date) -> dict[str, dict[str, Any]]:
+    """Señal de insiders por ticker (Fase A, A-4) — UNA query para todos.
+
+    Compras Form 4 en la ventana, agregadas en memoria por company. La forma
+    del payload es idéntica a la del modo unitario; tickers sin datos
+    devuelven el payload en cero.
+    """
+    from apps.filings.models import InsiderTransaction
+
+    tickers_upper = {t.upper() for t in tickers if t}
+    out: dict[str, dict[str, Any]] = {
+        t: {"count": 0, "total_value_usd": 0.0, "reporters": [], "has_cluster": False}
+        for t in tickers_upper
+    }
+    agg: dict[str, dict[str, Any]] = {}
+    rows = InsiderTransaction.objects.filter(
+        company__ticker__in=tickers_upper,
+        transaction_date__gte=since,
+    )
+    for row in rows.select_related("company").order_by("-transaction_date"):
+        ticker = row.company.ticker
+        bucket = agg.setdefault(ticker, {"count": 0, "total": 0.0, "reporters": set()})
+        bucket["count"] += 1
+        bucket["total"] += float(row.total_value or 0)
+        if row.reporter_name:
+            bucket["reporters"].add(row.reporter_name)
+    for ticker, bucket in agg.items():
+        total = round(bucket["total"], 2)
+        reporters = sorted(bucket["reporters"])
+        out[ticker] = {
+            "count": bucket["count"],
+            "total_value_usd": total,
+            "reporters": reporters,
+            "has_cluster": len(reporters) >= MIN_CLUSTER_REPORTERS
+            and total >= MIN_CLUSTER_VALUE_USD,
+        }
+    return out
+
+
 def _insider_signals(ticker: str, since: date) -> dict[str, Any]:
     from apps.filings.models import InsiderTransaction
 
@@ -91,17 +130,22 @@ def _superinvestor_signals(ticker: str) -> dict[str, Any]:
     return _superinvestor_signals_batch({ticker.upper()})[ticker.upper()]
 
 
-def _politician_signals(ticker: str, since: date) -> dict[str, Any]:
-    rows = FilerTransaction.objects.filter(
-        ticker=ticker.upper(), side="BUY", tx_date__gte=since
-    ).order_by("-tx_date")
-    return {
-        "count": rows.count(),
-        "filers": [
+def _politician_signals_batch(tickers: set[str], since: date) -> dict[str, dict[str, Any]]:
+    """Señal de políticos por ticker (Fase A, A-4) — UNA query para todos."""
+    tickers_upper = {t.upper() for t in tickers if t}
+    out: dict[str, dict[str, Any]] = {t: {"count": 0, "filers": []} for t in tickers_upper}
+    rows = FilerTransaction.objects.filter(ticker__in=tickers_upper, side="BUY", tx_date__gte=since)
+    for row in rows.select_related("filer").order_by("-tx_date"):
+        bucket = out.setdefault(row.ticker.upper(), {"count": 0, "filers": []})
+        bucket["filers"].append(
             {"filer": row.filer.name, "tx_date": str(row.tx_date), "amount_range": row.amount_range}
-            for row in rows
-        ],
-    }
+        )
+        bucket["count"] += 1
+    return out
+
+
+def _politician_signals(ticker: str, since: date) -> dict[str, Any]:
+    return _politician_signals_batch({ticker.upper()}, since)[ticker.upper()]
 
 
 def get_whale_consensus(ticker: str, days: int = 90) -> dict[str, Any]:

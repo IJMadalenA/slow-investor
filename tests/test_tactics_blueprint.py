@@ -373,3 +373,107 @@ def test_events_carry_company_fk(
     assert event is not None
     assert event.company is not None
     assert event.company.ticker == "TACT"
+
+
+# --- carrera de heat (Fase A, hallazgo A-2) ----------------------------------
+
+
+def _race_outcome(ticker: str) -> tuple[Company, VerdictOutcome]:
+    """Segundo outcome independiente para forzar dos generaciones en paralelo."""
+    other = Company.objects.create(ticker=ticker, sic="3571")
+    record_verdict(
+        TribunalResult(
+            ticker=ticker,
+            quant="q",
+            supply="s",
+            geopolitical="g",
+            devil="d",
+            verdict="BUY",
+            rationale="sentencia",
+            model="test-model",
+        ),
+        source="hunt",
+    )
+    verdict = TribunalVerdict.objects.get(company=other)
+    outcome2 = VerdictOutcome.objects.create(verdict=verdict, thesis_state="VIGENTE")
+    return other, outcome2
+
+
+def _race_prices(other: Company) -> None:
+    for i in range(16):
+        base = 90.0 + i
+        DailyPrice.objects.create(
+            company=other,
+            trade_date=f"2026-08-{10 + i:02d}",
+            open=base,
+            high=base + 2.0,
+            low=base - 1.0,
+            close=base + 1.0,
+            volume=1000,
+        )
+
+
+@pytest.mark.django_db(transaction=True)
+def test_concurrent_generation_respects_heat_ceiling(
+    company: Company,
+    outcome: VerdictOutcome,
+    prices,
+    fair_value_ok,
+    monkeypatch,
+) -> None:
+    """Carrera A-2: dos generaciones simultáneas de outcomes distintos.
+
+    Cada póliza pretende el 4% del equity (riesgo 400 de 10000); el techo de
+    calor es 6% (600). Ambos threads leen heat=0 sincronizados por barrera:
+    sin lock, ambas pólizas se crean a tamaño completo (800 > 600 → TECHO
+    VIOLADO). Con select_for_update + recálculo bajo lock, la segunda se
+    re-dimensiona o aborta y el calor total jamás supera el techo.
+    """
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    from django.db import connections
+
+    monkeypatch.setattr(mod, "RISK_PCT", D("4.00"))
+    # El vector bajo prueba es el heat de cartera, no el peso del nivel: se
+    # neutraliza el cap (80% del equity en valor de posición) para que el
+    # tamaño lo dicte el riesgo (66 acciones x 6 de stop = ~396) y la carrera
+    # pueda violar el techo de 600. Sin esto, cualquier cap de posición razona-
+    # ble clipea las acciones y el riesgo por póliza queda muy por debajo.
+    monkeypatch.setattr(mod, "level_cap_pct", lambda verdict, company: (D("80.00"), []))
+    other_company, other_outcome = _race_outcome("TACT2")
+    _race_prices(other_company)
+    fv_map = {
+        "TACT": {"fair_price": 120.0, "warnings": []},
+        "TACT2": {"fair_price": 120.0, "warnings": []},
+    }
+    monkeypatch.setattr(mod, "fair_value_fn", lambda ticker: fv_map[ticker])
+
+    barrier = threading.Barrier(2, timeout=10)
+    real_heat = mod.heat_used
+
+    def racing_heat() -> D:
+        import contextlib
+
+        with contextlib.suppress(threading.BrokenBarrierError):
+            barrier.wait()  # en verde, el 2º hilo llega tarde y rompe la barrera
+        return real_heat()
+
+    monkeypatch.setattr(mod, "heat_used", racing_heat)
+
+    def run(target: VerdictOutcome) -> mod.TradeBlueprint | None:
+        try:
+            return mod.generate_blueprint(target)
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(run, [outcome, other_outcome]))
+
+    heat_max = D("10000.00") * D("6.00") / D("100")  # techo: 600
+    total_heat = real_heat()
+    assert total_heat <= heat_max, (
+        f"TECHO DE CALOR VIOLADO: {total_heat} > {heat_max} "
+        f"({TradeBlueprint.objects.count()} blueprints)"
+    )
+    assert any(r is not None for r in results)  # al menos una póliza existe

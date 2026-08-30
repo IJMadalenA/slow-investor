@@ -202,27 +202,35 @@ TERMINAL_STATES = {"CUMPLIDA", "INVALIDADA"}
 
 
 def _transition(outcome: VerdictOutcome, state: str, reason: str, evidence: dict[str, Any]) -> bool:
-    """Persiste el salto (append-only + SystemEvent). False si no hay cambio o es terminal."""
-    if state == outcome.thesis_state or outcome.thesis_state in TERMINAL_STATES:
-        return False
+    """Persiste el salto (append-only + SystemEvent). False si no hay cambio o es terminal.
+
+    Fase A (A-3): el estado se re-lee bajo SELECT FOR UPDATE dentro de la
+    transacción. Sin el lock, dos monitores concurrentes leen el mismo estado
+    no-terminal y persisten transiciones contradictorias (historia rota en una
+    máquina append-only).
+    """
     with transaction.atomic():
+        locked = VerdictOutcome.objects.select_for_update().get(pk=outcome.pk)
+        if state == locked.thesis_state or locked.thesis_state in TERMINAL_STATES:
+            return False
         ThesisTransition.objects.create(
-            outcome=outcome,
-            from_state=outcome.thesis_state,
+            outcome=locked,
+            from_state=locked.thesis_state,
             to_state=state,
             reason=reason,
             evidence=evidence,
         )
-        outcome.thesis_state = state
-        outcome.save(update_fields=["thesis_state", "updated_at"])
+        locked.thesis_state = state
+        locked.save(update_fields=["thesis_state", "updated_at"])
         SystemEvent.objects.create(
-            company=outcome.verdict.company,
+            company=locked.verdict.company,
             kind=SystemEvent.Kind.THESIS,
             message=(
-                f"{outcome.verdict.company.ticker} {outcome.verdict.verdict}: {state} — {reason}"
+                f"{locked.verdict.company.ticker} {locked.verdict.verdict}: {state} — {reason}"
             ),
             payload={"to_state": state, **evidence},
         )
+    outcome.thesis_state = locked.thesis_state
     return True
 
 

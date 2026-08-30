@@ -36,6 +36,8 @@ def send_telegram_alert(text: str) -> bool:
             logger.warning("Telegram rechazó el mensaje: %s", body)
             return False
         return True
-    except httpx.HTTPError:
+    except (httpx.HTTPError, ValueError):
+        # ValueError: 200 con cuerpo no-JSON (proxy/HTML) — resp.json() explota.
+        # La alerta jamás tumba al llamador (Fase A, A-5).
         logger.warning("alerta Telegram no entregada", exc_info=True)
         return False

@@ -14,7 +14,7 @@ from decimal import Decimal
 from typing import Any
 
 from django.conf import settings
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, connection, transaction
 
 from apps.core.models import SystemEvent
 from apps.filings.models import Company
@@ -61,6 +61,37 @@ def equity_base() -> tuple[Decimal, str]:
     return Decimal("0"), "ninguna"
 
 
+class _HeatAbortError(Exception):
+    """Señal interna (Fase A, A-2): el recálculo de heat bajo lock abortó."""
+
+
+_HEAT_ADVISORY_LOCK = 58000001  # clave estable del lock de presupuesto de cartera
+
+
+def _lock_portfolio_budget() -> None:
+    """Advisory lock transaccional (Fase A, A-2): serializa toda generación.
+
+    El presupuesto de heat es GLOBAL a la cartera: con cero pólizas vivas no
+    existe fila que SELECT FOR UPDATE pueda blindar y dos generadores leen el
+    mismo heat=0. El advisory lock de Postgres se libera al commit/rollback y
+    pone la última palabra del techo en un único punto de serialización.
+    """
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_advisory_xact_lock(%s)", [_HEAT_ADVISORY_LOCK])
+
+
+def _live_blueprints(for_update: bool = False) -> Any:
+    """Pólizas vivas: GENERATED sin order_status muerto (cancelado/rechazado).
+
+    Con for_update=True las filas se blinda con SELECT FOR UPDATE: el lector
+    del heat de cartera serialization contra otros generadores (A-2).
+    """
+    qs = TradeBlueprint.objects.filter(status=TradeBlueprint.Status.GENERATED).exclude(
+        order_status__in=_DEAD_BLUEPRINT_ORDER_STATUS
+    )
+    return qs.select_for_update() if for_update else qs
+
+
 def heat_used() -> Decimal:
     """Riesgo abierto total: capital en riesgo de blueprints vivos.
 
@@ -68,12 +99,10 @@ def heat_used() -> Decimal:
     FILLED retienen su riesgo hasta que el operador cierre o la tesis muera
     (STALE); si algún día existen lotes reales, mover el conteo a Position.
     """
-    rows = (
-        TradeBlueprint.objects.filter(status=TradeBlueprint.Status.GENERATED)
-        .exclude(order_status__in=_DEAD_BLUEPRINT_ORDER_STATUS)
-        .values_list("capital_at_risk", flat=True)
+    return sum(
+        (Decimal(v) for v in _live_blueprints().values_list("capital_at_risk", flat=True)),
+        Decimal("0"),
     )
-    return sum((Decimal(v) for v in rows), Decimal("0"))
 
 
 def _fingerprint(parts: dict[str, Any]) -> str:
@@ -153,6 +182,7 @@ def generate_blueprint(outcome: VerdictOutcome) -> TradeBlueprint | None:
     if cap_warnings:
         parts["cap_warnings"] = cap_warnings
 
+    pre_heat = heat_used()
     sizing = sizing_svc.size_position(
         entry=entry,
         atr_value=atr_value,
@@ -161,7 +191,7 @@ def generate_blueprint(outcome: VerdictOutcome) -> TradeBlueprint | None:
         weight_cap_pct=Decimal(str(cap_pct)),
         risk_pct=RISK_PCT,
         atr_multiple=ATR_MULTIPLE,
-        heat_used=heat_used(),
+        heat_used=pre_heat,
     )
     if sizing.abort_reason is not None or sizing.sl_price is None:
         assert sizing.abort_reason is not None
@@ -176,6 +206,36 @@ def generate_blueprint(outcome: VerdictOutcome) -> TradeBlueprint | None:
     assert sizing.tp_price is not None
     try:
         with transaction.atomic():
+            # Carrera A-2: el presupuesto es global — advisory lock primero,
+            # luego el heat bajo lock es la última palabra del techo
+            # PORTFOLIO_HEAT_MAX_PCT (con cero pólizas vivas, SELECT FOR
+            # UPDATE no tendría fila que blindar).
+            _lock_portfolio_budget()
+            live_heat = sum(
+                (
+                    Decimal(v)
+                    for v in _live_blueprints(for_update=True).values_list(
+                        "capital_at_risk", flat=True
+                    )
+                ),
+                Decimal("0"),
+            )
+            if live_heat != pre_heat:
+                sizing = sizing_svc.size_position(
+                    entry=entry,
+                    atr_value=atr_value,
+                    fair_value=Decimal(str(fair_price)),
+                    equity=equity,
+                    weight_cap_pct=Decimal(str(cap_pct)),
+                    risk_pct=RISK_PCT,
+                    atr_multiple=ATR_MULTIPLE,
+                    heat_used=live_heat,
+                )
+                if sizing.abort_reason is not None or sizing.sl_price is None:
+                    warning_note = f" [{'; '.join(cap_warnings)}]" if cap_warnings else ""
+                    raise _HeatAbortError(f"{sizing.abort_reason}{warning_note}")
+                assert sizing.stop_distance is not None
+                assert sizing.tp_price is not None
             blueprint = TradeBlueprint.objects.create(
                 outcome=outcome,
                 atr_value=Decimal(str(round(atr_value, 4))),
@@ -231,6 +291,11 @@ def generate_blueprint(outcome: VerdictOutcome) -> TradeBlueprint | None:
         # Carrera (F57: la constraint es la última palabra): otro proceso ya
         # generó el blueprint. Idempotencia pura: se devuelve el existente.
         return TradeBlueprint.objects.get(outcome=outcome)
+    except _HeatAbortError as exc:
+        # El aborto se registra FUERA de la transacción: el evento sobrevive
+        # aunque la póliza nunca exista.
+        abort(str(exc))
+        return None
     return blueprint
 
 

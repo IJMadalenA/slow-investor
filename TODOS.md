@@ -15,6 +15,49 @@ Formato: What / Why / Pros / Cons / Context / Depends.
 - **Why:** Misión del proyecto: data engine consumible por subagentes.
 - **Context:** Implementado: `mcp_server.py` con 7 tools (get_ratios, get_piotroski_f_score, get_altman_z_score, get_valuation, get_latest_10k_context, analyze_supply_chain, get_portfolio_positions), schemas Ninja reutilizados, transporte stdio + SSE (compose :8002). Verificado end-to-end con handshake real.
 
+## 36. Auditoría Integral y Erradicación de Deuda Técnica (Fases 0-G)
+
+Protocolo por fase: lectura forense → hallazgos [CRÍTICO/HIGH/MEDIUM/LOW] → fix TDD
+in-situ (CRÍTICOS/MEDIOS/HIGH) → gates completos → sellado. LOW encolados a Fase G.
+Orden aprobado: A (Core/DB) → B (Ingesta) → C (Fundamentales) → D (Táctico) →
+E (Descubrimiento/Tribunal) → F (Orquestación/API) → G (Consolidación).
+
+### Fase 0 — Línea Base — [COMPLETADA Y SELLADA]
+- Baseline: 1085 tests · ty/ruff/format limpios · hallazgo #0-1 (drift Kind) heredado a Fase A.
+
+### Fase A — Núcleo, Base de Datos e Integridad Transaccional — [COMPLETADA Y SELLADA]
+- **A-1 (MEDIUM) [FIXED]**: drift SystemEvent.kind sin migración → `0007_alter_systemevent_kind`
+  generada y aplicada; `makemigrations --check` limpio.
+- **A-2 (HIGH) [FIXED]**: carrera de heat en `blueprint.py` — `heat_used()` leído fuera de la
+  transacción; dos generadores concurrentes violaban PORTFOLIO_HEAT_MAX_PCT (792 > 600 demostrado
+  en test rojo). SELECT FOR UPDATE insuficiente con cero pólizas vivas → advisory lock
+  transaccional (`pg_advisory_xact_lock`) + re-sizing bajo lock + `_HeatAbortError` con aborto
+  registrado fuera de la transacción. Test de carrera con ThreadPoolExecutor + barrera.
+- **A-3 (MEDIUM) [FIXED]**: `causal._transition` check-then-act fuera del atomic; ThesisTransition
+  sin UNIQUE permitía historia contradictoria (VIGENTE→CUMPLIDA y →INVALIDADA a la vez, demostrado
+  en rojo). Fix: `select_for_update` del outcome + re-lectura bajo lock + sync de la instancia
+  del caller. Test de carrera con barrera tolerante.
+- **A-4 (MEDIUM) [FIXED]**: N+1 en `whales_overview` — insiders y políticos por-ticker (+4
+  queries/ticker; 63→83 demostrado). Fix: `_insider_signals_batch`/`_politician_signals_batch`
+  (1 query/fuente + `select_related`). Test de invarianza de queries con CaptureQueriesContext.
+- **A-5 (MEDIUM) [FIXED]**: `send_telegram_alert` no capturaba `ValueError` de `resp.json()` con
+  200-hostil (HTML de proxy) → crasheaba comandos de cron. Fix + tests (body hostil y timeout).
+- **A-6 (LOW→fix inmediato) [FIXED]**: `hmac.compare_digest(str, str)` lanza TypeError con header
+  no-ASCII → 500 en vez de 401. Fix: comparación en bytes (`latin-1`/`utf-8`) + tests.
+- Gates finales: 1092 tests (+7: 2 de carrera, 1 de invarianza de queries, 4 de resiliencia) ·
+  ty/ruff/format limpios · migraciones al día.
+
+### Hallazgos encolados a Fase G (decisión de doctrina / documentación)
+- **A-7 (LOW, Technical Debt)**: `FloatField` en valores financieros — `InsiderTransaction`
+  (shares/price/total_value), `DividendPayment.amount`, `VerdictOutcome` (base/final/returns/alpha),
+  `MarginAlert.upside_pct`, `SweepSurvivor` (ratios). Doctrina Decimal vs float64 (~1e-15 rel.,
+  inofensivo en la práctica). Conversión = migración multi-app invasiva → decidir en G.
+- **A-8 (LOW)**: `SystemEvent.dedup_key` con `db_index=True` + `unique=True` (índice redundante).
+- **A-9 (LOW, Architecture)**: `MarginAlert.company` CASCADE vs `SystemEvent.company` SET_NULL —
+  semántica de borrado inconsistente sin justificación documentada.
+- **A-10 (LOW)**: carrera teórica de `update_or_create` en `margin_watch.py:127` contra su UNIQUE
+  (single-cron hoy; n8n no toca este path).
+
 ## 3. Capa normalizada FMP/Polygon — [OPEN]
 
 - **What:** Métricas cross-company estandarizadas (normalización fuera de XBRL crudo).
