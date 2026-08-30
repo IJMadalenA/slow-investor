@@ -37,6 +37,11 @@ class SystemEvent(TimeStampedUUIDModel):
     Un solo hogar para todo lo que el sistema juzga de sí mismo: transiciones
     de tesis, scorecard, errores de workflows, propuestas y hallazgos de
     descubrimiento. Append-only: la historia no se reescribe, se evalúa.
+
+    Doctrina de borrado (Fase G, A-9): `company` usa SET_NULL — la historia
+    auditable sobrevive a la empresa (SET_NULL preserva la fila con FK nula);
+    `MarginAlert.company`, en cambio, es estado operativo perecedero y muere
+    con la empresa (CASCADE). Ver MarginAlert para la contraparte.
     """
 
     class Kind(models.TextChoices):
@@ -64,7 +69,7 @@ class SystemEvent(TimeStampedUUIDModel):
     # cierra la carrera check-then-create: dos procesos concurrentes no pueden
     # duplicar la propuesta (el segundo recibe IntegrityError y lo trata como
     # 'ya existe'). Los NULL (errores) no colisionan en Postgres.
-    dedup_key = models.CharField(max_length=255, null=True, blank=True, db_index=True, unique=True)
+    dedup_key = models.CharField(max_length=255, null=True, blank=True, unique=True)
 
     class Meta:
         ordering = ["-created_at"]
@@ -80,6 +85,12 @@ class MarginAlert(TimeStampedUUIDModel):
 
     Anti-spam semanal: unique (company, kind, week_start) — re-cruzar el mismo
     umbral dentro de la semana no re-alerta. Una fila = una alerta enviada.
+
+    Doctrina de borrado (Fase G, A-9): esta FK usa CASCADE a diferencia de
+    `SystemEvent.company` (SET_NULL) — la alerta es estado OPERATIVO perecedero
+    (anti-spam de la semana en curso): sin empresa viva no tiene sentido
+    conservarla. SystemEvent es HISTORIA AUDITABLE: sobrevive a la empresa con
+    la FK en NULL. Cada FK declara su naturaleza, no hay regla global.
     """
 
     class Kind(models.TextChoices):

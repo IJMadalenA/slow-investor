@@ -27,8 +27,15 @@ def atr(rows: Sequence[dict], period: int = 14) -> float | None:
     for prev, cur in pairwise(rows):
         if any(cur.get(k) is None or prev.get("close") is None for k in ("high", "low")):
             return None
-        high, low = float(cur["high"]), float(cur["low"])
-        prev_close = float(prev["close"])
+        # Fase G (D-6): coerción explícita — strings numéricos del proveedor
+        # se aceptan; basura no numérica lanza ValueError con el dato culpable
+        # (el caller de producción alimenta floats de Postgres, pero el
+        # contrato puro no explota con un mensaje críptico de float()).
+        try:
+            high, low = float(cur["high"]), float(cur["low"])
+            prev_close = float(prev["close"])
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"vela no numérica en serie ATR: {cur!r} / {prev!r}") from exc
         # Fase D (D-2, volatilidad veraz): una vela imposible (low > high,
         # precios no positivos) es PEOR que un dato ausente — contamina la RMA
         # durante todo el suavizado. Aborto limpio, como los datos insuficientes.

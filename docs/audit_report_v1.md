@@ -116,12 +116,13 @@ Cada fase se entregó en dos tiempos aprobados por el operador: análisis forens
 
 ## 3. Inventario de Hallazgos Diferidos — Fase G (Mantenimiento Diferido)
 
+> **Micro-Sprint de Cierre (Fase G - Triviales)**: A-8, A-9, B-9 y D-6 fueron
+> RESUELTOS tras el dictamen (commit de cierre; ver §3-bis). El inventario
+> condicional quedó en **7 ítems**, todos con disparador documentado.
 > Nota de fidelidad: la tabla de cierre de Fase F reportó "9 encolados"; el
-> inventario fiel, fase por fase, cuenta **11**. Se corrige aquí y en `TODOS.md`.
-> Ninguno conlleva riesgo activo: son decisiones de doctrina, higiene o
-> eficiencia pendientes de oportunidad.
+> inventario fiel, fase por fase, contaba 11 antes del micro-sprint.
 
-1. **A-7 — `FloatField` en valores financieros** (Technical Debt).
+~~1. **A-7 — `FloatField` en valores financieros**~~  (Technical Debt).
    `InsiderTransaction` (shares/price/total_value), `DividendPayment.amount`,
    `VerdictOutcome` (base/final/returns/alpha), `MarginAlert.upside_pct`,
    `SweepSurvivor` (ratios). La doctrina exige `Decimal` para dinero; el error
@@ -131,16 +132,12 @@ Cada fase se entregó en dos tiempos aprobados por el operador: análisis forens
    cualquiera de esos modelos por otra razón, o si se agregan rutas de dinero
    nuevo sobre ellos.
 
-2. **A-8 — Índice redundante en `SystemEvent.dedup_key`** (Technical Debt).
-   `db_index=True` + `unique=True`: el UNIQUE ya crea índice. Espacio
-   desperdiciado menor. *Cuándo actuar*: en la próxima migración de `core`
-   que toque esa tabla.
+2. **A-8 — Índice redundante en `SystemEvent.dedup_key`** — ✅ RESUELTO
+   (migración `0009`: `db_index` eliminado, el UNIQUE crea su índice).
 
-3. **A-9 — Semántica de borrado inconsistente** (Architecture).
-   `MarginAlert.company` CASCADE vs `SystemEvent.company` SET_NULL. Justificable
-   (anti-spam perecedero vs historia auditable) pero sin justificación escrita.
-   *Cuándo actuar*: documentar en el modelo, o unificar si `Company` pasa a
-   borrarse operativamente.
+3. **A-9 — Semántica de borrado inconsistente** — ✅ RESUELTO (doctrina de
+   borrado documentada en ambos modelos: operación perecedera vs historia
+   auditable).
 
 4. **A-10 — Carrera teórica de `update_or_create` en `margin_watch`**
    (Bug/Reliability, latente). Contra su UNIQUE bajo concurrencia lanza
@@ -158,10 +155,9 @@ Cada fase se entregó en dos tiempos aprobados por el operador: análisis forens
    cron: cura al día siguiente. *Cuándo actuar*: si la tasa de fallos de
    documento en telemetría justifica un eslabón más.
 
-7. **B-9 — Shape hostil en filings sin diagnóstico fino** (Bug/Reliability).
-   Un dict donde se espera lista → `TypeError` genérico: seguro (sin bloqueo
-   estructural) pero el mensaje no describe la forma recibida.
-   *Cuándo actuar*: junto con cualquier trabajo sobre `ingestion.py`.
+7. **B-9 — Shape hostil en filings sin diagnóstico fino** — ✅ RESUELTO
+   (validación en la frontera `sec.py`: TypeError estructurado que nombra la
+   forma recibida; test incluido).
 
 8. **C-6 — Cold-cache sectorial ~1.600 queries/sector** (Performance).
    `sector_medians` escanea hasta 400 empresas × 4 queries en el primer
@@ -169,10 +165,9 @@ Cada fase se entregó en dos tiempos aprobados por el operador: análisis forens
    el docstring. *Cuándo actuar*: si el universo vigilado crece o el cron
    empieza a sentir el cold-cache.
 
-9. **D-6 — Contrato puro de `atr()` con strings** (Technical Debt).
-   `float(cur["high"])` sin coerción: el único caller de producción alimenta
-   floats de Postgres, así que es contract-only. *Cuándo actuar*: si `atr()`
-   gana un segundo consumidor con datos de origen no-DB.
+9. **D-6 — Contrato puro de `atr()` con strings** — ✅ RESUELTO (coerción
+   explícita: strings numéricos aceptados, basura → ValueError con el dato
+   culpable; tests incluidos).
 
 10. **E-5 — `complete_json` sin `max_tokens`** (Coste, decisión consciente).
     Una respuesta desbordada cuesta y puede rozar el timeout. **No se fija por
@@ -185,6 +180,22 @@ Cada fase se entregó en dos tiempos aprobados por el operador: análisis forens
     ruidoso el ledger.
 
 ---
+
+## 3-bis. Micro-Sprint de Cierre (Fase G - Triviales) — RESUELTO
+
+Posterior al dictamen v1.0, el operador autorizó barrer la deuda trivial:
+4 hallazgos resueltos en un commit (TDD donde aplica, gates completos):
+
+- **A-8**: `db_index` redundante eliminado de `SystemEvent.dedup_key`
+  (migración `0009`).
+- **A-9**: doctrina de borrado documentada en ambos modelos (operativo
+  perecedero CASCADE vs historia auditable SET_NULL).
+- **B-9**: validación de shape en la frontera de `get_company_filings` —
+  `TypeError` estructurado que nombra la forma recibida (test incluido).
+- **D-6**: `atr()` con coerción explícita — strings numéricos aceptados,
+  basura → `ValueError` con el dato culpable (2 tests incluidos).
+
+Gates: **1140 tests** (+3) · ty/ruff/format limpios · migraciones al día.
 
 ## 4. Lecciones de Proceso Incorporadas
 

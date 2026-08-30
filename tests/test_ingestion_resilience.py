@@ -20,6 +20,7 @@ from apps.fundamentals.services.statements import (
 )
 from apps.market.models import DailyPrice
 from apps.market.services.prices import ingest_prices
+from apps.tactics.services.atr import atr
 
 # --- B-1: caché diferencial para payloads vacíos -----------------------------
 
@@ -226,3 +227,33 @@ def test_to_json_safe_decimal_nan_becomes_none() -> None:
 def test_to_json_safe_nested_decimal() -> None:
     payload = {"a": [Decimal("1.5")], "b": Decimal("3")}
     assert json.loads(json.dumps(to_json_safe(payload))) == {"a": [1.5], "b": 3.0}
+
+
+# --- Fase G: B-9 shape hostil con diagnóstico, D-6 contrato ATR ---------------
+
+
+def test_filings_hostile_shape_raises_structured_error() -> None:
+    """B-9: un dict donde se espera lista → TypeError que NOMBRA la forma."""
+    from apps.core.services.sec import get_company_filings
+
+    with pytest.raises(TypeError, match="shape hostil en filings de XAMP: dict"):
+        get_company_filings("XAMP", fetcher=lambda: {"accession_number": "no-soy-lista"})
+
+
+def test_atr_accepts_numeric_strings() -> None:
+    """D-6: strings numéricos fluyen por el contrato ATR como floats."""
+    rows = [
+        {"high": "10.0", "low": "9.0", "close": "9.5"},
+        {"high": "11.0", "low": "10.0", "close": "10.5"},
+        {"high": "10.5", "low": "9.8", "close": "10.0"},
+        {"high": "12.0", "low": "11.5", "close": "11.8"},
+    ]
+    assert atr(rows, period=3) == pytest.approx(1.4)
+
+
+def test_atr_garbage_string_raises_with_culprit() -> None:
+    """D-6: basura no numérica → ValueError con el dato culpable, no un
+    float() críptico."""
+    rows = [{"high": "n/a", "low": 9.0, "close": 9.5} for _ in range(5)]
+    with pytest.raises(ValueError, match="vela no numérica"):
+        atr(rows, period=3)

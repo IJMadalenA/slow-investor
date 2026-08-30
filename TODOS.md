@@ -56,6 +56,9 @@ emitido; el proyecto queda operativo en producción total, pendiente solo Fase G
   ty/ruff/format limpios · migraciones al día.
 
 ### Hallazgos encolados a Fase G (decisión de doctrina / documentación)
+**CIERRE (Fase G - Triviales)**: A-8, A-9, B-9 y D-6 RESUELTOS en el micro-sprint
+de cierre (migración 0009, doctrina de borrado documentada, shape hostil con
+diagnóstico en sec.py, coerción en atr()). El inventario condicional queda en 7.
 - **A-7 (LOW, Technical Debt)**: `FloatField` en valores financieros — `InsiderTransaction`
   (shares/price/total_value), `DividendPayment.amount`, `VerdictOutcome` (base/final/returns/alpha),
   `MarginAlert.upside_pct`, `SweepSurvivor` (ratios). Doctrina Decimal vs float64 (~1e-15 rel.,
