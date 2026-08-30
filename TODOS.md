@@ -1604,7 +1604,7 @@ Trades incrusta un widget con 213 políticos y su `countTrades` histórico
   close más cercano (lección 56.b re-aplicada), trade_date/paginator.
 
 
-## 34. Fase 59: Epistemología del Valor Intrínseco — [CERRADA]
+## 34. Fase 59: Epistemología del Valor Intrínseco — [COMPLETADA Y SELLADA]
 
 Ancla autocontenida (DCF + Graham) que da visión al Motor Táctico de F58. Diagnóstico previo:
 el 0/25 de anclas era un defecto del mecanismo de medianas (`sic__startswith("unknown")` no
@@ -1673,7 +1673,7 @@ matchea SIC vacío) — la ancla intrínseca es inmune por diseño: el valor der
   except) — fuera del alcance de F59 (regla quirúrgica).
 - Gates: 1068 passed (+11) · 100% cov intrinsic.py/api_intrinsic.py/comando · ty/ruff/format
   limpios · smoke real: 23 saltadas + 3 re-intentables, TSM con model+as_of_period.
-## 33. Fase 58: Motor de Ejecución Táctica y Gestión de Riesgo (Risk-First) — [CERRADA]
+## 33. Fase 58: Motor de Ejecución Táctica y Gestión de Riesgo (Risk-First) — [COMPLETADA Y SELLADA]
 
 Plan aprobado por el operador con parámetros firmados: RISK_PCT 1.0% · ATR(14) ×2.0 ·
 PORTFOLIO_HEAT_MAX_PCT 6.0% · equity = cartera activa valorada con fallback a
