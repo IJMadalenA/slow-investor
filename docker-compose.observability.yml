@@ -4,7 +4,7 @@
 # el bot de Telegram se configura 100% en la UI de Kuma.
 services:
   uptime-kuma:
-    image: louislam/uptime-kuma:1
+    image: louislam/uptime-kuma:2
     container_name: uptime-kuma
     restart: unless-stopped
     ports:
@@ -14,6 +14,73 @@ services:
     networks:
       - observability_network
       - slow_investor_default
+
+  # --- Fase 2: GlitchTip (autopsia de código, compatible Sentry) ------------
+  # Mínima superficie de ataque: solo glitchtip-web expone 8080 al host; db y
+  # redis son internos. Django le envía eventos por la red interna de la app
+  # (glitchtip-web une ambas redes) — jamás por el host.
+  glitchtip-db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_DB: glitchtip
+      POSTGRES_USER: glitchtip
+      POSTGRES_PASSWORD: glitchtip
+    volumes:
+      - glitchtip_db_data:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U glitchtip -d glitchtip"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    networks:
+      - observability_network
+
+  glitchtip-redis:
+    image: redis:7-alpine
+    # Broker transitorio de Celery: los eventos persisten en glitchtip-db.
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    networks:
+      - observability_network
+
+  glitchtip-web:
+    image: glitchtip/glitchtip:latest
+    environment:
+      DATABASE_URL: postgres://glitchtip:glitchtip@glitchtip-db:5432/glitchtip
+      REDIS_URL: redis://glitchtip-redis:6379/0
+      GLITCHTIP_SECRET_KEY: "${GLITCHTIP_SECRET_KEY:-glitchtip-dev-secret-change-me}"
+    ports:
+      - "8080:8000"
+    restart: unless-stopped
+    depends_on:
+      glitchtip-db:
+        condition: service_healthy
+      glitchtip-redis:
+        condition: service_healthy
+    networks:
+      - observability_network
+      - slow_investor_default
+
+  glitchtip-worker:
+    image: glitchtip/glitchtip:latest
+    command: ./bin/run-celery-with-beat.sh
+    environment:
+      DATABASE_URL: postgres://glitchtip:glitchtip@glitchtip-db:5432/glitchtip
+      REDIS_URL: redis://glitchtip-redis:6379/0
+      GLITCHTIP_SECRET_KEY: "${GLITCHTIP_SECRET_KEY:-glitchtip-dev-secret-change-me}"
+    restart: unless-stopped
+    depends_on:
+      glitchtip-db:
+        condition: service_healthy
+      glitchtip-redis:
+        condition: service_healthy
+    networks:
+      - observability_network
 
 networks:
   # Red real generada por docker-compose.yml (proyecto slow_investor).
@@ -26,3 +93,4 @@ networks:
 
 volumes:
   uptime-kuma-data:
+  glitchtip_db_data:

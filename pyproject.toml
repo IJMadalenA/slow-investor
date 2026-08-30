@@ -21,6 +21,7 @@ dependencies = [
     "openbb-tiingo>=1.6.1",
     "openbb-alpha-vantage>=1.6,<2",
     "curl-cffi>=0.16.0",
+    "sentry-sdk>=2.68.1",
 ]
 
 [dependency-groups]

@@ -289,3 +289,20 @@ def test_sparkline_draws_anchor_line() -> None:
 
     # Sin ancla también dibuja la polilínea.
     assert "<polyline" in _sparkline_svg([40.0, 42.0], None)
+
+
+# --- Fase 2 observabilidad: Panel de Mando en el índice del admin -------------
+
+
+def test_admin_index_shows_command_panel(client: Client, db, admin_user: User) -> None:
+    """El índice del admin renderiza el Panel de Mando y Observabilidad con
+    los 4 centinelas (Kuma, GlitchTip, n8n, Teable) sin romper el índice."""
+    client.force_login(admin_user)
+    response = client.get("/admin/")
+    assert response.status_code == 200
+    content = response.content.decode()
+    assert "Mando Táctico y Observabilidad" in content
+    assert "http://localhost:3001" in content  # Uptime Kuma
+    assert "http://localhost:8080" in content  # GlitchTip
+    assert "http://localhost:5681" in content  # n8n
+    assert "http://localhost:8603" in content  # Teable

@@ -30,6 +30,9 @@ class Env(BaseSettings):
     teable_token: str = ""
     teable_api_url: str = "http://teable:3000"
     teable_table_id: str = ""
+    # Fase 2 de observabilidad: autopsia de código vía GlitchTip. Vacío =
+    # el sistema ni se entera (doctrina: sin DSN no rompe, no reporta).
+    sentry_dsn: str = ""
 
 
 env = Env()
@@ -349,3 +352,17 @@ LOGGING = {
 # --- Fase 58: Motor de Ejecución Táctica (Risk-First) ---
 # Equity nominal de respaldo si la cartera en DB está vacía (EUR/USD de cuenta).
 TACTICAL_NOMINAL_EQUITY = 0
+
+# --- Observabilidad Fase 2: autopsia de código vía GlitchTip (Sentry-SDK) ---
+# Doctrina: el SDK SOLO se inicializa si SENTRY_DSN existe en el .env. Sin
+# DSN el sistema funciona idéntico y no reporta a nadie. traces_sample_rate=0:
+# solo excepciones (autopsia), cero overhead de tracing en el hot path.
+if env.sentry_dsn:
+    import sentry_sdk
+
+    sentry_sdk.init(
+        dsn=env.sentry_dsn,
+        environment="slow-investor",
+        send_default_pii=False,
+        traces_sample_rate=0,
+    )
