@@ -1,0 +1,28 @@
+# Ecosistema de Observabilidad — Fase 1: Heartbeat (Uptime Kuma)
+# Aislado del compose principal: solo se conecta a la red de la app (externa)
+# para sondear health endpoints por DNS de Docker. Sin secretos en código:
+# el bot de Telegram se configura 100% en la UI de Kuma.
+services:
+  uptime-kuma:
+    image: louislam/uptime-kuma:1
+    container_name: uptime-kuma
+    restart: unless-stopped
+    ports:
+      - "3001:3001"
+    volumes:
+      - uptime-kuma-data:/app/data
+    networks:
+      - observability_network
+      - slow_investor_default
+
+networks:
+  # Red real generada por docker-compose.yml (proyecto slow_investor).
+  # External: Kuma resuelve web/n8n/db/mcp/teable por DNS de Docker.
+  slow_investor_default:
+    external: true
+  # Red propia de la fase de observabilidad: hueco para Prometheus/Grafana
+  # en fases futuras sin tocar la red de la app.
+  observability_network:
+
+volumes:
+  uptime-kuma-data:
