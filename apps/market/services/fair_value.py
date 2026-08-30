@@ -21,6 +21,7 @@ from django.core.cache import cache
 
 from apps.filings.models import Company
 from apps.filings.services.dei_shares import dei_shares_outstanding
+from apps.fundamentals.services.intrinsic import intrinsic_anchor
 from apps.fundamentals.services.ratios import _div
 from apps.fundamentals.services.scoring import is_financial_sic
 from apps.fundamentals.services.statements import latest_statement_data
@@ -164,8 +165,12 @@ def _ticker_inputs(company: Any) -> dict[str, Any]:
 def fair_value(ticker: str) -> dict[str, Any]:
     """Precio justo determinista y descuento vs mercado para un ticker.
 
-    Nunca lanza salvo ticker desconocido. Sin datos suficientes los campos son
-    None: no hay precio justo inventado.
+    Jerarquía F59: el ancla INTRÍNSECA (ValuationFact: min entre DCF y
+    Graham) gana sobre las medianas sectoriales — el valor deriva del
+    negocio, no de la opinión del mercado sobre sus comparables. Sin ancla
+    intrínseca se conserva el camino de múltiplos sectoriales. Nunca lanza
+    salvo ticker desconocido. Sin datos suficientes los campos son None:
+    no hay precio justo inventado.
     """
     symbol = ticker.strip().upper()
     company = Company.objects.filter(ticker=symbol).first()
@@ -182,6 +187,26 @@ def fair_value(ticker: str) -> dict[str, Any]:
         "vs_sector": {},
         "warnings": warnings,
     }
+    # Ancla intrínseca (F59): aplica a TODA empresa con fact — incluidas las
+    # financieras, para las que Graham es el modelo clásico y las medianas
+    # de múltiplos no aplican.
+    fact = intrinsic_anchor(company)
+    if fact is not None and fact.fair_value is not None:
+        price_row = (
+            DailyPrice.objects.filter(company=company)
+            .order_by("-trade_date")
+            .values_list("close", flat=True)
+            .first()
+        )
+        price = float(price_row) if price_row else None
+        fair = float(fact.fair_value)
+        base["price"] = price
+        base["fair_price"] = fair
+        if price and price > 0:
+            base["upside_pct"] = round((fair / price - 1) * 100, 2)
+        base["model"] = f"intrinsic_{fact.model_used}"
+        base["as_of_period"] = str(fact.period_end)
+        return base
     if is_financial_sic(company.sic or ""):
         warnings.append("sector financiero: sin ancla de múltiplos (FCF/EV/EBITDA no aplican)")
         return base

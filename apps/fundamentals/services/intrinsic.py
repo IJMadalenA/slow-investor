@@ -1,0 +1,330 @@
+"""Epistemología del valor intrínseco (Fase 59): facts crudos y ancla prudente.
+
+El valor de un negocio deriva de su capacidad de generar flujos de efectivo
+(CFO - CapEx), no de la opinión del mercado sobre sus comparables. El ancla
+asignada es siempre la más prudente entre los modelos válidos: min(DCF, Graham).
+
+La extracción proyecta los facts XBRL ya ingeridos (cero red cuando el corpus
+existe) y JAMÁS usa total_liabilities para la deuda neta: el pasivo operativo
+no tiene coste de capital (F59, corrección estricta del operador).
+"""
+
+from __future__ import annotations
+
+from decimal import ROUND_DOWN, Decimal
+from typing import Any
+
+from apps.filings.services.dei_shares import dei_shares_outstanding
+from apps.filings.services.profile import fetch_sic_from_edgar
+from apps.fundamentals.models import ValuationFact
+from apps.fundamentals.services.statements import ingest_statements
+
+# Parámetros firmados por el operador (Fase 59). ponytail: doctrina fija;
+# si algún día dependen del perfil de riesgo, moverlos a settings.
+DCF_GROWTH = Decimal("0.03")  # crecimiento base perpetuo
+DCF_DISCOUNT = Decimal("0.10")  # tasa exigida estricta
+DCF_TERMINAL_GROWTH = Decimal("0.025")  # Gordon terminal (< r)
+DCF_YEARS = 10
+
+_GRAHAM_FACTOR = Decimal("22.5")
+_CENT = Decimal("0.0001")  # granularidad del ancla (4dp, ROUND_DOWN)
+
+# Deuda FINANCIERA exclusivamente (F59): LP + CP + arrendamientos capitalizados.
+# total_liabilities está PROHIBIDO: el pasivo operativo es virtuoso, no deuda.
+DEBT_KEYS = (
+    "long_term_debt",
+    "current_portion_of_long_term_debt",
+    "capital_lease_obligations",
+    "finance_lease_liability_current",
+    "finance_lease_liability_noncurrent",
+)
+
+
+def _dec(value: Any) -> Decimal | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return Decimal(str(value))
+
+
+def _floor4(value: Decimal) -> Decimal:
+    return value.quantize(_CENT, rounding=ROUND_DOWN)
+
+
+def dcf_value(
+    fcf: Decimal | None,
+    net_debt: Decimal | None,
+    shares: Decimal | None,
+    *,
+    growth: Decimal = DCF_GROWTH,
+    discount: Decimal = DCF_DISCOUNT,
+    terminal_growth: Decimal = DCF_TERMINAL_GROWTH,
+) -> Decimal | None:
+    """DCF simplificado por acción: flujos proyectados + terminal Gordon.
+
+    FCF proyectado `DCF_YEARS` años al crecimiento base, descontado a la tasa
+    exigida; terminal = FCF_n x (1+tg) / (r-tg) descontado. Equity = EV - deuda
+    neta. None si el FCF no es positivo, no hay acciones o el equity resultante
+    no es positivo: un DCF negativo no es un precio, es la ausencia de negocio.
+    """
+    if fcf is None or net_debt is None or shares is None:
+        return None
+    if fcf <= 0 or shares <= 0:
+        return None
+    pv_sum = Decimal(0)
+    for year in range(1, DCF_YEARS + 1):
+        flow = fcf * (1 + growth) ** year
+        pv_sum += flow / (1 + discount) ** year
+    terminal = (
+        fcf * (1 + growth) ** DCF_YEARS * (1 + terminal_growth) / (discount - terminal_growth)
+    )
+    pv_terminal = terminal / (1 + discount) ** DCF_YEARS
+    equity = pv_sum + pv_terminal - net_debt
+    if equity <= 0:
+        return None
+    return _floor4(equity / shares)
+
+
+def graham_value(eps: Decimal | None, bvps: Decimal | None) -> Decimal | None:
+    """Número de Graham: sqrt(22.5 x EPS x BVPS). Solo con EPS y BVPS positivos."""
+    if eps is None or bvps is None or eps <= 0 or bvps <= 0:
+        return None
+    return _floor4((eps * bvps * _GRAHAM_FACTOR).sqrt())
+
+
+def calculate_intrinsic_value(facts: dict[str, Any]) -> dict[str, Any]:
+    """Cruce de modelos y prudencia: fair_value = min(modelos válidos).
+
+    Devuelve {dcf_value, graham_value, fair_value, model_used, warnings}.
+    fair_value None solo si NINGÚN modelo es computable: sin ancla no hay
+    operación (doctrina F58, abuela de esta fase).
+    """
+    warnings: list[str] = []
+    dcf = dcf_value(
+        facts.get("fcf"), facts.get("net_debt"), facts.get("shares_outstanding_diluted")
+    )
+    if dcf is None:
+        warnings.append("DCF inválido: FCF no positivo o equity negativo tras deuda neta")
+    bvps = None
+    shares = facts.get("shares_outstanding_diluted")
+    tbv = facts.get("tangible_book_value")
+    if shares is not None and shares > 0 and tbv is not None:
+        bvps = tbv / shares
+    graham = graham_value(facts.get("eps_diluted"), bvps)
+    if graham is None:
+        warnings.append("Graham inválido: EPS o book tangible no positivos")
+
+    candidates = [(dcf, "dcf"), (graham, "graham")]
+    valid = [(value, name) for value, name in candidates if value is not None]
+    if not valid:
+        return {
+            "dcf_value": None,
+            "graham_value": None,
+            "fair_value": None,
+            "model_used": "",
+            "warnings": warnings,
+        }
+    fair, model_used = min(valid, key=lambda pair: pair[0])
+    return {
+        "dcf_value": dcf,
+        "graham_value": graham,
+        "fair_value": fair,
+        "model_used": model_used,
+        "warnings": warnings,
+    }
+
+
+def extract_facts_from_statements(
+    income: dict[str, Any] | None,
+    balance: dict[str, Any] | None,
+    cash: dict[str, Any] | None,
+) -> dict[str, Decimal | None] | None:
+    """Proyección pura de facts XBRL crudos. None si falta algún statement.
+
+    Sin ajustes corporativos: los valores son los declarados ante la SEC.
+    Deuda neta = deuda financiera (LP + CP + leases) - caja; claves ausentes
+    valen 0 (no deuda declarada = sin deuda, jamás aproximar con pasivo total).
+    """
+    if income is None or balance is None or cash is None:
+        return None
+    ocf = _dec(cash.get("net_cash_from_operating_activities"))
+    capex_raw = _dec(cash.get("purchase_of_plant_property_and_equipment"))
+    capex = abs(capex_raw) if capex_raw is not None else None
+    fcf = ocf - capex if ocf is not None and capex is not None else None
+
+    financial_debt = sum((_dec(balance.get(key)) or Decimal(0)) for key in DEBT_KEYS)
+    cash_eq = _dec(balance.get("cash_and_equivalents")) or Decimal(0)
+    net_debt = financial_debt - cash_eq
+
+    equity = _dec(balance.get("total_equity"))
+    goodwill = _dec(balance.get("goodwill")) or Decimal(0)
+    intangibles = _dec(balance.get("intangible_assets")) or Decimal(0)
+    tangible_book = equity - goodwill - intangibles if equity is not None else None
+
+    shares = _dec(income.get("weighted_ave_diluted_shares_os")) or _dec(
+        income.get("weighted_ave_basic_shares_os")
+    )
+    eps = _dec(income.get("diluted_eps")) or _dec(income.get("basic_eps"))
+    return {
+        "operating_cash_flow": ocf,
+        "capex": capex,
+        "fcf": fcf,
+        "net_debt": net_debt,
+        "shares_outstanding_diluted": shares,
+        "eps_diluted": eps,
+        "tangible_book_value": tangible_book,
+    }
+
+
+# --- capa ORM: extracción idempotente y universo vigilado --------------------
+
+
+def _latest_common_period(company: Any) -> Any:
+    from apps.fundamentals.models import Statement
+    from apps.fundamentals.services.statements import common_periods
+
+    statements = Statement.objects.filter(company=company, fiscal_period="FY")
+    common = common_periods(statements)
+    return common[-1] if common else None
+
+
+def extract_facts(company: Any) -> dict[str, Any] | None:
+    """Facts proyectados del último período FY común + fallback DEI de shares."""
+    from apps.fundamentals.models import Statement
+
+    period = _latest_common_period(company)
+    if period is None:
+        return None
+    income = Statement.objects.get(company=company, period_end=period, statement_type="income").data
+    balance = Statement.objects.get(
+        company=company, period_end=period, statement_type="balance"
+    ).data
+    cash = Statement.objects.get(company=company, period_end=period, statement_type="cash").data
+    facts = extract_facts_from_statements(income, balance, cash)
+    assert facts is not None  # common_periods garantiza los 3 statements
+    source = "statement_projection"
+    if facts.get("shares_outstanding_diluted") is None:
+        dei = dei_shares_outstanding(company.cik)
+        if dei is not None:
+            facts["shares_outstanding_diluted"] = Decimal(str(dei))
+            source = "dei_shares"
+    return {"facts": facts, "period_end": period, "currency": "", "source": source}
+
+
+def upsert_valuation_fact(company: Any, *, force: bool = False) -> ValuationFact | None:
+    """Ingesta idempotente del ancla: facts congelados, ancla reprocesable.
+
+    force=False: si ya existe el fact del período vigente, se devuelve tal
+    cual (cero cómputo redundante, cero red). force=True: los facts siguen
+    congelados pero el ancla se recalcula con los parámetros vigentes.
+    """
+    period = _latest_common_period(company)
+    if period is None:
+        return None
+    existing = ValuationFact.objects.filter(company=company, period_end=period).first()
+    if existing is not None and not force:
+        return existing
+    payload = extract_facts(company)
+    assert payload is not None  # el período se verificó antes de llegar aquí
+    facts = payload["facts"]
+    calc = calculate_intrinsic_value(facts)
+    fact, _created = ValuationFact.objects.get_or_create(
+        company=company,
+        period_end=payload["period_end"],
+        defaults={
+            "currency": payload["currency"],
+            "source": payload["source"],
+            "operating_cash_flow": facts.get("operating_cash_flow"),
+            "capex": facts.get("capex"),
+            "net_debt": facts.get("net_debt"),
+            "shares_outstanding_diluted": facts.get("shares_outstanding_diluted"),
+            "eps_diluted": facts.get("eps_diluted"),
+            "tangible_book_value": facts.get("tangible_book_value"),
+            "fcf": facts.get("fcf"),
+        },
+    )
+    fact.dcf_value = calc["dcf_value"]
+    fact.graham_value = calc["graham_value"]
+    fact.fair_value = calc["fair_value"]
+    fact.model_used = calc["model_used"]
+    fact.warnings = calc["warnings"]
+    fact.save(
+        update_fields=[
+            "dcf_value",
+            "graham_value",
+            "fair_value",
+            "model_used",
+            "warnings",
+            "updated_at",
+        ]
+    )
+    return fact
+
+
+def watched_companies() -> Any:
+    """Universo vigilado: veredictos, cola de descubrimiento y posiciones activas."""
+    from apps.portfolio.models import Position
+    from apps.supply_chain.models import DiscoveryQueue, TribunalVerdict
+
+    company_ids = (
+        set(TribunalVerdict.objects.values_list("company_id", flat=True))
+        | set(DiscoveryQueue.objects.values_list("company_id", flat=True))
+        | set(
+            Position.objects.filter(status=Position.Status.ACTIVE).values_list(
+                "company_id", flat=True
+            )
+        )
+    )
+    from apps.filings.models import Company
+
+    return Company.objects.filter(id__in=company_ids).order_by("ticker")
+
+
+def run_anchor_ingestion(*, limit: int = 25, force: bool = False) -> dict[str, Any]:
+    """Corrida del anclaje: ingesta de corpus si falta, SIC si vacío, cálculo.
+
+    Idempotente: los companies con fact vigente se saltan sin tocar red. Los
+    fallos de upstream no tumban la corrida (failed++ y se sigue).
+    """
+    stats: dict[str, Any] = {"computed": 0, "skipped": 0, "failed": 0, "ingested": 0}
+    for company in watched_companies()[:limit]:
+        period = _latest_common_period(company)
+        if (
+            period is not None
+            and not force
+            and ValuationFact.objects.filter(company=company, period_end=period).exists()
+        ):
+            stats["skipped"] += 1
+            continue
+        if not company.sic and company.cik:
+            sic = fetch_sic_from_edgar(company.cik)
+            if sic:
+                company.sic = sic
+                company.save(update_fields=["sic"])
+        try:
+            if period is None:
+                ingested = 0
+                for statement_type in ("income", "balance", "cash"):
+                    created, _existing = ingest_statements(
+                        company.ticker, statement_type, period="annual"
+                    )
+                    ingested += created
+                stats["ingested"] += ingested
+        except Exception:
+            # La caída de upstream no tumba la corrida: el resto sigue.
+            stats["failed"] += 1
+            continue
+        fact = upsert_valuation_fact(company, force=force)
+        if fact is not None and fact.fair_value is not None:
+            stats["computed"] += 1
+        else:
+            stats["failed"] += 1
+    return stats
+
+
+def intrinsic_anchor(company: Any) -> ValuationFact | None:
+    """El ancla más reciente con fair_value computado, o None."""
+    return (
+        ValuationFact.objects.filter(company=company, fair_value__isnull=False)
+        .order_by("-period_end")
+        .first()
+    )

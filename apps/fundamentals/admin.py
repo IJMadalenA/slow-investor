@@ -4,7 +4,7 @@ from django.contrib import admin
 from unfold.decorators import display
 
 from apps.core.admin import ReadOnlyModelAdmin
-from apps.fundamentals.models import Statement
+from apps.fundamentals.models import Statement, ValuationFact
 from apps.fundamentals.services.ratios import current_ratio, debt_to_equity
 
 
@@ -41,3 +41,14 @@ class StatementAdmin(ReadOnlyModelAdmin):
             return "—"
         value = debt_to_equity(obj.data)
         return "—" if value is None else f"{value:.2f}"
+
+
+@admin.register(ValuationFact)
+class ValuationFactAdmin(ReadOnlyModelAdmin):
+    list_display = ("company_ticker", "period_end", "fair_value", "model_used", "source")
+    search_fields = ("company__ticker",)
+    ordering = ("-period_end",)
+
+    @display(description="Ticker", ordering="company__ticker")
+    def company_ticker(self, obj: ValuationFact) -> str:
+        return obj.company.ticker

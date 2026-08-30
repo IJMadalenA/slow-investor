@@ -1604,6 +1604,52 @@ Trades incrusta un widget con 213 políticos y su `countTrades` histórico
   close más cercano (lección 56.b re-aplicada), trade_date/paginator.
 
 
+## 34. Fase 59: Epistemología del Valor Intrínseco — [CERRADA]
+
+Ancla autocontenida (DCF + Graham) que da visión al Motor Táctico de F58. Diagnóstico previo:
+el 0/25 de anclas era un defecto del mecanismo de medianas (`sic__startswith("unknown")` no
+matchea SIC vacío) — la ancla intrínseca es inmune por diseño: el valor deriva del negocio.
+
+### Parámetros firmados
+- DCF: g=3%, r=10%, tg=2.5%, horizonte 10 años. Graham: sqrt(22.5 x EPS x BVPS tangible).
+- **net_debt estricta (corrección innegociable del operador)**: SOLO deuda financiera
+  (LP + CP + leases capitalizadas) - caja. total_liabilities PROHIBIDO: el pasivo operativo
+  no tiene coste de capital. Claves ausentes = 0, jamás aproximación con pasivo total.
+- fair_value = min(modelos válidos): la prudencia gana. Ambos inválidos → None → aborto.
+- BVPS = (total_equity - goodwill - intangibles) / shares. Todo Decimal, ROUND_DOWN a 4dp.
+
+### Paso 1 — Modelo ValuationFact [DONE]
+- apps/fundamentals (colocalizado con Statement): unique (company, period_end), facts crudos
+  congelados (get_or_create), campos calculados reprocesables, CheckConstraint fair_value > 0.
+- Hallazgo: Index dentro de Meta.constraints crashea Django 6.1 → va en Meta.indexes.
+
+### Paso 2 — Matemática pura [DONE]
+- dcf_value: test de perpetuidad EXACTO (g=0, tg=0 → FCF/r) valida la matemática.
+- graham_value con sqrt Decimal. calculate_intrinsic_value: min + warnings por modelo inválido.
+- extract_facts_from_statements puro: mapeos verificados contra el JSONB real (29964 balances
+  con esquema SEC uniforme). 100% cov.
+
+### Paso 3 — Extracción idempotente + integración [DONE]
+- upsert_valuation_fact: facts congelados (la historia no se reescribe), ancla reprocesable
+  con force=True. Cero red con corpus existente (assert con mock).
+- Red solo si falta corpus: ingest_statements existente (cascada SEC→FMP). Shares: income →
+  basic → DEI (caché 24h).
+- fair_value() reemplazada POR COMPOSICIÓN: ancla intrínseca prioritaria (model=intrinsic_*,
+  as_of_period), medianas sectoriales como fallback. 7 consumidores sin cambios. La ancla
+  intrínseca aplica TAMBIÉN a financieras (Graham es el modelo clásico de bancos).
+- Backfill SIC vía EDGAR submissions API (fetch_sic_from_edgar, caché 7d) — lección GS F57.
+- Guard muertos eliminados; tests: extract sin statements, failed sin shares/CIK, force recompute.
+
+### Paso 4 — Superficies y smoke real [DONE]
+- manage.py fetch_intrinsic_anchors (--limit, --force), endpoint /companies/{t}/intrinsic-value,
+  /tactics/watched-companies, MCP tool get_intrinsic_value, admin ReadOnlyModelAdmin.
+- MCP tool con ValueError (convención), api_intrinsic.py e intrinsic.py al 100% cov.
+- **Smoke real: 23/26 empresas con ancla (antes 0/25)** — 10 DCF, 13 Graham. Los 3 sin ancla
+  (AMC/BA/LUMN) tienen corpus insuficiente. Upsides fuertemente negativos = doctrina: el
+  mercado paga múltiplos que el ancla conservador no soporta; el Motor Táctico solo operará
+  donde exista asimetría real.
+- Suite: 1057 passed (+38) · ty/ruff/format limpios.
+
 ## 33. Fase 58: Motor de Ejecución Táctica y Gestión de Riesgo (Risk-First) — [CERRADA]
 
 Plan aprobado por el operador con parámetros firmados: RISK_PCT 1.0% · ATR(14) ×2.0 ·

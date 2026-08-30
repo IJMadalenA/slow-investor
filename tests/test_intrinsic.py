@@ -1,0 +1,531 @@
+"""Tests del valor intrínseco (Fase 59): DCF, Graham y proyección de facts."""
+
+from __future__ import annotations
+
+from decimal import Decimal
+
+import pytest
+
+from apps.filings.models import Company
+from apps.fundamentals.models import Statement, ValuationFact
+from apps.fundamentals.services import intrinsic as mod
+from apps.fundamentals.services.intrinsic import (
+    calculate_intrinsic_value,
+    dcf_value,
+    extract_facts_from_statements,
+    graham_value,
+)
+from apps.market.services import fair_value as fv_mod
+from apps.supply_chain.models import DiscoveryQueue, TribunalVerdict, VerdictOutcome
+
+D = Decimal
+
+# --- DCF puro ---------------------------------------------------------------
+
+
+def test_dcf_flat_fcf_equals_perpetuity_exact() -> None:
+    """Invariante matemático: con g=0 y tg=0, el DCF de una perpetuidad es
+    EXACTAMENTE FCF/r. FCF=100, r=10% → EV=1000; -net_debt 200 → 800;
+    /40 acciones → 20.0000 exacto."""
+    v = dcf_value(
+        fcf=D("100"),
+        net_debt=D("200"),
+        shares=D("40"),
+        growth=D("0"),
+        discount=D("0.10"),
+        terminal_growth=D("0"),
+    )
+    assert v == D("20.0000")
+
+
+def test_dcf_with_approved_parameters() -> None:
+    """Parámetros firmados (g=3%, r=10%, tg=2.5%): el resultado es positivo,
+    finito y sensible: más crecimiento → más valor."""
+    base = dcf_value(fcf=D("100"), net_debt=D("0"), shares=D("10"))
+    assert base is not None
+    assert base > 0
+    higher = dcf_value(fcf=D("110"), net_debt=D("0"), shares=D("10"))
+    assert higher is not None
+    assert higher > base
+
+
+def test_dcf_rejects_invalid_inputs() -> None:
+    assert dcf_value(None, D("0"), D("10")) is None
+    assert dcf_value(D("-50"), D("0"), D("10")) is None  # FCF negativo: sin proyección
+    assert dcf_value(D("100"), D("0"), D("0")) is None  # sin acciones no hay por-acción
+    # deuda neta mayor que el negocio: equity negativo → inválido, no negativo
+    assert dcf_value(D("100"), D("5000"), D("10")) is None
+
+
+def test_dcf_never_rounds_up() -> None:
+    """Redondeo a 4dp hacia abajo (doctrina F58: jamás inflar el ancla)."""
+    v = dcf_value(fcf=D("100"), net_debt=D("0"), shares=D("3"))
+    assert v is not None
+    assert v == v.quantize(Decimal("0.0001"))
+
+
+# --- Graham puro ------------------------------------------------------------
+
+
+def test_graham_exact() -> None:
+    """sqrt(22.5 x 2 x 25) = sqrt(1125) = 33.5410..."""
+    v = graham_value(eps=D("2"), bvps=D("25"))
+    assert v is not None
+    assert v == pytest.approx(D("33.5410"), abs=D("0.001"))
+
+
+def test_graham_rejects_non_positive_inputs() -> None:
+    assert graham_value(D("-1"), D("25")) is None  # EPS negativo
+    assert graham_value(D("2"), D("0")) is None  # BVPS cero
+    assert graham_value(None, D("25")) is None
+
+
+# --- cálculo conjunto: la prudencia gana ------------------------------------
+
+
+def _facts(**kw):
+    base = {
+        "fcf": D("100"),
+        "net_debt": D("200"),
+        "shares_outstanding_diluted": D("40"),
+        "eps_diluted": D("2"),
+        "tangible_book_value": D("1000"),  # BVPS 25
+    }
+    base.update(kw)
+    return base
+
+
+def test_fair_value_is_the_most_prudent_model() -> None:
+    """Con parámetros aprobados el DCF (30.43) es más prudente que Graham
+    (33.54) → min = DCF, model_used = dcf."""
+    result = calculate_intrinsic_value(_facts())
+    assert result["model_used"] == "dcf"
+    assert result["fair_value"] == result["dcf_value"]
+    assert result["dcf_value"] < result["graham_value"]
+
+
+def test_fair_value_picks_graham_when_lower() -> None:
+    """Empresa con FCF alto pero poco book: Graham más prudente."""
+    result = calculate_intrinsic_value(_facts(fcf=D("1000")))
+    assert result["dcf_value"] is not None
+    assert result["fair_value"] == result["graham_value"]
+    assert result["model_used"] == "graham"
+
+
+def test_negative_fcf_falls_back_to_graham_only() -> None:
+    result = calculate_intrinsic_value(_facts(fcf=D("-10")))
+    assert result["dcf_value"] is None
+    assert result["model_used"] == "graham"
+    assert any("DCF" in w for w in result["warnings"])
+
+
+def test_negative_eps_falls_back_to_dcf_only() -> None:
+    result = calculate_intrinsic_value(_facts(eps_diluted=D("-1")))
+    assert result["graham_value"] is None
+    assert result["model_used"] == "dcf"
+
+
+def test_both_models_invalid_returns_none_with_warnings() -> None:
+    result = calculate_intrinsic_value(
+        _facts(fcf=D("-10"), eps_diluted=D("-1"), tangible_book_value=D("-100"))
+    )
+    assert result["fair_value"] is None
+    assert result["model_used"] == ""
+    assert len(result["warnings"]) >= 2
+
+
+def test_missing_shares_makes_per_share_impossible() -> None:
+    result = calculate_intrinsic_value(_facts(shares_outstanding_diluted=None))
+    assert result["fair_value"] is None
+
+
+# --- proyección de facts desde statements XBRL ------------------------------
+
+
+def _income(**kw):
+    data = {
+        "weighted_ave_diluted_shares_os": 40_000_000,
+        "diluted_eps": 2.0,
+        "total_revenue": 1_000_000_000,
+    }
+    data.update(kw)
+    return data
+
+
+def _balance(**kw):
+    data = {
+        "total_equity": 2_000_000_000,
+        "goodwill": 500_000_000,
+        "intangible_assets": 100_000_000,
+        "total_liabilities": 3_000_000_000,
+        "long_term_debt": 800_000_000,
+        "current_portion_of_long_term_debt": 200_000_000,
+        "capital_lease_obligations": 100_000_000,
+        "cash_and_equivalents": 300_000_000,
+    }
+    data.update(kw)
+    return data
+
+
+def _cash(**kw):
+    data = {
+        "net_cash_from_operating_activities": 400_000_000,
+        "purchase_of_plant_property_and_equipment": -100_000_000,
+    }
+    data.update(kw)
+    return data
+
+
+def test_projection_maps_raw_facts() -> None:
+    facts = extract_facts_from_statements(_income(), _balance(), _cash())
+    assert facts is not None
+    assert facts["operating_cash_flow"] == D("400000000")
+    assert facts["capex"] == D("100000000")  # abs: siempre positivo
+    assert facts["fcf"] == D("300000000")
+    assert facts["shares_outstanding_diluted"] == D("40000000")
+    assert facts["eps_diluted"] == D("2.0")
+    # tangible book: 2000M - 500M goodwill - 100M intangibles
+    assert facts["tangible_book_value"] == D("1400000000")
+
+
+def test_net_debt_uses_financial_debt_only_never_total_liabilities() -> None:
+    """Corrección estricta F59: el pasivo operativo NO tiene coste de capital.
+
+    Deuda financiera = LP 800 + CP 200 + leases 100 = 1100; - caja 300 = 800.
+    Las total_liabilities (3000M) jamás entran: ni siquiera se leen.
+    """
+    facts = extract_facts_from_statements(_income(), _balance(), _cash())
+    assert facts is not None
+    assert facts["net_debt"] == D("800000000")
+
+
+def test_missing_debt_keys_assume_zero() -> None:
+    """Sin deuda declarada se asume 0 — jamás se aproxima con pasivo total."""
+    balance = _balance(
+        long_term_debt=None,
+        current_portion_of_long_term_debt=None,
+        capital_lease_obligations=None,
+    )
+    facts = extract_facts_from_statements(_income(), balance, _cash())
+    assert facts is not None
+    assert facts["net_debt"] == D("-300000000")  # caja neta a favor
+
+
+def test_missing_cash_key_assumes_zero() -> None:
+    facts = extract_facts_from_statements(_income(), _balance(cash_and_equivalents=None), _cash())
+    assert facts is not None
+    assert facts["net_debt"] == D("1100000000")
+
+
+def test_fallback_to_basic_eps_and_shares() -> None:
+    income = _income(
+        weighted_ave_diluted_shares_os=None,
+        diluted_eps=None,
+        weighted_ave_basic_shares_os=41_000_000,
+        basic_eps=1.9,
+    )
+    facts = extract_facts_from_statements(income, _balance(), _cash())
+    assert facts is not None
+    assert facts["shares_outstanding_diluted"] == D("41000000")
+    assert facts["eps_diluted"] == D("1.9")
+
+
+def test_projection_requires_all_three_statements() -> None:
+    assert extract_facts_from_statements(None, _balance(), _cash()) is None
+    assert extract_facts_from_statements(_income(), None, _cash()) is None
+    assert extract_facts_from_statements(_income(), _balance(), None) is None
+
+
+# --- capa ORM: extracción, idempotencia y universo vigilado ------------------
+
+
+@pytest.fixture
+def company(db) -> Company:
+    return Company.objects.create(ticker="INTR", cik="0001234567", sic="3571")
+
+
+@pytest.fixture
+def watched(company: Company) -> Company:
+    """Empresa en el universo vigilado (veredicto registrado)."""
+    verdict = TribunalVerdict.objects.create(
+        company=company, source="hunt", verdict="BUY", rationale="r"
+    )
+    VerdictOutcome.objects.create(verdict=verdict)
+    return company
+
+
+def _seed_statements(company: Company, *, shares=40_000_000, eps=2.0) -> None:
+    period = "2025-12-31"
+    for stype, data in (
+        ("income", {"weighted_ave_diluted_shares_os": shares, "diluted_eps": eps}),
+        (
+            "balance",
+            {
+                "total_equity": 2_000_000_000,
+                "goodwill": 500_000_000,
+                "intangible_assets": 100_000_000,
+                "long_term_debt": 800_000_000,
+                "current_portion_of_long_term_debt": 200_000_000,
+                "capital_lease_obligations": 100_000_000,
+                "cash_and_equivalents": 300_000_000,
+            },
+        ),
+        (
+            "cash",
+            {
+                "net_cash_from_operating_activities": 400_000_000,
+                "purchase_of_plant_property_and_equipment": -100_000_000,
+            },
+        ),
+    ):
+        Statement.objects.get_or_create(
+            company=company,
+            statement_type=stype,
+            period_end=period,
+            defaults={"fiscal_year": 2025, "fiscal_period": "FY", "data": data},
+        )
+
+
+def test_upsert_creates_fact_with_anchor(company: Company) -> None:
+    _seed_statements(company)
+    fact = mod.upsert_valuation_fact(company)
+    assert fact is not None
+    assert fact.period_end.isoformat() == "2025-12-31"
+    assert fact.fcf == D("300000000")
+    assert fact.net_debt == D("800000000")
+    assert fact.tangible_book_value == D("1400000000")
+    assert fact.fair_value is not None
+    assert fact.fair_value > 0
+    assert fact.model_used in ("dcf", "graham")
+
+
+def test_upsert_is_idempotent_and_facts_are_frozen(company: Company) -> None:
+    _seed_statements(company)
+    first = mod.upsert_valuation_fact(company)
+    assert first is not None
+    # el negocio "corrige" sus statements: los facts ingeridos NO se reescriben
+    Statement.objects.filter(company=company, statement_type="cash").update(
+        data={"net_cash_from_operating_activities": 999_000_000}
+    )
+    second = mod.upsert_valuation_fact(company)
+    assert second is not None
+    assert second.pk == first.pk
+    assert second.fcf == D("300000000")  # congelado
+    assert ValuationFact.objects.count() == 1
+
+
+def test_upsert_without_corpus_returns_none(company: Company) -> None:
+    assert mod.upsert_valuation_fact(company) is None
+    assert not ValuationFact.objects.exists()
+
+
+def test_dei_fallback_fills_missing_shares(company: Company, monkeypatch) -> None:
+    _seed_statements(company, shares=None)
+    monkeypatch.setattr(mod, "dei_shares_outstanding", lambda cik: 40_000_000)
+    fact = mod.upsert_valuation_fact(company)
+    assert fact is not None
+    assert fact.shares_outstanding_diluted == D("40000000")
+    assert fact.source == "dei_shares"
+
+
+def test_run_ingestion_skips_existing_without_touching_network(
+    company: Company, watched: Company, monkeypatch
+) -> None:
+    """Idempotencia: con fact vigente, la segunda corrida hace cero llamadas."""
+    _seed_statements(company)
+    calls = []
+    monkeypatch.setattr(mod, "ingest_statements", lambda *a, **k: calls.append(a) or (0, 0))
+    first = mod.run_anchor_ingestion()
+    assert first["computed"] == 1
+    second = mod.run_anchor_ingestion()
+    assert second["computed"] == 0
+    assert second["skipped"] == 1
+    assert calls == []  # sin corpus faltante, ni una llamada de ingesta
+
+
+def test_run_ingestion_ensures_corpus_via_ingest(
+    company: Company, watched: Company, monkeypatch
+) -> None:
+    """Sin statements: la ingesta (cascada SEC-FMP existente) se invoca UNA vez."""
+    ingested = []
+
+    def fake_ingest(ticker, stype, **kw):
+        ingested.append((ticker, stype))
+        _seed_statements(company)
+        return 1, 0
+
+    monkeypatch.setattr(mod, "ingest_statements", fake_ingest)
+    result = mod.run_anchor_ingestion()
+    assert result["computed"] == 1
+    assert len(ingested) == 3  # income, balance, cash
+
+
+def test_run_ingestion_backfills_sic_from_edgar(
+    company: Company, watched: Company, monkeypatch
+) -> None:
+    company.sic = ""
+    company.save(update_fields=["sic"])
+    _seed_statements(company)
+    monkeypatch.setattr(mod, "fetch_sic_from_edgar", lambda cik: "3571")
+    mod.run_anchor_ingestion()
+    company.refresh_from_db()
+    assert company.sic == "3571"
+
+
+def test_run_ingestion_survives_upstream_failure(
+    company: Company, watched: Company, monkeypatch
+) -> None:
+    """La caída de la red no tumba la corrida: failed=1, sigue la cola."""
+    from apps.core.services.client import UpstreamError
+
+    def boom(*a, **k):
+        raise UpstreamError("sec down")
+
+    monkeypatch.setattr(mod, "ingest_statements", boom)
+    result = mod.run_anchor_ingestion()
+    assert result["failed"] == 1
+    assert not ValuationFact.objects.exists()
+
+
+def test_watch_universe_dedupes_sources(db) -> None:
+    """Veredictos + cola de descubrimiento + posiciones activas, sin duplicar."""
+    a = Company.objects.create(ticker="AA", cik="1")
+    b = Company.objects.create(ticker="BB", cik="2")
+    verdict = TribunalVerdict.objects.create(company=a, source="hunt", verdict="BUY", rationale="r")
+    VerdictOutcome.objects.create(verdict=verdict)
+    DiscoveryQueue.objects.create(company=b, supplier_name="x", centrality_score=0)
+    ticker_ids = sorted(mod.watched_companies().values_list("ticker", flat=True))
+    assert ticker_ids == ["AA", "BB"]
+
+
+# --- integración con fair_value() existente ---------------------------------
+
+
+@pytest.mark.django_db
+def test_fair_value_prefers_intrinsic_anchor(company: Company, monkeypatch) -> None:
+    from apps.market.models import DailyPrice
+
+    _seed_statements(company)
+    DailyPrice.objects.create(
+        company=company, trade_date="2026-08-29", close=50.0, high=51.0, low=49.0, open=50.0
+    )
+    fact = mod.upsert_valuation_fact(company)
+    assert fact is not None
+    assert fact.fair_value is not None
+    out = fv_mod.fair_value("INTR")
+    assert out["fair_price"] == float(fact.fair_value)
+    assert out["model"] == f"intrinsic_{fact.model_used}"
+    assert out["as_of_period"] == "2025-12-31"
+    expected_upside = round((float(fact.fair_value) / 50.0 - 1) * 100, 2)
+    assert out["upside_pct"] == expected_upside
+
+
+@pytest.mark.django_db
+def test_fair_value_intrinsic_applies_to_financials_too(company: Company, monkeypatch) -> None:
+    """El ancla intrínseca no conoce de sectoriales: Graham vale para bancos."""
+    company.sic = "6022"
+    company.save(update_fields=["sic"])
+    _seed_statements(company)
+    monkeypatch.setattr(mod, "dei_shares_outstanding", lambda cik: None)
+    fact = mod.upsert_valuation_fact(company)
+    assert fact is not None
+    assert fact.fair_value is not None
+    out = fv_mod.fair_value("INTR")
+    assert out["fair_price"] == float(fact.fair_value)
+
+
+@pytest.mark.django_db
+def test_fair_value_falls_back_to_sector_medians(company: Company, monkeypatch) -> None:
+    """Sin fact: la función existente conserva su comportamiento (warning path)."""
+    out = fv_mod.fair_value("INTR")
+    assert out["fair_price"] is None
+    assert "model" not in out
+
+
+@pytest.mark.django_db
+def test_extract_facts_without_statements_returns_none(company: Company) -> None:
+    assert mod.extract_facts(company) is None
+
+
+@pytest.mark.django_db
+def test_run_ingestion_counts_failed_when_anchor_impossible(
+    company: Company, watched: Company
+) -> None:
+    """Sin shares en statements ni CIK para DEI: no hay ancla → failed, no crash."""
+    _seed_statements(company, shares=None)
+    result = mod.run_anchor_ingestion()
+    assert result["failed"] == 1
+    fact = ValuationFact.objects.get(company=company)
+    assert fact.fair_value is None
+
+
+@pytest.mark.django_db
+def test_force_recomputes_anchor_with_new_parameters(
+    company: Company, watched: Company, monkeypatch
+) -> None:
+    """force=True recalcula el ancla con los parámetros vigentes, facts intactos."""
+    _seed_statements(company)
+    first = mod.upsert_valuation_fact(company)
+    assert first is not None
+    monkeypatch.setattr(mod, "dcf_value", lambda *a, **k: D("99.9999"))
+    second = mod.upsert_valuation_fact(company, force=True)
+    assert second is not None
+    assert second.pk == first.pk
+    assert second.fcf == first.fcf  # facts congelados
+    assert second.dcf_value == D("99.9999")  # ancla recalculada
+
+
+# --- API --------------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_api_intrinsic_value(company: Company, watched: Company) -> None:
+    from django.test import Client
+
+    _seed_statements(company)
+    assert mod.upsert_valuation_fact(company) is not None
+    response = Client().get("/api/v1/companies/INTR/intrinsic-value")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["ticker"] == "INTR"
+    assert body["model_used"] in ("dcf", "graham")
+    assert body["fair_value"] > 0
+
+
+@pytest.mark.django_db
+def test_api_intrinsic_value_404_without_anchor(company: Company) -> None:
+    from django.test import Client
+
+    response = Client().get("/api/v1/companies/INTR/intrinsic-value")
+    assert response.status_code == 404
+
+
+@pytest.mark.django_db
+def test_api_watched_companies(company: Company, watched: Company) -> None:
+    from django.test import Client
+
+    response = Client().get("/api/v1/tactics/watched-companies")
+    assert response.status_code == 200
+    assert "INTR" in response.json()
+
+
+# --- MCP tool ---------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_mcp_intrinsic_tool(company: Company, watched: Company) -> None:
+    import mcp_server
+
+    _seed_statements(company)
+    assert mod.upsert_valuation_fact(company) is not None
+    out = mcp_server.get_intrinsic_value("intr")
+    assert out.ticker == "INTR"
+    assert out.fair_value > 0
+
+
+@pytest.mark.django_db
+def test_mcp_intrinsic_tool_raises_without_anchor(company: Company) -> None:
+    import mcp_server
+
+    with pytest.raises(ValueError, match="sin ancla intrínseca"):
+        mcp_server.get_intrinsic_value("INTR")

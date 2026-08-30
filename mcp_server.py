@@ -273,6 +273,58 @@ def get_trade_blueprint(ticker: str) -> TradeBlueprintOut:
     )
 
 
+class IntrinsicValueOut(BaseModel):
+    ticker: str
+    period_end: str
+    model_used: str
+    fair_value: float
+    dcf_value: float | None
+    graham_value: float | None
+    fcf: float | None
+    net_debt: float | None
+    eps_diluted: float | None
+    shares_outstanding_diluted: float | None
+    tangible_book_value: float | None
+    warnings: list[str]
+
+
+@mcp.tool()
+def get_intrinsic_value(ticker: str) -> IntrinsicValueOut:
+    """Ancla de valor intrínseco (Fase 59): min(DCF, Graham) sobre facts XBRL
+    crudos. DCF: FCF proyectado g=3%, descuento r=10%, terminal tg=2.5%.
+    Graham: sqrt(22.5 x EPS x BVPS tangible). La deuda neta usa SOLO deuda
+    financiera (jamás total_liabilities). 404 si no hay ancla calculada."""
+    from apps.fundamentals.services.intrinsic import intrinsic_anchor
+
+    symbol = ticker.strip().upper()
+    company = Company.objects.filter(ticker=symbol).first()
+    if company is None:
+        raise ValueError(f"empresa no ingerida: {symbol}")
+    fact = intrinsic_anchor(company)
+    if fact is None or fact.fair_value is None:
+        raise ValueError(f"sin ancla intrínseca para {symbol}: ejecuta fetch_intrinsic_anchors")
+    return IntrinsicValueOut(
+        ticker=company.ticker,
+        period_end=str(fact.period_end),
+        model_used=fact.model_used,
+        fair_value=float(fact.fair_value),
+        dcf_value=float(fact.dcf_value) if fact.dcf_value is not None else None,
+        graham_value=float(fact.graham_value) if fact.graham_value is not None else None,
+        fcf=float(fact.fcf) if fact.fcf is not None else None,
+        net_debt=float(fact.net_debt) if fact.net_debt is not None else None,
+        eps_diluted=float(fact.eps_diluted) if fact.eps_diluted is not None else None,
+        shares_outstanding_diluted=(
+            float(fact.shares_outstanding_diluted)
+            if fact.shares_outstanding_diluted is not None
+            else None
+        ),
+        tangible_book_value=(
+            float(fact.tangible_book_value) if fact.tangible_book_value is not None else None
+        ),
+        warnings=fact.warnings or [],
+    )
+
+
 @mcp.tool()
 def get_portfolio_positions(ticker: str | None = None) -> list[PositionOut]:
     """Posiciones activas del portfolio (opcionalmente filtradas por ticker). Solo lectura."""

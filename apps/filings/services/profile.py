@@ -108,3 +108,37 @@ def enrich_company(company: Any) -> bool:
     if changed:
         company.save(update_fields=["name", "cik", "exchange", "sic", "sector"])
     return changed
+
+
+SUBMISSIONS_URL = "https://data.sec.gov/submissions/CIK{cik:010d}.json"
+
+
+def fetch_sic_from_edgar(cik: str | int | None) -> str:
+    """SIC del perfil EDGAR (submissions API, gratis y soberana).
+
+    Repara el SIC vacío de la ingesta (lección GS de F57): sin SIC la guard de
+    financieras no clasifica y las medianas sectoriales quedan huérfanas.
+    Nunca lanza: cadena vacía si no hay CIK, el concepto no existe o falla.
+    """
+    try:
+        normalized = int(str(cik)) if cik else None
+    except ValueError:
+        return ""
+    if not normalized:
+        return ""
+
+    def fetcher() -> dict[str, Any]:
+        response = httpx.get(
+            SUBMISSIONS_URL.format(cik=normalized), headers=SEC_USER_AGENT, timeout=30
+        )
+        if response.status_code != 200:
+            raise RuntimeError(f"SEC submissions: HTTP {response.status_code}")
+        return dict(response.json())
+
+    try:
+        payload = fetch_cached(f"sec:submissions:{normalized:010d}", fetcher, ttl=PROFILE_TTL)
+    except Exception:
+        logger.warning("submissions EDGAR inaccesible para CIK %s", normalized, exc_info=True)
+        return ""
+    sic = payload.get("sic") if isinstance(payload, dict) else None
+    return str(sic) if sic else ""
