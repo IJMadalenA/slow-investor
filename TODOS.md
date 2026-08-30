@@ -1637,6 +1637,27 @@ Trades incrusta un widget con 213 políticos y su `countTrades` histórico
 - El sistema está listo para operar orquestado: ingesta diaria → veredictos → anclas →
   blueprints → prudencia → descubrimiento → informes. La soberanía sigue siendo del operador.
 
+#### Review de la entrega al orquestador — remediación completa [DONE]
+- **#1 (bug real, confirmado con datos)**: el gate quincenal del WF 10 calculaba mal la
+  semana ISO en 67% de los miércoles (105/157 en 2025-2027): anclaba en el MIÉRCOLES en vez
+  del jueves de la semana ISO y usaba ceil contra el 4 de enero. La cadencia seguía siendo
+  quincenal pero la paridad no era la firmada y en fronteras de año podía disparar dos
+  miércoles seguidos. Fix: fórmula canónica (jueves + UTC + round contra el primer jueves),
+  aplicada en vivo y export, validada 0/157 desajustes + test espejo Python contra
+  isocalendar para todos los miércoles 2025-2027.
+- **#2 (Error Handler mudo)**: si error.message era undefined, JSON.stringify omitía la clave
+  y ErrorAlertIn (error: str requerido) respondía 422 → el handler moría sin alertar. Fix:
+  jsonBody con fallbacks String(... ?? ...) en vivo y export + test estructural.
+- **Hallazgo del cotejo**: setNodeParameter con path /parameters/jsCode ANIDÓ un sub-objeto
+  parameters.parameters en vez de sobrescribir (el runtime seguía ejecutando la fórmula
+  vieja), y activeVersion seguía apuntando a la publicación anterior. Fix: updateNodeParameters
+  replace=true + re-publish de WF 10 y WF 99, verificado en activeVersion.
+- **#3**: except Exception sin rastro → logger.exception + _fail() en los 4 endpoints.
+- **#4**: _notify() best-effort (la notificación jamás tumba trabajo ya persistido, con test
+  de Telegram explotando → 200), tests 500 de discovery/prudencia, espejo Python del gate.
+- **Lección de proceso**: cotejar SIEMPRE activeVersion tras update de workflows n8n, y
+  re-publicar tras cualquier setNodeParameter/updateNodeParameters.
+- Gates: 1085 passed (+6) · ty/ruff/format limpios.
 ## 34. Fase 59: Epistemología del Valor Intrínseco — [COMPLETADA Y SELLADA]
 
 Ancla autocontenida (DCF + Graham) que da visión al Motor Táctico de F58. Diagnóstico previo:

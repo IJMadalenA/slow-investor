@@ -9,6 +9,8 @@ workflow consolida en Telegram.
 
 from __future__ import annotations
 
+import logging
+
 from ninja import Router
 from ninja.errors import HttpError
 
@@ -18,7 +20,27 @@ from apps.supply_chain.services import discovery
 from apps.supply_chain.services.inflections import run_prudence_monitor
 from apps.tactics.services import blueprint as blueprint_svc
 
+logger = logging.getLogger(__name__)
+
 router = Router(tags=["orchestration"])
+
+
+def _notify(text: str) -> None:
+    """Digest Telegram best-effort: jamás tumba una corrida exitosa.
+
+    El trabajo ya está hecho y persistido; el fallo de notificación se
+    registra y sigue (review entrega orquestador).
+    """
+    try:
+        send_telegram_alert(text)
+    except Exception:  # pragma: no cover - send_telegram_alert no lanza hoy
+        logger.exception("digest Telegram falló (trabajo preservado)")
+
+
+def _fail(operation: str, exc: Exception) -> HttpError:
+    """500 con rastro completo en logs: n8n solo ve el mensaje, nosotros el stack."""
+    logger.exception("%s falló", operation)
+    return HttpError(500, f"{operation} falló: {exc}")
 
 
 @router.post("/fundamentals/ingest-anchors")
@@ -31,9 +53,9 @@ def ingest_anchors(request):
     try:
         stats = run_anchor_ingestion(limit=25)
     except Exception as exc:
-        raise HttpError(500, f"ingesta de anclas falló: {exc}") from None
+        raise _fail("ingesta de anclas", exc) from None
     if stats["computed"]:
-        send_telegram_alert(
+        _notify(
             f"⚓ ANCLAS · {stats['computed']} calculadas, {stats['failed']} sin ancla, "
             f"{stats['skipped']} vigentes"
         )
@@ -50,9 +72,9 @@ def generate_blueprints(request):
     try:
         stats = blueprint_svc.run_blueprint_engine()
     except Exception as exc:
-        raise HttpError(500, f"generación de blueprints falló: {exc}") from None
+        raise _fail("generación de blueprints", exc) from None
     if stats["generated"] or stats["stale"]:
-        send_telegram_alert(
+        _notify(
             f"📐 TÁCTICA · {stats['generated']} blueprints generados, "
             f"{stats['aborted']} abortados (sin margen de seguridad), "
             f"{stats['stale']} obsoletos, {stats['skipped']} vigentes"
@@ -66,7 +88,7 @@ def process_discovery(request):
     try:
         return discovery.process_discovery_queue(limit=discovery.DISCOVERY_RUN_CAP)
     except Exception as exc:
-        raise HttpError(500, f"procesado de discovery falló: {exc}") from None
+        raise _fail("procesado de discovery", exc) from None
 
 
 @router.post("/supply-chain/prudence-monitor")
@@ -75,4 +97,4 @@ def prudence_monitor(request):
     try:
         return run_prudence_monitor()
     except Exception as exc:
-        raise HttpError(500, f"monitor de prudencia falló: {exc}") from None
+        raise _fail("monitor de prudencia", exc) from None

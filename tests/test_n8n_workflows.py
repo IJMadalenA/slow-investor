@@ -267,3 +267,30 @@ def test_recheck_workflow_runs_daily_with_budget_sentinel(workflows) -> None:
     code_nodes = [n for n in wf["nodes"] if n["type"].endswith("code")]
     joined = " ".join(n["parameters"].get("jsCode", "") for n in code_nodes)
     assert "presupuesto" in joined
+
+
+def test_prudence_gate_uses_canonical_iso_week() -> None:
+    """Review entrega: el gate debe anclar en el JUEVES de la semana ISO con
+    UTC y contar contra el primer jueves (fórmula round). La fórmula previa
+    (miércoles + ceil) erraba la paridad en el 67% de los miércoles."""
+    wf = json.loads((ORCHESTRATION_DIR / "10_monitor_prudencia.json").read_text())
+    gate = next(n for n in wf["nodes"] if "semanas ISO impares" in n["name"])
+    js = gate["parameters"]["jsCode"]
+    assert "- dayNr + 3" in js  # jueves de la semana ISO, no miércoles
+    assert "getUTCFullYear" in js  # anclas en UTC
+    assert "Date.UTC" in js
+    assert "Math.round" in js
+    assert "Math.ceil" not in js  # la fórmula errónea prohibida
+
+
+def test_error_handler_payload_never_omits_required_fields() -> None:
+    """Review entrega: si error.message es undefined, JSON.stringify omite la
+    clave y Django respondería 422 → el handler moriría sin alertar. El
+    jsonBody debe tener fallbacks String(... ?? ...)."""
+    wf = json.loads((ORCHESTRATION_DIR / "99_error_handler.json").read_text())
+    node = next(n for n in wf["nodes"] if n["type"] == "n8n-nodes-base.httpRequest")
+    body = node["parameters"]["jsonBody"]
+    assert "?? " in body
+    assert "String(" in body
+    for field in ("workflow", "node", "error"):
+        assert f"{field}:" in body

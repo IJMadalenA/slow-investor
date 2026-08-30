@@ -29,7 +29,7 @@
         "url": "http://web:8000/api/v1/alerts/error",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ workflow: $json.workflow.name, node: $json.execution.lastNodeExecuted, error: $json.execution.error.message }) }}",
+        "jsonBody": "={{ JSON.stringify({ workflow: String($json.workflow?.name ?? 'desconocido'), node: String($json.execution?.lastNodeExecuted ?? 'desconocido'), error: String($json.execution?.error?.message ?? JSON.stringify($json.execution?.error ?? 'error sin mensaje')) }) }}",
         "options": {
           "timeout": 60000
         }

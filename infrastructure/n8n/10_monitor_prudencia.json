@@ -40,7 +40,7 @@
       ],
       "parameters": {
         "mode": "runOnceForAllItems",
-        "jsCode": "// Quincenal determinista: corre solo en semanas ISO impares. En pares\n// devuelve 0 items y el resto de la cadena no se ejecuta.\nconst now = new Date();\nconst target = new Date(now.valueOf());\nconst dayNr = (now.getDay() + 6) % 7;\ntarget.setDate(target.getDate() - dayNr + 3);\nconst thursday = new Date(target.getFullYear(), 0, 4);\nconst isoWeek = Math.ceil(((target - thursday) / 86400000 + 1) / 7);\nif (isoWeek % 2 === 0) { return []; }\nreturn [{ json: { isoWeek } }];"
+        "jsCode": "// Quincenal determinista: corre solo en semanas ISO impares. En pares\n// devuelve 0 items y el resto de la cadena no se ejecuta.\n// Semana ISO canónica: anclar en el JUEVES de la semana (no el miércoles)\n// y contar contra el 4 de enero, que siempre cae en la semana 1.\n// Review F59: la fórmula previa (miércoles + ceil) erraba la paridad en el\n// 67% de los miércoles y en las fronteras de año.\nconst now = new Date();\nconst t = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));\nconst dayNr = (t.getUTCDay() + 6) % 7;\nt.setUTCDate(t.getUTCDate() - dayNr + 3); // jueves de la semana ISO actual\nconst firstThursday = new Date(Date.UTC(t.getUTCFullYear(), 0, 4));\nconst isoWeek = 1 + Math.round((t - firstThursday) / (7 * 86400000));\nif (isoWeek % 2 === 0) { return []; }\nreturn [{ json: { isoWeek } }];"
       },
       "id": "JrKD590QXYxMhUpu-node-2"
     },

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from datetime import UTC
+
 import pytest
 from django.test import Client
 
@@ -178,3 +180,81 @@ def test_blueprints_telegram_only_when_new(company: Company, monkeypatch, settin
     assert "TÁCTICA" in sent[0]
     Client().post("/api/v1/tactics/generate-blueprints")
     assert len(sent) == 1  # sin blueprints nuevos: silencio
+
+
+# --- remediación review entrega orquestador ----------------------------------
+
+
+@pytest.mark.django_db
+def test_process_discovery_500_on_failure(monkeypatch) -> None:
+    from apps.core import api_orchestration
+
+    def boom(*a, **k):
+        raise RuntimeError("queue down")
+
+    monkeypatch.setattr(api_orchestration.discovery, "process_discovery_queue", boom)
+    response = Client().post("/api/v1/supply-chain/process-discovery")
+    assert response.status_code == 500
+
+
+@pytest.mark.django_db
+def test_prudence_monitor_500_on_failure(monkeypatch) -> None:
+    from apps.core import api_orchestration
+
+    def boom(*a, **k):
+        raise RuntimeError("scoring down")
+
+    monkeypatch.setattr(api_orchestration, "run_prudence_monitor", boom)
+    response = Client().post("/api/v1/supply-chain/prudence-monitor")
+    assert response.status_code == 500
+
+
+@pytest.mark.django_db
+def test_telegram_failure_never_kills_the_work(company: Company, monkeypatch, settings) -> None:
+    """Contrato crítico: el digest es best-effort; si Telegram revienta el
+    trabajo ya persistido sobrevive y el endpoint responde 200."""
+    from apps.core import api_orchestration
+
+    def explode(text):
+        raise RuntimeError("telegram down")
+
+    monkeypatch.setattr(api_orchestration, "send_telegram_alert", explode)
+    _seed(company, monkeypatch)
+    settings.TACTICAL_NOMINAL_EQUITY = 10000
+    response = Client().post("/api/v1/fundamentals/ingest-anchors")
+    assert response.status_code == 200
+    assert response.json()["computed"] == 1
+
+
+def test_iso_week_gate_canonical_algorithm() -> None:
+    """Espejo Python del jsCode del WF 10 (semana ISO canónica, jueves+UTC).
+
+    La fórmula previa (miércoles + ceil contra el 4 de enero) erraba la
+    paridad en el 67% de los miércoles (review entrega orquestador).
+    """
+    from datetime import date, datetime, timedelta
+
+    def iso_week(day: date) -> int:
+        t = datetime(day.year, day.month, day.day, tzinfo=UTC)
+        day_nr = (t.weekday() + 0) % 7  # Monday=0 (weekday ya es lunes=0)
+        t = t + timedelta(days=3 - day_nr)  # jueves de la semana ISO
+        first_thursday = datetime(t.year, 1, 4, tzinfo=UTC)
+        return 1 + round((t - first_thursday).days / 7)
+
+    # fechas clave validadas contra el algoritmo canónico en JS
+    assert iso_week(date(2026, 8, 26)) == 35  # impar → dispara
+    assert iso_week(date(2026, 12, 30)) == 53  # frontera de año: impar
+    assert iso_week(date(2027, 1, 6)) == 1  # semana 1 del año siguiente
+    assert iso_week(date(2025, 1, 1)) == 1
+
+    # propiedad: TODOS los miércoles 2025-2027 coinciden con isocalendar()
+    day = date(2025, 1, 1)
+    total = mismatches = 0
+    while day.year < 2028:
+        if day.weekday() == 2:  # miércoles
+            total += 1
+            if iso_week(day) != day.isocalendar()[1]:
+                mismatches += 1
+        day += timedelta(days=1)
+    assert total > 150
+    assert mismatches == 0
