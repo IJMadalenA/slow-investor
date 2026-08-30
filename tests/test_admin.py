@@ -303,6 +303,6 @@ def test_admin_index_shows_command_panel(client: Client, db, admin_user: User) -
     content = response.content.decode()
     assert "Mando Táctico y Observabilidad" in content
     assert "http://localhost:3001" in content  # Uptime Kuma
-    assert "http://localhost:8080" in content  # GlitchTip
+    assert "http://localhost:8604" in content  # GlitchTip
     assert "http://localhost:5681" in content  # n8n
     assert "http://localhost:8603" in content  # Teable

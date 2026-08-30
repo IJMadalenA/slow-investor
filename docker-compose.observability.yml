@@ -1,4 +1,8 @@
-# Ecosistema de Observabilidad — Fase 1: Heartbeat (Uptime Kuma)
+# Ecosistema de Observabilidad — Fase 1 (Uptime Kuma) + Fase 2 (GlitchTip)
+# Project name PROPIO: separa este stack del compose principal y elimina el
+# warning de orphans (la red externa está referenciada por nombre exacto y los
+# volúmenes anclados a sus nombres reales — recrear no pierde configuración).
+name: slow-investor-observability
 # Aislado del compose principal: solo se conecta a la red de la app (externa)
 # para sondear health endpoints por DNS de Docker. Sin secretos en código:
 # el bot de Telegram se configura 100% en la UI de Kuma.
@@ -16,7 +20,7 @@ services:
       - slow_investor_default
 
   # --- Fase 2: GlitchTip (autopsia de código, compatible Sentry) ------------
-  # Mínima superficie de ataque: solo glitchtip-web expone 8080 al host; db y
+  # Mínima superficie de ataque: solo glitchtip-web expone 8604 al host; db y
   # redis son internos. Django le envía eventos por la red interna de la app
   # (glitchtip-web une ambas redes) — jamás por el host.
   glitchtip-db:
@@ -53,9 +57,9 @@ services:
     environment:
       DATABASE_URL: postgres://glitchtip:glitchtip@glitchtip-db:5432/glitchtip
       REDIS_URL: redis://glitchtip-redis:6379/0
-      GLITCHTIP_SECRET_KEY: "${GLITCHTIP_SECRET_KEY:-glitchtip-dev-secret-change-me}"
+      SECRET_KEY: "${GLITCHTIP_SECRET_KEY:-glitchtip-dev-secret-change-me}"
     ports:
-      - "8080:8000"
+      - "8604:8000"
     restart: unless-stopped
     depends_on:
       glitchtip-db:
@@ -72,7 +76,7 @@ services:
     environment:
       DATABASE_URL: postgres://glitchtip:glitchtip@glitchtip-db:5432/glitchtip
       REDIS_URL: redis://glitchtip-redis:6379/0
-      GLITCHTIP_SECRET_KEY: "${GLITCHTIP_SECRET_KEY:-glitchtip-dev-secret-change-me}"
+      SECRET_KEY: "${GLITCHTIP_SECRET_KEY:-glitchtip-dev-secret-change-me}"
     restart: unless-stopped
     depends_on:
       glitchtip-db:
@@ -91,6 +95,11 @@ networks:
   # en fases futuras sin tocar la red de la app.
   observability_network:
 
+# Volúmenes anclados a sus nombres REALES (proyecto compose anterior): la
+# recreación con project name nuevo monta la config existente de Kuma
+# (admin, monitores, Telegram) y la DB de GlitchTip — cero pérdida de datos.
 volumes:
   uptime-kuma-data:
+    name: slow_investor_uptime-kuma-data
   glitchtip_db_data:
+    name: slow_investor_glitchtip_db_data
