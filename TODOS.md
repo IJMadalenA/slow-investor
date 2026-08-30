@@ -114,6 +114,31 @@ E (Descubrimiento/Tribunal) → F (Orquestación/API) → G (Consolidación).
   denominadores cero en Altman → None, trends con data_gaps.
 - Gates: 1115 tests (+7) · ty/ruff/format limpios.
 
+### Fase D — Motor Táctico (Risk-First) — [COMPLETADA Y SELLADA]
+- **D-1 (MEDIUM) [FIXED — doctrina Guardián de Ejecución]**: máquina de estados
+  INMUTABLE del order_status — `TradeBlueprint.clean()` con tabla de transiciones
+  (null→PLACED/CANCELLED/REJECTED; PLACED→FILLED/CANCELLED/REJECTED;
+  FILLED/CANCELLED/REJECTED terminales sin reversión; póliza STALE congelada).
+  `save_model` del admin audita CADA cambio humano en SystemEvent(kind=tactics)
+  con payload from/to (sin dedup: cada mutación es una acción humana distinta).
+  Tests: transiciones legales aceptadas, terminales congelados (ValidationError),
+  STALE congelado, cambio del operador en el ledger.
+- **D-2 (MEDIUM) [FIXED — doctrina Volatilidad Veraz]**: `atr()` aborta limpio
+  (None → aborto del blueprint) ante velas imposibles: low > high, low/high/prev_close
+  <= 0. Un dato imposible es peor que un dato ausente: jamás contamina la RMA.
+- **D-3 (LOW→in-situ) [FIXED]**: ATR congelado UNA vez (Decimal 4dp ROUND_DOWN)
+  alimenta sizing Y almacenamiento — propiedad de auditoría: recomputar el SL
+  desde la fila reproduce el SL persistido (test de propiedad).
+- **D-4 (LOW→in-situ) [FIXED]**: `_floor_ratio` con denominador <= 0 → 0 (jamás
+  ZeroDivisionError).
+- **D-5 (LOW→in-situ) [FIXED]**: transición STALE + epitafio en ledger comparten
+  transacción — un crash jamás deja una póliza muerta sin evento.
+- **D-6 (LOW)** encolado a Fase G (contrato puro de atr() con strings).
+- Verificado sin cambios: serie corta → aborto limpio, ATR=0 → abort, stop_distance
+  <= 0 → abort, shares < 1 → abort (+CheckConstraint DB), TP/SL jamás invertidos,
+  ROUND_DOWN + división entera exacta, red de ArithmeticError de asimetría.
+- Gates: 1126 tests (+11) · ty/ruff/format limpios.
+
 ## 3. Capa normalizada FMP/Polygon — [OPEN]
 
 - **What:** Métricas cross-company estandarizadas (normalización fuera de XBRL crudo).

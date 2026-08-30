@@ -10,6 +10,7 @@ blueprint abortado no es una póliza, es una decisión denegada. La historia
 del porqué vive en el ledger de eventos.
 """
 
+from django.core.exceptions import ValidationError
 from django.db import models
 
 from apps.core.models import TimeStampedUUIDModel
@@ -33,6 +34,18 @@ class TradeBlueprint(TimeStampedUUIDModel):
         FILLED = "FILLED"
         CANCELLED = "CANCELLED"
         REJECTED = "REJECTED"
+
+    # Fase D (D-1, Guardián de Ejecución): máquina de estados INMUTABLE.
+    # Desde el vacío se registra la realidad o se anula; PLACED evoluciona;
+    # FILLED/CANCELLED/REJECTED son terminales — un error del operador se
+    # documenta en SystemEvent, jamás se reescribe la historia de la orden.
+    ALLOWED_ORDER_TRANSITIONS: dict[str | None, frozenset[str]] = {
+        None: frozenset({"PLACED", "CANCELLED", "REJECTED"}),
+        OrderStatus.PLACED: frozenset({"FILLED", "CANCELLED", "REJECTED"}),
+        OrderStatus.FILLED: frozenset(),
+        OrderStatus.CANCELLED: frozenset(),
+        OrderStatus.REJECTED: frozenset(),
+    }
 
     class TIF(models.TextChoices):
         DAY = "DAY"
@@ -94,6 +107,33 @@ class TradeBlueprint(TimeStampedUUIDModel):
                 condition=models.Q(shares__gte=1), name="tactics_shares_positive"
             ),
         ]
+
+    def clean(self) -> None:
+        """Máquina de estados del order_status (Fase D, D-1).
+
+        Solo gobierna CAMBIOS sobre filas existentes: la creación (order_status
+        null) es estado legítimo. Una póliza STALE tiene el order_status
+        congelado: la póliza muerta no se negocia.
+        """
+        if self.pk is None:
+            return
+        old = type(self)
+        row = old.objects.filter(pk=self.pk).values_list("order_status", "status").first()
+        if row is None:
+            return
+        old_order, old_row_status = row
+        if self.order_status == old_order:
+            return
+        if old_row_status == self.Status.STALE:
+            raise ValidationError(
+                "póliza STALE: el order_status está congelado (la póliza muerta no se negocia)"
+            )
+        allowed = self.ALLOWED_ORDER_TRANSITIONS.get(old_order, frozenset())
+        if self.order_status not in allowed:
+            raise ValidationError(
+                f"transición prohibida: {old_order or 'vacío'} → {self.order_status or 'vacío'} "
+                f"(permitidas: {sorted(allowed) or 'ninguna — estado terminal'})"
+            )
 
     def __str__(self) -> str:
         return (

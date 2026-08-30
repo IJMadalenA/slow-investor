@@ -29,6 +29,11 @@ def atr(rows: Sequence[dict], period: int = 14) -> float | None:
             return None
         high, low = float(cur["high"]), float(cur["low"])
         prev_close = float(prev["close"])
+        # Fase D (D-2, volatilidad veraz): una vela imposible (low > high,
+        # precios no positivos) es PEOR que un dato ausente — contamina la RMA
+        # durante todo el suavizado. Aborto limpio, como los datos insuficientes.
+        if low <= 0 or high <= 0 or prev_close <= 0 or low > high:
+            return None
         trs.append(max(high - low, abs(high - prev_close), abs(low - prev_close)))
     value = sum(trs[:period]) / period
     for tr in trs[period:]:

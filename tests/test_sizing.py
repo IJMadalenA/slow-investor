@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 
+from apps.tactics.services import sizing as mod
 from apps.tactics.services.sizing import size_position
 
 D = Decimal
@@ -171,3 +172,28 @@ def test_non_terminating_quotient_never_rounds_up() -> None:
     assert r.abort_reason is None
     assert r.shares == 3
     assert r.capital_at_risk == D("15.00")  # ≤ 16.99, la asimetría intacta
+
+
+# --- Fase D (D-3/D-4): ATR almacenado = ATR usado; denominador blindado ------
+
+
+def test_floor_ratio_zero_denominator_returns_zero() -> None:
+    assert mod._floor_ratio(Decimal("100.00"), Decimal("0")) == 0
+    assert mod._floor_ratio(Decimal("100.00"), Decimal("0.0000")) == 0
+
+
+def test_floor_ratio_negative_denominator_returns_zero() -> None:
+    assert mod._floor_ratio(Decimal("100.00"), Decimal("-1.0000")) == 0
+
+
+def test_rounded_atr_is_honored_as_given() -> None:
+    """D-3: sizing honra el ATR tal cual llega (el caller congela 4dp)."""
+    result = mod.size_position(
+        entry=Decimal("100.0000"),
+        atr_value=Decimal("1.2345"),
+        fair_value=Decimal("200.0000"),
+        equity=Decimal("10000.00"),
+        weight_cap_pct=Decimal("80.00"),
+    )
+    assert result.abort_reason is None
+    assert result.sl_price == Decimal("97.5310")

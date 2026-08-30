@@ -62,3 +62,31 @@ def test_zero_range_consecutive_closes_give_zero_atr() -> None:
     """Velas idénticas: ATR cero (el sizing aborta por volatilidad degenerada)."""
     rows = [_row(10.0, 10.0, 10.0)] * 5
     assert atr(rows, period=3) == 0.0
+
+
+# --- Fase D (D-2): volatilidad veraz -----------------------------------------
+
+
+def _candles(n: int) -> list[dict]:
+    return [_row(10.0 + i, 9.0 + i, 9.5 + i) for i in range(n)]
+
+
+def test_absurd_candle_low_above_high_aborts() -> None:
+    rows = _candles(15)
+    rows[7] = {"high": 10.0, "low": 20.0, "close": 15.0}  # low > high: glitch
+    assert atr(rows, 14) is None
+
+
+def test_non_positive_prices_abort() -> None:
+    rows = _candles(15)
+    rows[3] = {"high": 5.0, "low": 0.0, "close": 4.0}  # low = 0: proveedor roto
+    assert atr(rows, 14) is None
+    rows = _candles(15)
+    rows[9] = {"high": -1.0, "low": -2.0, "close": -1.5}
+    assert atr(rows, 14) is None
+
+
+def test_non_positive_prev_close_aborts() -> None:
+    rows = _candles(15)
+    rows[5]["close"] = 0.0
+    assert atr(rows, 14) is None

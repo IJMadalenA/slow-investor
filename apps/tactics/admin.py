@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+from django import forms
 from django.contrib import admin
+from django.http import HttpRequest
 
 from apps.core.admin import ReadOnlyModelAdmin
+from apps.core.models import SystemEvent
 from apps.tactics.models import TradeBlueprint
 
 
@@ -34,6 +37,45 @@ class TradeBlueprintAdmin(ReadOnlyModelAdmin):
         (ignora el atributo readonly_fields), así que se sobreescribe aquí.
         """
         return [field.name for field in self.model._meta.fields if field.name != "order_status"]
+
+    def save_model(  # ty: ignore[invalid-method-override]
+        self,
+        request: HttpRequest,
+        obj: TradeBlueprint,
+        form: forms.Form,
+        change: bool,
+    ) -> None:
+        """Fase D (D-1): la única decisión humana del sistema queda en el ledger.
+
+        El cambio de order_status se audita SIEMPRE (sin dedup: cada mutación
+        es una acción humana distinta), antes de validar contra la máquina de
+        estados que clean() aplica en el form del admin.
+        """
+        previous: str | None = None
+        if change and obj.pk:
+            previous = (
+                TradeBlueprint.objects.filter(pk=obj.pk)
+                .values_list("order_status", flat=True)
+                .first()
+            )
+        super().save_model(request, obj, form, change)
+        if not change or previous == obj.order_status:
+            return
+        company = obj.outcome.verdict.company
+        SystemEvent.objects.create(
+            kind=SystemEvent.Kind.TACTICS,
+            company=company,
+            message=(
+                f"{company.ticker}: order_status {previous or 'vacío'} → "
+                f"{obj.order_status or 'vacío'} (operador)"
+            ),
+            payload={
+                "ticker": company.ticker,
+                "from": previous,
+                "to": obj.order_status,
+                "blueprint": str(obj.pk),
+            },
+        )
 
     @staticmethod
     def ticker(obj: TradeBlueprint) -> str:

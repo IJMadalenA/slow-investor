@@ -477,3 +477,95 @@ def test_concurrent_generation_respects_heat_ceiling(
         f"({TradeBlueprint.objects.count()} blueprints)"
     )
     assert any(r is not None for r in results)  # al menos una póliza existe
+
+
+# --- Fase D (D-1): máquina de estados del order_status -----------------------
+
+
+@pytest.mark.django_db
+def test_order_status_legal_transitions_accepted(
+    company: Company, outcome: VerdictOutcome, prices, fair_value_ok
+) -> None:
+
+    bp = mod.generate_blueprint(outcome)
+    assert bp is not None
+    bp.order_status = TradeBlueprint.OrderStatus.PLACED
+    bp.full_clean(exclude=None)  # type: ignore[call-arg]
+    bp.save()
+    bp.order_status = TradeBlueprint.OrderStatus.FILLED
+    bp.full_clean(exclude=None)  # type: ignore[call-arg]
+    bp.save()
+
+
+@pytest.mark.django_db
+def test_order_status_terminal_states_are_frozen(
+    company: Company, outcome: VerdictOutcome, prices, fair_value_ok
+) -> None:
+    from django.core.exceptions import ValidationError
+
+    bp = mod.generate_blueprint(outcome)
+    assert bp is not None
+    bp.order_status = TradeBlueprint.OrderStatus.FILLED
+    bp.save()
+    for forbidden in ("PLACED", "CANCELLED", "REJECTED"):
+        bp.order_status = forbidden
+        with pytest.raises(ValidationError):
+            bp.full_clean(exclude=None)  # type: ignore[call-arg]
+
+
+@pytest.mark.django_db
+def test_stale_blueprint_order_status_is_frozen(
+    company: Company, outcome: VerdictOutcome, prices, fair_value_ok
+) -> None:
+    from django.core.exceptions import ValidationError
+
+    bp = mod.generate_blueprint(outcome)
+    assert bp is not None
+    bp.status = TradeBlueprint.Status.STALE
+    bp.save()
+    bp.order_status = TradeBlueprint.OrderStatus.PLACED
+    with pytest.raises(ValidationError):
+        bp.full_clean(exclude=None)  # type: ignore[call-arg]
+
+
+@pytest.mark.django_db
+def test_admin_order_status_change_is_audited(
+    company: Company, outcome: VerdictOutcome, prices, fair_value_ok, admin_user, rf
+) -> None:
+    """D-1: la única decisión humana del sistema queda en el ledger."""
+    from django import forms as django_forms
+    from django.contrib import admin as django_admin
+
+    from apps.tactics.admin import TradeBlueprintAdmin
+
+    bp = mod.generate_blueprint(outcome)
+    assert bp is not None
+    request = rf.post("/admin/")
+    request.user = admin_user
+    model_admin = TradeBlueprintAdmin(TradeBlueprint, django_admin.site)
+
+    bp.order_status = TradeBlueprint.OrderStatus.PLACED
+    model_admin.save_model(request, bp, form=django_forms.Form(), change=True)
+
+    event = SystemEvent.objects.filter(kind=SystemEvent.Kind.TACTICS, payload__to="PLACED").latest(
+        "created_at"
+    )
+    assert "order_status" in event.message
+    assert event.payload["from"] is None
+    assert event.payload["to"] == "PLACED"
+
+
+@pytest.mark.django_db
+def test_stored_atr_reproduces_sl_exactly(
+    company: Company, outcome: VerdictOutcome, prices, fair_value_ok
+) -> None:
+    """D-3 (propiedad de auditoría F59): recomputar el SL desde la FILA
+    almacenada reproduce el SL persistido — lo usado = lo auditado."""
+    from decimal import ROUND_DOWN
+
+    bp = mod.generate_blueprint(outcome)
+    assert bp is not None
+    recomputed = (bp.entry_price - bp.atr_multiple * bp.atr_value).quantize(
+        Decimal("0.0001"), rounding=ROUND_DOWN
+    )
+    assert bp.sl_price == recomputed

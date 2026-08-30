@@ -52,15 +52,18 @@ def _floor_ratio(money: Decimal, price: Decimal) -> int:
 
     `money` llega con 2 decimales y `price` con 4: multiplicar ambos por
     10^4 los vuelve enteros exactos y la división entera es el floor real,
-    sin depender del contexto de precisión Decimal.
+    sin depender del contexto de precisión Decimal. Fase D (D-4): precio
+    no positivo → 0 (los callers validan, la función no explota jamás).
     """
+    if price <= 0:
+        return 0
     return int(money * _SCALE) // int(price * _SCALE)
 
 
 def size_position(
     *,
     entry: Decimal,
-    atr_value: float | None,
+    atr_value: float | Decimal | None,
     fair_value: Decimal | None,
     equity: Decimal,
     weight_cap_pct: Decimal,
@@ -76,7 +79,8 @@ def size_position(
     al stop > 0; (3) techo teleológico: TP = entrada + rr_minxdistancia jamás
     supera el fair_value fundamental; (4) sizing = floor(riesgo/distancia);
     (5) freno por peso máximo del nivel de veredicto; (6) freno de calor de
-    cartera. Cualquier violación aborta.
+    cartera. Cualquier violación aborta. Fase D (D-3): el caller pasa el ATR
+    ya redondeado (Decimal 4dp) que se almacenará — lo usado = lo auditado.
     """
     if atr_value is None:
         return _abort("sin ATR: datos de precios insuficientes")

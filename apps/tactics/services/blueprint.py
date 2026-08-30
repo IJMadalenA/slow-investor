@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from decimal import Decimal
+from decimal import ROUND_DOWN, Decimal
 from typing import Any
 
 from django.conf import settings
@@ -164,6 +164,9 @@ def generate_blueprint(outcome: VerdictOutcome) -> TradeBlueprint | None:
         abort("sin ATR: datos de precios insuficientes")
         return None
     parts["atr"] = round(atr_value, 1)
+    # Fase D (D-3): el ATR se redondea a 4dp ROUND_DOWN UNA sola vez y ese
+    # mismo Decimal alimenta sizing y almacenamiento — lo usado = lo auditado.
+    atr_frozen = Decimal(str(atr_value)).quantize(Decimal("0.0001"), rounding=ROUND_DOWN)
 
     fv = fair_value_fn(ticker)
     fair_price = fv.get("fair_price")
@@ -185,7 +188,7 @@ def generate_blueprint(outcome: VerdictOutcome) -> TradeBlueprint | None:
     pre_heat = heat_used()
     sizing = sizing_svc.size_position(
         entry=entry,
-        atr_value=atr_value,
+        atr_value=atr_frozen,
         fair_value=Decimal(str(fair_price)),
         equity=equity,
         weight_cap_pct=Decimal(str(cap_pct)),
@@ -238,7 +241,7 @@ def generate_blueprint(outcome: VerdictOutcome) -> TradeBlueprint | None:
                 assert sizing.tp_price is not None
             blueprint = TradeBlueprint.objects.create(
                 outcome=outcome,
-                atr_value=Decimal(str(round(atr_value, 4))),
+                atr_value=atr_frozen,
                 atr_period=ATR_PERIOD,
                 atr_multiple=ATR_MULTIPLE,
                 entry_price=entry,
@@ -316,17 +319,20 @@ def run_blueprint_engine() -> dict[str, Any]:
     for blueprint in TradeBlueprint.objects.filter(status=TradeBlueprint.Status.GENERATED).exclude(
         outcome__thesis_state=VerdictOutcome.ThesisState.VIGENTE
     ):
-        blueprint.status = TradeBlueprint.Status.STALE
-        blueprint.save(update_fields=["status", "updated_at"])
-        stats["stale"] += 1
         stale_company = blueprint.outcome.verdict.company
-        _record_event(
-            "STALE",
-            stale_company,
-            f"{stale_company.ticker}: blueprint STALE — "
-            f"tesis {blueprint.outcome.thesis_state}, la póliza no sobrevive a su tesis",
-            {"ticker": stale_company.ticker},
-        )
+        # Fase D (D-5): el salto a STALE y su evento comparten transacción —
+        # un crash entre ambos jamás deja una póliza muerta sin epitafio.
+        with transaction.atomic():
+            blueprint.status = TradeBlueprint.Status.STALE
+            blueprint.save(update_fields=["status", "updated_at"])
+            _record_event(
+                "STALE",
+                stale_company,
+                f"{stale_company.ticker}: blueprint STALE — "
+                f"tesis {blueprint.outcome.thesis_state}, la póliza no sobrevive a su tesis",
+                {"ticker": stale_company.ticker},
+            )
+        stats["stale"] += 1
 
     eligible = (
         VerdictOutcome.objects.filter(
