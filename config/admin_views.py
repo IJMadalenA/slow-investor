@@ -1075,7 +1075,16 @@ def _replay_result(verdict_pk: str) -> dict[str, Any] | None:
 def evaluate_view(request: HttpRequest) -> HttpResponse:
     """Vista MAGI (F53.A): lanza el Tribunal síncronamente y reproduce la
     deliberación con replay typewriter. `?verdict=<pk>` re-muestra una
-    ejecución histórica en modo REPLAY (estático desde TribunalVerdict)."""
+    ejecución histórica en modo REPLAY (estático desde TribunalVerdict).
+
+    Doctrina Fase F (F-3): la única vista mutante del admin NO usa
+    transaction.atomic() a nivel macro — las llamadas a red/LLM no deben
+    retener locks en la DB (una deliberación dura minutos). La atomicidad se
+    relega a los servicios subordinados: la ingesta persiste por ítem
+    (resumible ante crash) y record_verdict es atómico. El double-submit del
+    formulario dispararía dos deliberaciones: se tolera como historia
+    append-only del Tribunal (coste 2x, sin corrupción).
+    """
 
     context: dict[str, Any] = {
         "title": "Evaluar",

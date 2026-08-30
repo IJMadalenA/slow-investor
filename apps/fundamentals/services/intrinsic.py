@@ -15,6 +15,7 @@ import logging
 from decimal import ROUND_DOWN, Decimal
 from typing import Any
 
+from apps.core.services.singleflight import SINGLE_FLIGHT_ANCHORS, single_flight
 from apps.filings.services.dei_shares import dei_shares_outstanding
 from apps.filings.services.profile import fetch_sic_from_edgar
 from apps.fundamentals.models import ValuationFact
@@ -344,7 +345,16 @@ def run_anchor_ingestion(*, limit: int = 25, force: bool = False) -> dict[str, A
 
     Idempotente: los companies con fact vigente se saltan sin tocar red. Los
     fallos de upstream no tumban la corrida (failed++ y se sigue).
+
+    Fase F (F-2): single-flight — una segunda corrida solapada espera su
+    turno, encuentra todo computado y retorna stats vacíos: sin cómputo
+    redundante ni digest Telegram duplicado (silencio doctrinal).
     """
+    with single_flight(SINGLE_FLIGHT_ANCHORS):
+        return _run_anchor_ingestion_locked(limit=limit, force=force)
+
+
+def _run_anchor_ingestion_locked(*, limit: int, force: bool) -> dict[str, Any]:
     stats: dict[str, Any] = {"computed": 0, "skipped": 0, "failed": 0, "ingested": 0}
     for company in watched_companies()[:limit]:
         period = _latest_common_period(company)

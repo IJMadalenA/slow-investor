@@ -167,6 +167,31 @@ E (Descubrimiento/Tribunal) → F (Orquestación/API) → G (Consolidación).
   scorecard con división protegida, emit_proposal con dedup por huella.
 - Gates: 1135 tests (+9) · ty/ruff/format limpios.
 
+### Fase F — Orquestación, APIs y CLI — [COMPLETADA Y SELLADA]
+- **F-1 (MEDIUM) [FIXED]**: single-flight en `process_discovery_queue` —
+  `pg_advisory_lock` de SESIÓN (no de transacción: la deliberación hace
+  llamadas LLM de minutos y jamás debe retener locks de DB). El re-fetch de
+  candidatos es DENTRO del lock: el segundo invocante espera, encuentra los
+  candidatos ya EVALUATED y retorna stats limpios. Sin doble gasto LLM, sin
+  veredictos duplicados, sin Telegram doble. Cubre CLI y endpoint (vía única).
+- **F-2 (LOW→in-situ) [FIXED]**: single-flight en `run_anchor_ingestion`
+  (`SINGLE_FLIGHT_ANCHORS`) — sin cómputo redundante ni digest duplicado.
+  Nuevo módulo `apps/core/services/singleflight.py` (lock de sesión con
+  liberación en finally y muerte automática al crash del worker).
+- **F-3 (LOW) [DOC]**: doctrina registrada en `evaluate_view` — la única vista
+  mutante del admin NO usa atomic a nivel macro: las llamadas a red/LLM no
+  retienen locks; la atomicidad vive en los servicios subordinados (ingesta
+  resumible por ítem, record_verdict atómico). Double-submit tolerado como
+  historia append-only.
+- **Cierre de concurrencia**: endpoints 4/4 encapsulan fallos en HttpError(500)
+  con logger.exception (verificado); prudence-monitor inmune por dedup de
+  huella; generate-blueprints inmune por advisory lock de A-2.
+- **admin_views (vectores limitados)**: N+1 auditados — select_related presente
+  en _recent_verdicts_table/_shared_counterparties/radar/performance; whales
+  saneado en A-4; única mutación = evaluate_view (F-3); UUID hostil en GET
+  capturado.
+- Gates: 1137 tests (+2) · ty/ruff/format limpios.
+
 ## 3. Capa normalizada FMP/Polygon — [OPEN]
 
 - **What:** Métricas cross-company estandarizadas (normalización fuera de XBRL crudo).

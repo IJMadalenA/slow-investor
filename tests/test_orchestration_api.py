@@ -258,3 +258,81 @@ def test_iso_week_gate_canonical_algorithm() -> None:
         day += timedelta(days=1)
     assert total > 150
     assert mismatches == 0
+
+
+# --- Fase F (F-1/F-2): single-flight de operaciones orquestadas ---------------
+
+
+@pytest.mark.django_db(transaction=True)
+def test_single_flight_blocks_second_worker() -> None:
+    """El 2º invocante con la misma clave espera: sin doble LLM ni Telegram."""
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    from django.db import connections
+
+    from apps.core.services.singleflight import single_flight
+
+    order: list[str] = []
+    first_in = threading.Event()
+    second_trying = threading.Event()
+    release_first = threading.Event()
+
+    def first() -> None:
+        try:
+            with single_flight(4242):
+                order.append("first-in")
+                first_in.set()
+                release_first.wait(timeout=10)
+            order.append("first-out")
+        finally:
+            connections.close_all()
+
+    def second() -> None:
+        try:
+            first_in.wait(timeout=10)
+            second_trying.set()  # anunciamos el intento: quedará bloqueado
+            with single_flight(4242):
+                order.append("second-in")
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(first), pool.submit(second)]
+        second_trying.wait(timeout=10)
+        release_first.set()
+        for future in futures:
+            future.result(timeout=15)
+
+    assert order == ["first-in", "first-out", "second-in"]
+
+
+@pytest.mark.django_db
+def test_discovery_and_anchors_run_under_single_flight(monkeypatch) -> None:
+    """F-1/F-2: las dos operaciones con coste real corren bajo SU clave."""
+    from apps.core.services import singleflight
+    from apps.supply_chain.services import discovery as discovery_svc
+
+    used: list[int] = []
+    real_single_flight = singleflight.single_flight
+
+    def spy(key: int):  # type: ignore[no-untyped-def]
+        used.append(key)
+        return real_single_flight(key)
+
+    monkeypatch.setattr(discovery_svc, "single_flight", spy)
+    from apps.supply_chain.services import tribunal as tribunal_svc
+
+    monkeypatch.setattr(tribunal_svc, "evaluate_and_record", lambda ticker, **kw: {})
+    result = discovery_svc.process_discovery_queue()
+    assert result["evaluated"] == []
+    assert used == [singleflight.SINGLE_FLIGHT_DISCOVERY]
+
+    from apps.fundamentals.services import intrinsic
+
+    used.clear()
+    monkeypatch.setattr(intrinsic, "single_flight", spy)
+    monkeypatch.setattr(intrinsic, "watched_companies", list)
+    stats = intrinsic.run_anchor_ingestion()
+    assert stats == {"computed": 0, "skipped": 0, "failed": 0, "ingested": 0}
+    assert used == [singleflight.SINGLE_FLIGHT_ANCHORS]

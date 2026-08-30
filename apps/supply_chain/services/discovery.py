@@ -20,6 +20,7 @@ from typing import Any
 
 from django.utils import timezone
 
+from apps.core.services.singleflight import SINGLE_FLIGHT_DISCOVERY, single_flight
 from apps.supply_chain.models import DiscoveryQueue, SupplierMention
 
 logger = logging.getLogger(__name__)
@@ -338,16 +339,28 @@ def process_discovery_queue(limit: int = DISCOVERY_RUN_CAP) -> dict[str, Any]:
     reintenta solo. Remedio del operador: borrar la fila en el admin (el
     borrado está permitido) y el siguiente escaneo re-encola.
     """
+    # Fase F (F-1): single-flight — un retry solapado de n8n o doble cron
+    # espera su turno y RE-FETCHEA bajo el lock: encuentra los candidatos ya
+    # EVALUATED y retorna stats limpios. Sin doble gasto LLM, sin veredictos
+    # duplicados, sin Telegram doble.
+    effective = max(1, min(limit, DISCOVERY_RUN_CAP))
+    with single_flight(SINGLE_FLIGHT_DISCOVERY):
+        candidates = list(
+            DiscoveryQueue.objects.filter(status=DiscoveryQueue.Status.PENDING).order_by(
+                "-discovery_score", "-centrality_score", "-created_at"
+            )[:effective]
+        )
+        if not candidates:
+            return {"evaluated": [], "rejected": [], "alerted": False, "message": ""}
+        return _process_candidates(candidates)
+
+
+def _process_candidates(candidates: list[Any]) -> dict[str, Any]:
+    """Evalúa los candidatos ya reclamados (bajo single-flight, F-1)."""
     from apps.core.models import SystemEvent
     from apps.core.services.alerts import send_telegram_alert
     from apps.supply_chain.services.tribunal import evaluate_and_record
 
-    effective = max(1, min(limit, DISCOVERY_RUN_CAP))
-    candidates = list(
-        DiscoveryQueue.objects.filter(status=DiscoveryQueue.Status.PENDING).order_by(
-            "-discovery_score", "-centrality_score", "-created_at"
-        )[:effective]
-    )
     evaluated: list[dict[str, Any]] = []
     rejected: list[dict[str, Any]] = []
     for row in candidates:
