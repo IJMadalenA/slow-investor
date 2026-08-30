@@ -1659,6 +1659,31 @@ TACTICAL_NOMINAL_EQUITY · TIF entrada DAY / OCO GTC · fair_value None = aborto
   no del motor). Doctrina validada en producción: cero operaciones sin techo.
   El motor emitirá blueprints cuando fair_value disponga de anclas.
 
+#### Review post-implementación de la Fase 58 — remediación completa [DONE]
+- **#1 (bug admin)**: ReadOnlyModelAdmin.get_readonly_fields ignora el atributo readonly_fields →
+  order_status era readonly y el operador no podía registrar ejecuciones. Override en
+  TradeBlueprintAdmin + test de campo editable único.
+- **#2 (contrato del ledger)**: kind="tactics" fuera del enum SystemEvent.Kind → añadido
+  Kind.TACTICS, uso del enum, FK company poblada en eventos + backfill de 13 eventos históricos.
+- **#3 (carrera)**: TradeBlueprint.objects.create sin guard IntegrityError (patrón F57). Guard
+  añadido: create en carrera devuelve el blueprint existente (idempotencia pura). El engine
+  ahora salta por CUALQUIER blueprint existente (GENERATED o STALE): una póliza muerta no se
+  renegocia. Test de carrera + test STALE→VIGENTE sin crash + test PROTECT.
+- **#4 (precisión)**: divisiones Decimal con contexto de 28 dígitos → aritmética entera exacta
+  _floor_ratio (escala 10^4): el cociente jamás depende del contexto ni redondea hacia arriba.
+  Tests de cocientes exactos, no terminantes y de borde.
+- **#5 (antipatrón)**: asserts como invariantes de negocio (eliminados con python -O) → raises
+  explícitos con pragma no cover (inalcanzables por construcción del min()).
+- **BUG DE UNIDADES descubierto por el test de carrera**: heat_used() devuelve DINERO pero
+  size_position lo trataba como PORCENTAJE → segunda generación con riesgo abierto > 6 en
+  dinero abortaba erróneamente (los tests de heat anteriores pasaban por coincidencia: esperaban
+  aborto). Fix de raíz: heat en dinero, techo monetario = equity x heat_max_pct, mensaje con
+  ambas magnitudes. Tests de heat reescritos en unidades monetarias.
+- **#6 (huecos de tests)**: api.py (3 tests), comando (2), MCP tool (3, ValueError consistente
+  con la convención), admin display methods, PROTECT — suite completa en test_tactics_surfaces.py.
+- **#9**: asignación muerta cap en proposal.py eliminada (level_cap_pct única fuente).
+- **Gates**: 1019 passed (+17) · 100% coverage en las 11 unidades de apps/tactics · ty/ruff/format
+  limpios · smoke real: 16 aborts doctrinales consistentes, eventos con FK y enum correctos.
 ## 32. Fase 57: Epistemología del Veredicto y Descubrimiento Proactivo — [CERRADA]
 
 ### Bloque A — Causalidad teleológica del veredicto — [DONE] (799b058)

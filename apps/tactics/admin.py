@@ -26,7 +26,14 @@ class TradeBlueprintAdmin(ReadOnlyModelAdmin):
     list_filter = ("status", "order_status", "entry_tif", "oco_tif")
     search_fields = ("outcome__verdict__company__ticker",)
     ordering = ("-created_at",)
-    readonly_fields = [f.name for f in TradeBlueprint._meta.fields if f.name != "order_status"]
+
+    def get_readonly_fields(self, request, obj=None):
+        """Todo readonly salvo order_status: la única decisión del operador.
+
+        ReadOnlyModelAdmin fuerza TODOS los campos readonly vía este método
+        (ignora el atributo readonly_fields), así que se sobreescribe aquí.
+        """
+        return [field.name for field in self.model._meta.fields if field.name != "order_status"]
 
     @staticmethod
     def ticker(obj: TradeBlueprint) -> str:

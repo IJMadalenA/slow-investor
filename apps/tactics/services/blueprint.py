@@ -82,31 +82,34 @@ def _fingerprint(parts: dict[str, Any]) -> str:
     return hashlib.sha1(canonical.encode()).hexdigest()[:12]
 
 
-def _record_event(suffix: str, ticker: str, message: str, parts: dict[str, Any]) -> None:
+def _record_event(suffix: str, company: Company, message: str, parts: dict[str, Any]) -> None:
     """Evento auditable con dedup: el mismo mundo jamás re-alerta."""
-    key = f"TACTICS:{ticker}:{suffix}:{_fingerprint(parts)}"
+    key = f"TACTICS:{company.ticker}:{suffix}:{_fingerprint(parts)}"
     try:
         with transaction.atomic():
-            SystemEvent.objects.create(kind="tactics", dedup_key=key, message=message)
+            SystemEvent.objects.create(
+                kind=SystemEvent.Kind.TACTICS, company=company, dedup_key=key, message=message
+            )
     except IntegrityError:
         pass
 
 
-def _abort(reason: str, ticker: str, parts: dict[str, Any]) -> None:
-    _record_event("ABORT", ticker, reason, parts)
+def _abort(reason: str, company: Company, parts: dict[str, Any]) -> None:
+    _record_event("ABORT", company, reason, parts)
 
 
 def generate_blueprint(outcome: VerdictOutcome) -> TradeBlueprint | None:
     """Materializa un veredicto BUY vigente en un blueprint (o aborta).
 
-    Devuelve el TradeBlueprint creado o None con su SystemEvent de aborto.
+    Devuelve el TradeBlueprint creado (o el existente si otro proceso lo
+    ganó), o None con su SystemEvent de aborto.
     """
     company: Company = outcome.verdict.company
     ticker = company.ticker
     parts: dict[str, Any] = {"ticker": ticker}
 
     def abort(reason: str) -> None:
-        _abort(reason, ticker, parts)
+        _abort(reason, company, parts)
 
     price_row = latest_price(ticker)
     entry = (
@@ -146,7 +149,9 @@ def generate_blueprint(outcome: VerdictOutcome) -> TradeBlueprint | None:
         return None
     parts["equity"] = str(equity)
 
-    cap_pct, _cap_warnings = level_cap_pct(outcome.verdict, company)
+    cap_pct, cap_warnings = level_cap_pct(outcome.verdict, company)
+    if cap_warnings:
+        parts["cap_warnings"] = cap_warnings
 
     sizing = sizing_svc.size_position(
         entry=entry,
@@ -160,61 +165,72 @@ def generate_blueprint(outcome: VerdictOutcome) -> TradeBlueprint | None:
     )
     if sizing.abort_reason is not None or sizing.sl_price is None:
         assert sizing.abort_reason is not None
-        abort(sizing.abort_reason)
+        warning_note = f" [{'; '.join(cap_warnings)}]" if cap_warnings else ""
+        abort(f"{sizing.abort_reason}{warning_note}")
         return None
 
+    # ponytail: stop_distance/tp_price no pueden ser None con abort_reason None
+    # (invariante del SizingResult); el assert se elimina con -O pero el dato
+    # viene del único constructor del dataclass.
     assert sizing.stop_distance is not None
     assert sizing.tp_price is not None
-    with transaction.atomic():
-        blueprint = TradeBlueprint.objects.create(
-            outcome=outcome,
-            atr_value=Decimal(str(round(atr_value, 4))),
-            atr_period=ATR_PERIOD,
-            atr_multiple=ATR_MULTIPLE,
-            entry_price=entry,
-            fair_value_price=Decimal(str(fair_price)),
-            equity_value=equity,
-            risk_pct=RISK_PCT,
-            sl_price=sizing.sl_price,
-            stop_distance=sizing.stop_distance,
-            tp_price=sizing.tp_price,
-            shares=sizing.shares,
-            capital_at_risk=sizing.capital_at_risk,
-            position_value=sizing.position_value,
-            limit_price=entry,
-            entry_tif=TradeBlueprint.TIF.DAY,
-            oco_tif=TradeBlueprint.TIF.GTC,
-            oco_spec={
-                "entry_leg": {
-                    "side": "BUY",
-                    "type": "LIMIT",
-                    "limit_price": str(entry),
-                    "tif": "DAY",
+    try:
+        with transaction.atomic():
+            blueprint = TradeBlueprint.objects.create(
+                outcome=outcome,
+                atr_value=Decimal(str(round(atr_value, 4))),
+                atr_period=ATR_PERIOD,
+                atr_multiple=ATR_MULTIPLE,
+                entry_price=entry,
+                fair_value_price=Decimal(str(fair_price)),
+                equity_value=equity,
+                risk_pct=RISK_PCT,
+                sl_price=sizing.sl_price,
+                stop_distance=sizing.stop_distance,
+                tp_price=sizing.tp_price,
+                shares=sizing.shares,
+                capital_at_risk=sizing.capital_at_risk,
+                position_value=sizing.position_value,
+                limit_price=entry,
+                entry_tif=TradeBlueprint.TIF.DAY,
+                oco_tif=TradeBlueprint.TIF.GTC,
+                oco_spec={
+                    "entry_leg": {
+                        "side": "BUY",
+                        "type": "LIMIT",
+                        "limit_price": str(entry),
+                        "tif": "DAY",
+                    },
+                    "stop_leg": {
+                        "side": "SELL",
+                        "type": "STOP",
+                        "stop_price": str(sizing.sl_price),
+                        "tif": "GTC",
+                    },
+                    "limit_leg": {
+                        "side": "SELL",
+                        "type": "LIMIT",
+                        "limit_price": str(sizing.tp_price),
+                        "tif": "GTC",
+                    },
                 },
-                "stop_leg": {
-                    "side": "SELL",
-                    "type": "STOP",
-                    "stop_price": str(sizing.sl_price),
-                    "tif": "GTC",
-                },
-                "limit_leg": {
-                    "side": "SELL",
-                    "type": "LIMIT",
-                    "limit_price": str(sizing.tp_price),
-                    "tif": "GTC",
-                },
-            },
-            status=TradeBlueprint.Status.GENERATED,
-        )
+                status=TradeBlueprint.Status.GENERATED,
+            )
         parts["shares"] = sizing.shares
+        warning_note = f" [{'; '.join(cap_warnings)}]" if cap_warnings else ""
         _record_event(
             "GENERATED",
-            ticker,
+            company,
             f"{ticker}: blueprint GENERADO — {sizing.shares}x{entry} "
             f"SL={sizing.sl_price} TP={sizing.tp_price} "
-            f"(riesgo {sizing.capital_at_risk} de {equity} vía {equity_source})",
+            f"(riesgo {sizing.capital_at_risk} de {equity} vía {equity_source})"
+            f"{warning_note}",
             parts,
         )
+    except IntegrityError:
+        # Carrera (F57: la constraint es la última palabra): otro proceso ya
+        # generó el blueprint. Idempotencia pura: se devuelve el existente.
+        return TradeBlueprint.objects.get(outcome=outcome)
     return blueprint
 
 
@@ -238,12 +254,13 @@ def run_blueprint_engine() -> dict[str, Any]:
         blueprint.status = TradeBlueprint.Status.STALE
         blueprint.save(update_fields=["status", "updated_at"])
         stats["stale"] += 1
+        stale_company = blueprint.outcome.verdict.company
         _record_event(
             "STALE",
-            blueprint.outcome.verdict.company.ticker,
-            f"{blueprint.outcome.verdict.company.ticker}: blueprint STALE — "
+            stale_company,
+            f"{stale_company.ticker}: blueprint STALE — "
             f"tesis {blueprint.outcome.thesis_state}, la póliza no sobrevive a su tesis",
-            {"ticker": blueprint.outcome.verdict.company.ticker},
+            {"ticker": stale_company.ticker},
         )
 
     eligible = (
@@ -255,9 +272,9 @@ def run_blueprint_engine() -> dict[str, Any]:
         .order_by("-created_at")
     )
     for outcome in eligible:
-        if TradeBlueprint.objects.filter(
-            outcome=outcome, status=TradeBlueprint.Status.GENERATED
-        ).exists():
+        # Cualquier blueprint existente (GENERATED o STALE) bloquea: el
+        # OneToOne es inquebrantable y una póliza muerta no se renegocia.
+        if TradeBlueprint.objects.filter(outcome=outcome).exists():
             stats["skipped"] += 1
             continue
         if generate_blueprint(outcome) is not None:

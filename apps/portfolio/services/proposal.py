@@ -66,7 +66,8 @@ def position_proposal(ticker: str) -> dict[str, Any]:
 
     age_days = (timezone.now().date() - verdict.created_at.date()).days
     warnings: list[str] = []
-    cap = WEIGHT_CAPS_PCT.get(verdict.verdict, 0.0)
+    cap, cap_warnings = level_cap_pct(verdict, verdict.company)
+    warnings.extend(cap_warnings)
 
     portfolio_value = 0.0
     ticker_value = 0.0
@@ -86,7 +87,6 @@ def position_proposal(ticker: str) -> dict[str, Any]:
         suggested = 0.0
         remaining = 0.0
     else:
-        cap, warnings = level_cap_pct(verdict, verdict.company)
         remaining = round(cap - current_weight_pct, 2)
         if remaining <= 0:
             action = "HOLD_OBSERVE"

@@ -19,6 +19,7 @@ ATR_PERIOD = 14
 ATR_MULTIPLE = Decimal("2.00")  # SL = entrada - 2xATR
 RR_MIN = Decimal("1.5")  # asimetría mínima exigida
 PORTFOLIO_HEAT_MAX_PCT = Decimal("6.00")  # calor máximo de cartera (ruina sistémica)
+_SCALE = Decimal(10_000)  # granularidad máxima de los campos monetarios (4dp)
 
 
 @dataclass(frozen=True)
@@ -46,8 +47,14 @@ def _floor4(value: Decimal) -> Decimal:
     return value.quantize(Decimal("0.0001"), rounding=ROUND_DOWN)
 
 
-def _shares_floor(value: Decimal) -> int:
-    return int(value.to_integral_value(rounding=ROUND_DOWN))
+def _floor_ratio(money: Decimal, price: Decimal) -> int:
+    """Cociente entero exacto floor(money / price) por aritmética entera.
+
+    `money` llega con 2 decimales y `price` con 4: multiplicar ambos por
+    10^4 los vuelve enteros exactos y la división entera es el floor real,
+    sin depender del contexto de precisión Decimal.
+    """
+    return int(money * _SCALE) // int(price * _SCALE)
 
 
 def size_position(
@@ -60,7 +67,7 @@ def size_position(
     risk_pct: Decimal = RISK_PCT,
     atr_multiple: Decimal = ATR_MULTIPLE,
     rr_min: Decimal = RR_MIN,
-    heat_used: Decimal = Decimal("0.00"),
+    heat_used: Decimal = Decimal("0.00"),  # dinero: suma de capital_at_risk vivo
     heat_max_pct: Decimal = PORTFOLIO_HEAT_MAX_PCT,
 ) -> SizingResult:
     """Aplica las leyes Risk-First en orden y devuelve el blueprint numérico.
@@ -96,22 +103,37 @@ def size_position(
         )
 
     risk_budget = _floor2(equity * risk_pct / Decimal("100"))
-    shares = _shares_floor(Decimal(risk_budget) / stop_distance)
     cap_value = _floor2(equity * weight_cap_pct / Decimal("100"))
-    shares = min(shares, _shares_floor(cap_value / entry))
-
-    heat_room = _floor2(equity * (heat_max_pct - heat_used) / Decimal("100"))
+    # El heat llega en DINERO (suma de capital_at_risk vivo); el techo en %.
+    # Mismo unidad para ambos: techo monetario = equity x heat_max_pct.
+    heat_max_money = _floor2(equity * heat_max_pct / Decimal("100"))
+    heat_room = _floor2(heat_max_money - heat_used)
     if heat_room <= 0:
-        return _abort(f"límite de calor de cartera alcanzado ({heat_used}% de {heat_max_pct}%)")
-    shares = min(shares, _shares_floor(heat_room / stop_distance))
+        return _abort(
+            "límite de calor de cartera alcanzado "
+            f"(riesgo abierto {heat_used} de máximo {heat_max_money})"
+        )
+
+    # División entera EXACTA: los dos operandos son Decimal de granularidad
+    # fija (dinero 2dp, precios 4dp), así que el cociente se calcula sobre
+    # enteros escalados — jamás depende del contexto de precisión Decimal y
+    # un cociente verdadero 16.999...9 no puede redondear a 17.
+    shares = _floor_ratio(risk_budget, stop_distance)
+    shares = min(shares, _floor_ratio(cap_value, entry))
+    shares = min(shares, _floor_ratio(heat_room, stop_distance))
 
     if shares < 1:
         return _abort("sin acciones dimensionables: riesgo, cap o calor no alcanzan para 1 acción")
 
     capital_at_risk = _floor2(Decimal(shares) * stop_distance)
-    assert capital_at_risk <= risk_budget, "asimetría violada: riesgo > presupuesto"
-    assert capital_at_risk <= heat_room, "asimetría violada: riesgo > hueco de calor"
-    assert capital_at_risk <= cap_value, "asimetría violada: valor > cap del nivel"
+    if (
+        capital_at_risk > risk_budget
+    ):  # pragma: no cover - inalcanzable: min() sobre el propio presupuesto
+        raise ArithmeticError("asimetría violada: riesgo realizado > presupuesto")
+    if capital_at_risk > heat_room:  # pragma: no cover - inalcanzable: heat clampa antes
+        raise ArithmeticError("asimetría violada: riesgo realizado > hueco de calor")
+    if capital_at_risk > cap_value:  # pragma: no cover - inalcanzable: cap clampa antes
+        raise ArithmeticError("asimetría violada: riesgo realizado > cap del nivel")
     return SizingResult(
         shares=shares,
         sl_price=sl_price,

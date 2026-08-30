@@ -237,14 +237,11 @@ def get_trade_blueprint(ticker: str) -> TradeBlueprintOut:
     """Póliza táctica Risk-First (Fase 58) del último veredicto BUY vigente:
     ATR, SL inmutable, TP con techo en fair_value, tamaño geométrico y
     especificación LIMIT+OCO (entrada DAY, protección GTC). 404 si no existe."""
-    from apps.filings.models import Company
     from apps.tactics.models import TradeBlueprint
-    from django.shortcuts import get_object_or_404
 
     symbol = ticker.strip().upper()
-    company = get_object_or_404(Company, ticker=symbol)
     bp = (
-        TradeBlueprint.objects.filter(outcome__verdict__company=company)
+        TradeBlueprint.objects.filter(outcome__verdict__company__ticker=symbol)
         .select_related("outcome__verdict__company")
         .first()
     )

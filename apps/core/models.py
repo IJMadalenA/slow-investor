@@ -45,6 +45,7 @@ class SystemEvent(TimeStampedUUIDModel):
         ERROR = "error"  # fallo de workflow o ingesta
         PROPOSAL = "proposal"  # sugerencia no vinculante para el operador
         DISCOVERY = "discovery"  # hallazgo del radar proactivo (Bloque C)
+        TACTICS = "tactics"  # pólizas tácticas: generación, aborto y STALE (Fase 58)
 
     company = models.ForeignKey(
         "filings.Company",

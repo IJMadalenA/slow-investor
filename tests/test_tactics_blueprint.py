@@ -153,6 +153,8 @@ def test_happy_path_creates_generated_blueprint(
     assert bp.oco_spec["stop_leg"]["tif"] == "GTC"
     assert bp.oco_spec["limit_leg"]["tif"] == "GTC"
     assert bp.oco_spec["stop_leg"]["stop_price"] == str(bp.sl_price)
+    assert "TACT" in str(bp)
+    assert str(bp.shares) in str(bp)
     assert SystemEvent.objects.filter(
         kind="tactics", dedup_key__startswith="TACTICS:TACT:GENERATED"
     ).exists()
@@ -301,8 +303,8 @@ def test_abort_without_equity_base(
 def test_event_dedup_race_guard(outcome: VerdictOutcome) -> None:
     """La constraint UNIQUE es la última palabra: re-intento idéntico no duplica."""
     parts = {"ticker": "TACT"}
-    mod._record_event("ABORT", "TACT", "motivo", parts)
-    mod._record_event("ABORT", "TACT", "motivo", parts)
+    mod._record_event("ABORT", outcome.verdict.company, "motivo", parts)
+    mod._record_event("ABORT", outcome.verdict.company, "motivo", parts)
     assert SystemEvent.objects.filter(kind="tactics").count() == 1
 
 
@@ -311,3 +313,63 @@ def test_engine_counts_aborts(company: Company, outcome: VerdictOutcome, prices)
     """Sin ancla fundamental: la corrida cuenta el aborto, no fabrica filas."""
     result = mod.run_blueprint_engine()
     assert result == {"stale": 0, "generated": 0, "aborted": 1, "skipped": 0}
+
+
+# --- remediación review F58 -------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_stale_blueprint_blocks_regeneration_without_crash(
+    company: Company, outcome: VerdictOutcome, prices, fair_value_ok
+) -> None:
+    """Póliza STALE + tesis de vuelta a VIGENTE: skip idempotente, sin crash.
+
+    El OneToOne es inquebrantable; una póliza muerta no se renegocia (si el
+    operador quiere una nueva, borra la fila: decisión humana, no automática).
+    """
+    assert mod.generate_blueprint(outcome) is not None
+    outcome.thesis_state = VerdictOutcome.ThesisState.INVALIDADA
+    outcome.save(update_fields=["thesis_state"])
+    assert mod.run_blueprint_engine()["stale"] == 1
+    # la tesis "revive" (vía DB directa o cambio futuro de doctrina)
+    outcome.thesis_state = VerdictOutcome.ThesisState.VIGENTE
+    outcome.save(update_fields=["thesis_state"])
+    result = mod.run_blueprint_engine()  # no debe lanzar IntegrityError
+    assert result["skipped"] == 1
+    assert result["generated"] == 0
+    assert TradeBlueprint.objects.count() == 1
+
+
+@pytest.mark.django_db
+def test_outcome_deletion_protected_by_blueprint(
+    company: Company, outcome: VerdictOutcome, prices, fair_value_ok
+) -> None:
+    """PROTECT: no se borra un outcome con póliza viva (historia auditable)."""
+    from django.db.models import ProtectedError
+
+    assert mod.generate_blueprint(outcome) is not None
+    with pytest.raises(ProtectedError):
+        outcome.delete()
+
+
+@pytest.mark.django_db
+def test_generated_event_records_cap_warnings(
+    company: Company, outcome: VerdictOutcome, prices, fair_value_ok
+) -> None:
+    """Sin statements, el halving/warning del cap queda rastro en el evento."""
+    mod.generate_blueprint(outcome)
+    event = SystemEvent.objects.filter(kind="tactics", dedup_key__contains="GENERATED").first()
+    assert event is not None
+    assert "scoring indisponible" in event.message
+
+
+@pytest.mark.django_db
+def test_events_carry_company_fk(
+    company: Company, outcome: VerdictOutcome, prices, fair_value_ok
+) -> None:
+    """El ledger muestra el ticker en el admin (FK company poblada)."""
+    mod.generate_blueprint(outcome)
+    event = SystemEvent.objects.filter(kind="tactics").first()
+    assert event is not None
+    assert event.company is not None
+    assert event.company.ticker == "TACT"

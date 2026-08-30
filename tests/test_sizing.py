@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 
-from apps.tactics.services.sizing import PORTFOLIO_HEAT_MAX_PCT, size_position
+from apps.tactics.services.sizing import size_position
 
 D = Decimal
 
@@ -106,15 +106,15 @@ def test_invalid_entry_aborts() -> None:
 
 
 def test_heat_limit_aborts_when_portfolio_is_hot() -> None:
-    """Calor al máximo (6%): ningún blueprint nuevo hasta que madure."""
-    r = _size(heat_used=PORTFOLIO_HEAT_MAX_PCT)
+    """Calor en dinero al techo (6% de 10000 = 600): nada nuevo hasta que madure."""
+    r = _size(heat_used=D("600.00"))
     assert r.abort_reason is not None
     assert "calor de cartera" in r.abort_reason
 
 
 def test_heat_room_clamps_size() -> None:
-    """Hueco de calor 0.5% = 50 / stop 5 → 10 acciones máximo (cap neutro)."""
-    r = _size(heat_used=D("5.50"), weight_cap_pct=D("100.00"))
+    """Hueco de calor 600-550=50 / stop 5 → 10 acciones máximo (cap neutro)."""
+    r = _size(heat_used=D("550.00"), weight_cap_pct=D("100.00"))
     assert r.abort_reason is None
     assert r.shares == 10
     assert r.capital_at_risk == D("50.00")
@@ -147,3 +147,27 @@ def test_payload_roundtrip() -> None:
     assert p["shares"] == 5
     assert p["sl_price"] == D("95.0000")
     assert p["abort_reason"] is None
+
+
+# --- remediación review F58 -------------------------------------------------
+
+
+def test_floor_ratio_exact_integer_arithmetic() -> None:
+    """El cociente se calcula sobre enteros escalados: sin contexto Decimal.
+
+    Caso trampa: cociente no terminante (10/3=3.33) y cociente exacto (100/5=20).
+    """
+    from apps.tactics.services.sizing import _floor_ratio
+
+    assert _floor_ratio(D("10.00"), D("3.0000")) == 3
+    assert _floor_ratio(D("100.00"), D("5.0000")) == 20
+    assert _floor_ratio(D("0.02"), D("0.0001")) == 200
+    assert _floor_ratio(D("0.01"), D("0.0001")) == 100
+
+
+def test_non_terminating_quotient_never_rounds_up() -> None:
+    """Cociente no terminante 3.398 → 3 acciones, jamás 4; asimetría intacta."""
+    r = _size(risk_pct=D("0.1699"), weight_cap_pct=D("100.00"))
+    assert r.abort_reason is None
+    assert r.shares == 3
+    assert r.capital_at_risk == D("15.00")  # ≤ 16.99, la asimetría intacta
