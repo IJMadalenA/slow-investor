@@ -16,11 +16,19 @@ Formato: What / Why / Pros / Cons / Context / Depends.
 - **Context:** Implementado: `mcp_server.py` con 7 tools (get_ratios, get_piotroski_f_score, get_altman_z_score, get_valuation, get_latest_10k_context, analyze_supply_chain, get_portfolio_positions), schemas Ninja reutilizados, transporte stdio + SSE (compose :8002). Verificado end-to-end con handshake real.
 
 ## 36. Auditoría Integral y Erradicación de Deuda Técnica (Fases 0-G)
+**[COMPLETADA Y SELLADA — dictamen final en docs/audit_report_v1.md]**
 
 Protocolo por fase: lectura forense → hallazgos [CRÍTICO/HIGH/MEDIUM/LOW] → fix TDD
 in-situ (CRÍTICOS/MEDIOS/HIGH) → gates completos → sellado. LOW encolados a Fase G.
 Orden aprobado: A (Core/DB) → B (Ingesta) → C (Fundamentales) → D (Táctico) →
 E (Descubrimiento/Tribunal) → F (Orquestación/API) → G (Consolidación).
+
+**Cierre global (firma del operador)**: 41 hallazgos · 0 CRITICAL · 27 corregidos
+in-situ con TDD · 11 diferidos a Fase G (inventario fiel en docs/audit_report_v1.md;
+la tabla de cierre de Fase F reportó 9 por error de recuento) · 3 verificados sin
+cambio · doctrinas consolidadas en el dictamen. 1085 → 1137 tests. Dictamen
+emitido; el proyecto queda operativo en producción total, pendiente solo Fase G
+(mantenimiento diferido, sin riesgo activo).
 
 ### Fase 0 — Línea Base — [COMPLETADA Y SELLADA]
 - Baseline: 1085 tests · ty/ruff/format limpios · hallazgo #0-1 (drift Kind) heredado a Fase A.
