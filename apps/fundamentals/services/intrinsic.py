@@ -11,6 +11,7 @@ no tiene coste de capital (F59, corrección estricta del operador).
 
 from __future__ import annotations
 
+import logging
 from decimal import ROUND_DOWN, Decimal
 from typing import Any
 
@@ -18,6 +19,8 @@ from apps.filings.services.dei_shares import dei_shares_outstanding
 from apps.filings.services.profile import fetch_sic_from_edgar
 from apps.fundamentals.models import ValuationFact
 from apps.fundamentals.services.statements import ingest_statements
+
+logger = logging.getLogger(__name__)
 
 # Parámetros firmados por el operador (Fase 59). ponytail: doctrina fija;
 # si algún día dependen del perfil de riesgo, moverlos a settings.
@@ -194,20 +197,25 @@ def extract_facts(company: Any) -> dict[str, Any] | None:
     period = _latest_common_period(company)
     if period is None:
         return None
-    income = Statement.objects.get(company=company, period_end=period, statement_type="income").data
-    balance = Statement.objects.get(
-        company=company, period_end=period, statement_type="balance"
-    ).data
-    cash = Statement.objects.get(company=company, period_end=period, statement_type="cash").data
-    facts = extract_facts_from_statements(income, balance, cash)
-    assert facts is not None  # common_periods garantiza los 3 statements
+    rows = Statement.objects.filter(
+        company=company,
+        period_end=period,
+        statement_type__in=("income", "balance", "cash"),
+    )
+    by_type = {row.statement_type: row.data for row in rows}
+    facts = extract_facts_from_statements(
+        by_type.get("income"), by_type.get("balance"), by_type.get("cash")
+    )
+    if facts is None:  # pragma: no cover - common_periods garantiza los 3 statements
+        return None
     source = "statement_projection"
     if facts.get("shares_outstanding_diluted") is None:
         dei = dei_shares_outstanding(company.cik)
         if dei is not None:
             facts["shares_outstanding_diluted"] = Decimal(str(dei))
             source = "dei_shares"
-    return {"facts": facts, "period_end": period, "currency": "", "source": source}
+    currency = str(by_type.get("income", {}).get("reported_currency") or "")
+    return {"facts": facts, "period_end": period, "currency": currency, "source": source}
 
 
 def upsert_valuation_fact(company: Any, *, force: bool = False) -> ValuationFact | None:
@@ -215,18 +223,20 @@ def upsert_valuation_fact(company: Any, *, force: bool = False) -> ValuationFact
 
     force=False: si ya existe el fact del período vigente, se devuelve tal
     cual (cero cómputo redundante, cero red). force=True: los facts siguen
-    congelados pero el ancla se recalcula con los parámetros vigentes.
+    congelados y el ancla SE RECALCULA DESDE LAS COLUMNAS CONGELADAS DE LA
+    FILA — jamás desde statements re-ingeestados: el ancla debe ser
+    reproducible desde los facts que la fila declara (review F59).
     """
     period = _latest_common_period(company)
     if period is None:
         return None
     existing = ValuationFact.objects.filter(company=company, period_end=period).first()
-    if existing is not None and not force:
+    if existing is not None and not force and existing.fair_value is not None:
         return existing
     payload = extract_facts(company)
-    assert payload is not None  # el período se verificó antes de llegar aquí
+    if payload is None:  # pragma: no cover - el período se verificó antes de llegar aquí
+        return None
     facts = payload["facts"]
-    calc = calculate_intrinsic_value(facts)
     fact, _created = ValuationFact.objects.get_or_create(
         company=company,
         period_end=payload["period_end"],
@@ -242,6 +252,37 @@ def upsert_valuation_fact(company: Any, *, force: bool = False) -> ValuationFact
             "fcf": facts.get("fcf"),
         },
     )
+    # La derivación SIEMPRE desde los facts congelados de la fila: si los
+    # statements fueron re-expresados, la fila conserva su historia y su
+    # ancla sigue siendo reproducible desde lo que declara.
+    if not _created:
+        # Retry de fila incompleta (p.ej. DEI caído al ingerir): se rellenan
+        # SOLO los huecos (NULL → valor), jamás se reescribe un fact congelado.
+        fills = [
+            field
+            for field in (
+                "operating_cash_flow",
+                "capex",
+                "net_debt",
+                "shares_outstanding_diluted",
+                "eps_diluted",
+                "tangible_book_value",
+                "fcf",
+            )
+            if getattr(fact, field) is None and facts.get(field) is not None
+        ]
+        for field in fills:
+            setattr(fact, field, facts.get(field))
+        if fills:
+            fact.save(update_fields=[*fills, "updated_at"])
+    frozen = {
+        "fcf": fact.fcf,
+        "net_debt": fact.net_debt,
+        "shares_outstanding_diluted": fact.shares_outstanding_diluted,
+        "eps_diluted": fact.eps_diluted,
+        "tangible_book_value": fact.tangible_book_value,
+    }
+    calc = calculate_intrinsic_value(frozen)
     fact.dcf_value = calc["dcf_value"]
     fact.graham_value = calc["graham_value"]
     fact.fair_value = calc["fair_value"]
@@ -288,10 +329,14 @@ def run_anchor_ingestion(*, limit: int = 25, force: bool = False) -> dict[str, A
     stats: dict[str, Any] = {"computed": 0, "skipped": 0, "failed": 0, "ingested": 0}
     for company in watched_companies()[:limit]:
         period = _latest_common_period(company)
+        # Skip solo con ancla COMPUTADA: una fila fair_value=NULL (p.ej. DEI
+        # caído de forma transitoria) es re-attemptable, no permanente.
         if (
             period is not None
             and not force
-            and ValuationFact.objects.filter(company=company, period_end=period).exists()
+            and ValuationFact.objects.filter(
+                company=company, period_end=period, fair_value__isnull=False
+            ).exists()
         ):
             stats["skipped"] += 1
             continue
@@ -310,7 +355,8 @@ def run_anchor_ingestion(*, limit: int = 25, force: bool = False) -> dict[str, A
                     ingested += created
                 stats["ingested"] += ingested
         except Exception:
-            # La caída de upstream no tumba la corrida: el resto sigue.
+            # La caída de upstream no tumba la corrida, pero deja rastro.
+            logger.exception("ingesta de statements falló para %s", company.ticker)
             stats["failed"] += 1
             continue
         fact = upsert_valuation_fact(company, force=force)

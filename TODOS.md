@@ -1650,6 +1650,29 @@ matchea SIC vacío) — la ancla intrínseca es inmune por diseño: el valor der
   donde exista asimetría real.
 - Suite: 1057 passed (+38) · ty/ruff/format limpios.
 
+#### Review post-implementación de la Fase 59 — remediación completa [DONE]
+- **#1 (consistencia del ledger)**: force=True recalculaba el ancla desde statements
+  re-ingeestados sobre una fila con facts congelados antiguos → la fila mentía sobre su propia
+  derivación. Fix: el cálculo SIEMPRE desde las columnas congeladas de la fila + test con
+  statements re-expresados (re-expresión del negocio jamás altera facts; ancla reproducible).
+- **#2 (recuperabilidad)**: fila fair_value=NULL saltaba para siempre en el engine (DEI caído
+  de forma transitoria = pérdida permanente del ancla). Fix doble: skip solo con
+  fair_value__isnull=False, y upsert rellena SOLO huecos (NULL→valor) sin reescribir facts
+  congelados. Test de recuperación DEI.
+- **#3 (procedencia en REST)**: FairValueOut descartaba model/as_of_period (ninja filtra claves
+  no declaradas) → campos añadidos + test REST.
+- **#4 (cobertura)**: fetch_sic_from_edgar (5 tests: happy/CIK vacío/inválido/upstream caído/sin
+  clave SIC), comando (2), admin display, currency desde reported_currency del statement.
+- **Menores**: asserts → guards con pragma (doctrina F58 -O), logger.exception en el catch-all
+  del engine (los bugs dejan rastro), extract_facts con query única (3 .get() → 1 filter),
+  admin staticmethod consistente.
+- Aceptado documentado: redondeo del ancla bajo contexto Decimal 28d — error máximo 1e-4 sobre
+  un ancla de magnitud ~100; irrelevante incluso como techo de TP. ponytail: aritmética entera
+  solo si el ancla llegara a dimensionar directamente.
+- profile.py conserva gaps de cobertura PREEXISTENTES (_fetch_sec_tickers_map, enrich_company
+  except) — fuera del alcance de F59 (regla quirúrgica).
+- Gates: 1068 passed (+11) · 100% cov intrinsic.py/api_intrinsic.py/comando · ty/ruff/format
+  limpios · smoke real: 23 saltadas + 3 re-intentables, TSM con model+as_of_period.
 ## 33. Fase 58: Motor de Ejecución Táctica y Gestión de Riesgo (Risk-First) — [CERRADA]
 
 Plan aprobado por el operador con parámetros firmados: RISK_PCT 1.0% · ATR(14) ×2.0 ·

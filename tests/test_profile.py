@@ -188,3 +188,40 @@ def test_fetch_fmp_profile_sleeps_before_request(monkeypatch):
     result = svc._fetch_fmp_profile("AAPL")
     assert result is not None
     assert sleeps == [RATE_LIMIT_DELAYS["fmp"]]
+
+
+# --- backfill SIC vía EDGAR submissions (Fase 59) ----------------------------
+
+
+@pytest.mark.django_db
+def test_fetch_sic_from_edgar_happy_path(monkeypatch):
+    monkeypatch.setattr(
+        svc, "fetch_cached", lambda key, fetcher, ttl: {"sic": "3571", "sicDescription": "x"}
+    )
+    assert svc.fetch_sic_from_edgar("0000320193") == "3571"
+
+
+@pytest.mark.django_db
+def test_fetch_sic_from_edgar_empty_cik_returns_empty():
+    assert svc.fetch_sic_from_edgar(None) == ""
+    assert svc.fetch_sic_from_edgar("") == ""
+
+
+@pytest.mark.django_db
+def test_fetch_sic_from_edgar_invalid_cik_returns_empty():
+    assert svc.fetch_sic_from_edgar("no-es-un-cik") == ""
+
+
+@pytest.mark.django_db
+def test_fetch_sic_from_edgar_upstream_failure_returns_empty(monkeypatch):
+    def boom(key, fetcher, ttl):
+        raise RuntimeError("sec down")
+
+    monkeypatch.setattr(svc, "fetch_cached", boom)
+    assert svc.fetch_sic_from_edgar("1234") == ""
+
+
+@pytest.mark.django_db
+def test_fetch_sic_from_edgar_missing_sic_key_returns_empty(monkeypatch):
+    monkeypatch.setattr(svc, "fetch_cached", lambda key, fetcher, ttl: {"entityType": "operating"})
+    assert svc.fetch_sic_from_edgar("1234") == ""

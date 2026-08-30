@@ -49,6 +49,7 @@ class ValuationFactAdmin(ReadOnlyModelAdmin):
     search_fields = ("company__ticker",)
     ordering = ("-period_end",)
 
+    @staticmethod
     @display(description="Ticker", ordering="company__ticker")
-    def company_ticker(self, obj: ValuationFact) -> str:
+    def company_ticker(obj: ValuationFact) -> str:
         return obj.company.ticker

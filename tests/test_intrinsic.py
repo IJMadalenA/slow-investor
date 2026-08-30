@@ -529,3 +529,120 @@ def test_mcp_intrinsic_tool_raises_without_anchor(company: Company) -> None:
 
     with pytest.raises(ValueError, match="sin ancla intrínseca"):
         mcp_server.get_intrinsic_value("INTR")
+
+
+# --- remedación review F59 ---------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_force_recomputes_from_frozen_columns_not_restated_statements(
+    company: Company, watched: Company
+) -> None:
+    """El ancla force SIEMPRE es reproducible desde los facts de la fila.
+
+    Re-exprés los statements entre corridas: los facts congelados no cambian
+    y el dcf_value recalculado se deriva de ellos, no de lo re-ingeestado.
+    """
+    _seed_statements(company)
+    first = mod.upsert_valuation_fact(company)
+    assert first is not None
+    frozen_fcf = first.fcf
+    # re-expresión del negocio: el cash statement ahora declara otro CFO
+    Statement.objects.filter(company=company, statement_type="cash").update(
+        data={
+            "net_cash_from_operating_activities": 900_000_000,
+            "purchase_of_plant_property_and_equipment": -100_000_000,
+        }
+    )
+    second = mod.upsert_valuation_fact(company, force=True)
+    assert second is not None
+    assert second.pk == first.pk
+    assert second.fcf == frozen_fcf  # facts congelados intactos
+    expected = mod.calculate_intrinsic_value(
+        {
+            "fcf": second.fcf,
+            "net_debt": second.net_debt,
+            "shares_outstanding_diluted": second.shares_outstanding_diluted,
+            "eps_diluted": second.eps_diluted,
+            "tangible_book_value": second.tangible_book_value,
+        }
+    )
+    assert second.dcf_value == expected["dcf_value"]  # derivado de los congelados
+
+
+@pytest.mark.django_db
+def test_null_fair_value_fact_is_retryable_not_permanent(
+    company: Company, watched: Company, monkeypatch
+) -> None:
+    """Fila fair_value=NULL (DEI caído): se re-attempta, no se salta para siempre."""
+    _seed_statements(company, shares=None)
+    monkeypatch.setattr(mod, "dei_shares_outstanding", lambda cik: None)
+    first = mod.run_anchor_ingestion()
+    assert first["failed"] == 1
+    assert ValuationFact.objects.filter(company=company, fair_value__isnull=True).exists()
+    # el DEI se recupera al día siguiente: la corrida reintenta y computa
+    monkeypatch.setattr(mod, "dei_shares_outstanding", lambda cik: 40_000_000)
+    second = mod.run_anchor_ingestion()
+    assert second["computed"] == 1
+    assert second["skipped"] == 0  # la fila NULL jamás cuenta como completada
+    fact = ValuationFact.objects.get(company=company)
+    assert fact.fair_value is not None
+
+
+@pytest.mark.django_db
+def test_rest_fair_value_exposes_model_and_period(company: Company, watched: Company) -> None:
+    """El schema REST no filtra la procedencia del ancla (model/as_of_period)."""
+    from django.test import Client
+
+    _seed_statements(company)
+    from apps.market.models import DailyPrice
+
+    DailyPrice.objects.create(
+        company=company, trade_date="2026-08-29", close=50.0, high=51.0, low=49.0, open=50.0
+    )
+    assert mod.upsert_valuation_fact(company) is not None
+    response = Client().get("/api/v1/companies/INTR/fair-value")
+    assert response.status_code == 200
+    body = response.json()
+    fact = mod.intrinsic_anchor(company)
+    assert fact is not None
+    assert fact.model_used is not None
+    assert body["model"] == f"intrinsic_{fact.model_used}"
+    assert body["as_of_period"] == "2025-12-31"
+
+
+@pytest.mark.django_db
+def test_currency_copied_from_statement(company: Company, watched: Company) -> None:
+    _seed_statements(company)
+    Statement.objects.filter(company=company, statement_type="income").update(
+        data={
+            "weighted_ave_diluted_shares_os": 40_000_000,
+            "diluted_eps": 2.0,
+            "reported_currency": "USD",
+        }
+    )
+    fact = mod.upsert_valuation_fact(company)
+    assert fact is not None
+    assert fact.currency == "USD"
+
+
+@pytest.mark.django_db
+def test_command_reports_anchor_counts(company: Company, watched: Company, capsys) -> None:
+    from django.core.management import call_command
+
+    _seed_statements(company)
+    call_command("fetch_intrinsic_anchors")
+    assert "computadas=1" in capsys.readouterr().out
+    call_command("fetch_intrinsic_anchors")
+    assert "saltadas=1" in capsys.readouterr().out
+
+
+@pytest.mark.django_db
+def test_admin_valuation_fact_display(company: Company, watched: Company) -> None:
+    from apps.fundamentals.admin import ValuationFactAdmin
+
+    _seed_statements(company)
+    fact = mod.upsert_valuation_fact(company)
+    assert fact is not None
+    assert ValuationFactAdmin.company_ticker(fact) == "INTR"
+    assert "INTR" in str(fact)

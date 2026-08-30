@@ -110,6 +110,8 @@ class FairValueOut(BaseModel):
     anchors: dict[str, float]
     vs_sector: dict[str, dict[str, float | None]]
     warnings: list[str]
+    model: str | None = None
+    as_of_period: str | None = None
 
 
 @router.get("/companies/{ticker}/fair-value", response=FairValueOut)
