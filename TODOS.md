@@ -58,6 +58,36 @@ E (Descubrimiento/Tribunal) → F (Orquestación/API) → G (Consolidación).
 - **A-10 (LOW)**: carrera teórica de `update_or_create` en `margin_watch.py:127` contra su UNIQUE
   (single-cron hoy; n8n no toca este path).
 
+### Fase B — Motor de Ingesta (SEC/OpenBB/Red) — [COMPLETADA Y SELLADA]
+- **B-1 (MEDIUM) [FIXED]**: caché diferencial en `fetch_cached` — payload vacío
+  ([]/{}/"") se cachea con TTL de protección 60s (`EMPTY_RESULT_TTL`), payload
+  válido conserva TTL del proveedor. Un 429 transitorio escondido tras un vacío
+  ya no queda congelado 1h; el próximo cron re-interroga la fuente.
+- **B-2 (MEDIUM) [FIXED — DECISIÓN DOCTRINAL]**: restatements. Doctrina de
+  CONGELACIÓN aprobada por el operador: la historia contable jamás se reescribe
+  (el sistema operó con la verdad pública disponible en la ingesta original; el
+  fair_value histórico conserva su justificación empírica). `get_or_create` se
+  mantiene, pero si la fila existe y el payload nuevo difiere en variables
+  críticas (`CRITICAL_DIFF_FIELDS`: revenue, net_income, assets, liabilities,
+  OCF, capex, EPS, shares, cash, debt) se emite `SystemEvent(kind="restatement")`
+  con dedup por huella SHA-1 del diff (re-corridas idénticas no duplican).
+  Nuevo Kind → migración `0008_alter_systemevent_kind`.
+- **B-3 (MEDIUM) [FIXED]**: `ingest_prices` — coerción unificada OHLCV
+  (`_ohlcv`): fila con campo no coercible ("n/a") se omite con warning y la
+  serie continúa; antes un solo campo corrupto abortaba el resto del año.
+  None se permite (downstream filtra isnull); bool rechazado explícito.
+- **B-4 (MEDIUM) [FIXED]**: `classify_failure` — NOT_FOUND ahora por
+  `status_code` HTTP de la causa (status_code propio o de `.response`),
+  eliminado el substring `"404" in msg` que podía excomulgar un ticker por un
+  mensaje tipo "valor 40400 fuera de rango". ContentTypeError sigue por NOMBRE.
+- **B-5 (LOW→in-situ) [FIXED]**: guard BUDA con coerción estricta — shares
+  como string ("5000") ya no lo burlan.
+- **B-6 (LOW→in-situ) [FIXED]**: `to_json_safe` serializa Decimal → float
+  (NaN/inf → None); JSONField ya no explota con Decimals del proveedor.
+- B-7/B-8/B-9 (LOW: filing form_type duplicable, document fetch single-shot,
+  shape hostil sin diagnóstico) encolados a Fase G.
+- Gates: 1108 tests (+16) · ty/ruff/format limpios.
+
 ## 3. Capa normalizada FMP/Polygon — [OPEN]
 
 - **What:** Métricas cross-company estandarizadas (normalización fuera de XBRL crudo).

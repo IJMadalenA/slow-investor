@@ -120,6 +120,36 @@ def parse_trade_date(item: dict[str, Any]) -> date | None:
     return None
 
 
+def _ohlcv(item: dict[str, Any], symbol: str, trade_date: date) -> dict[str, float | None] | None:
+    """Coerción unificada OHLCV (Fase B, B-3).
+
+    None se permite (downstream filtra isnull para ATR); cualquier valor no
+    coercible a número devuelve None y la FILA se omite con warning — jamás
+    aborta la serie ni deja basura llegar a Postgres. bool se rechaza
+    explícitamente (es int para isinstance).
+    """
+    parsed: dict[str, float | None] = {}
+    for key in ("open", "high", "low", "close", "volume"):
+        value = item.get(key)
+        if value is None:
+            parsed[key] = None
+            continue
+        if isinstance(value, bool):
+            return None
+        try:
+            parsed[key] = float(value)
+        except (TypeError, ValueError):
+            logger.warning(
+                "%s - fila de precio %s omitida: %s no coercible (%r)",
+                symbol,
+                trade_date,
+                key,
+                value,
+            )
+            return None
+    return parsed
+
+
 def ingest_prices(
     ticker: str,
     *,
@@ -141,19 +171,21 @@ def ingest_prices(
         trade_date = parse_trade_date(item)
         if trade_date is None:
             continue
-        close = item.get("close")
+        parsed = _ohlcv(item, symbol, trade_date)
+        if parsed is None:
+            continue  # fila corrupta: warning ya emitido, la serie continúa
         # F35.2: defensa en frontera — filas corruptas del proveedor no entran a DB.
-        if not isinstance(close, (int, float)) or float(close) <= 0:
+        if parsed["close"] is None or parsed["close"] <= 0:
             continue
         _, was_created = DailyPrice.objects.update_or_create(
             company=company,
             trade_date=trade_date,
             defaults={
-                "open": item.get("open"),
-                "high": item.get("high"),
-                "low": item.get("low"),
-                "close": item.get("close"),
-                "volume": item.get("volume"),
+                "open": parsed["open"],
+                "high": parsed["high"],
+                "low": parsed["low"],
+                "close": parsed["close"],
+                "volume": parsed["volume"],
             },
         )
         if was_created:

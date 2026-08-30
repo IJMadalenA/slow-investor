@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 from datetime import date, datetime
+from decimal import Decimal
 from typing import Any
 
 
@@ -10,6 +11,12 @@ def to_json_safe(value: Any) -> Any:
         return value.isoformat()
     if isinstance(value, datetime):
         return value.isoformat()
+    if isinstance(value, Decimal):
+        # Fase B (B-6): los proveedores pueden emitir Decimal; JSONField no lo
+        # serializa. float() es la representación fiel para el tamaño de las
+        # cifras contables; NaN/inf pasan a None como el resto de no-finitos.
+        number = float(value)
+        return number if math.isfinite(number) else None
     if isinstance(value, float) and not math.isfinite(value):
         return None
     if isinstance(value, dict):

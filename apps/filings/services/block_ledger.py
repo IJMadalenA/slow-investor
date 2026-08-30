@@ -22,19 +22,35 @@ NOT_FOUND = "NOT_FOUND"
 SEC_LABELS = frozenset({"filings", "financials annual", "10-K context"})
 
 
+def _http_status(exc: BaseException) -> int | None:
+    """status_code del propio exc o de su response HTTP (httpx/requests)."""
+    code = getattr(exc, "status_code", None)
+    if isinstance(code, int):
+        return code
+    code = getattr(getattr(exc, "response", None), "status_code", None)
+    return code if isinstance(code, int) else None
+
+
 def classify_failure(exc: BaseException) -> str | None:
-    """Inspecciona la cadena de excepciones y devuelve la clase estructural o None."""
+    """Inspecciona la cadena de excepciones y devuelve la clase estructural o None.
+
+    Fase B (B-4): el 404 se detecta por status_code HTTP de la causa (el
+    walker __cause__ ya recorre la cadena), NO por substring del mensaje —
+    "valor 40400 fuera de rango" jamás debe excomulgar un ticker.
+    """
     seen: list[BaseException] = []
     current: BaseException | None = exc
     while current is not None and current not in seen:
         seen.append(current)
         name = type(current).__name__
         msg = str(current)
+        if _http_status(current) == 404:
+            return NOT_FOUND
         if name == "EmptyDataError" or "[Empty]" in msg:
             return SEC_VACIO
         if "validations error" in msg:
             return VALIDATION_FAILED
-        if "404" in msg or name in ("ContentTypeError",):
+        if name in ("ContentTypeError",):
             return NOT_FOUND
         current = current.__cause__
     return None

@@ -28,7 +28,11 @@ def test_classify_failure_maps_structural_causes() -> None:
     assert classify_failure(_chained(EmptyDataError("[Empty] -> no data"))) == SEC_VACIO
     exc = Exception("[Error] -> 2 validations error(s) [Data Model] SecIncomeStatement")
     assert classify_failure(exc) == VALIDATION_FAILED
-    assert classify_failure(Exception("ContentTypeError -> 404, message")) == NOT_FOUND
+
+    class ContentTypeError(Exception):
+        pass  # B-4: clasificación por NOMBRE del tipo, no por substring
+
+    assert classify_failure(ContentTypeError("mensaje sin 404 dentro")) == NOT_FOUND
 
 
 @pytest.mark.django_db

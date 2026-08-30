@@ -35,12 +35,96 @@ class CorruptStatementError(Exception):
 
 
 def _implausible_shares(item: dict[str, Any]) -> float | None:
-    """Devuelve el valor corrupto si las shares presentes son implausibles."""
+    """Devuelve el valor corrupto si las shares presentes son implausibles.
+
+    Fase B (B-5): coerción estricta previa — un string numérico ("5000") del
+    proveedor ya no burla el guard BUDA; no coercible (bool/"n/a") se ignora
+    aquí y el filtro de frontera de downstream decide.
+    """
     for field in ("weighted_ave_diluted_shares_os", "weighted_ave_basic_shares_os"):
         value = item.get(field)
-        if isinstance(value, (int, float)) and 0 < float(value) < MIN_PLAUSIBLE_SHARES:
-            return float(value)
+        if value is None or isinstance(value, bool):
+            continue
+        try:
+            number = float(value)
+        except (TypeError, ValueError):
+            continue
+        if 0 < number < MIN_PLAUSIBLE_SHARES:
+            return number
     return None
+
+
+# Fase B (B-2): variables críticas cuya re-expresión por la SEC es un
+# restatement material. La doctrina es CONGELACIÓN: la historia contable no se
+# reescribe (el sistema operó con la verdad pública disponible en la ingesta
+# original y el fair_value histórico conserva su justificación empírica), pero
+# la diferencia se audita en SystemEvent(kind="restatement") con dedup por
+# huella del diff.
+CRITICAL_DIFF_FIELDS: frozenset[str] = frozenset(
+    {
+        "total_revenue",
+        "net_income",
+        "total_assets",
+        "total_liabilities",
+        "net_cash_from_operating_activities",
+        "purchase_of_plant_property_and_equipment",
+        "diluted_eps",
+        "basic_eps",
+        "weighted_ave_diluted_shares_os",
+        "weighted_ave_basic_shares_os",
+        "cash_and_equivalents",
+        "total_debt",
+    }
+)
+
+
+def _critical_diffs(old: dict[str, Any], new: dict[str, Any]) -> dict[str, list[Any]]:
+    """Campos críticos presentes en ambos payloads cuyos valores difieren."""
+    diffs: dict[str, list[Any]] = {}
+    for field in sorted(CRITICAL_DIFF_FIELDS):
+        a, b = old.get(field), new.get(field)
+        if a is None or b is None:
+            continue
+        try:
+            differs = float(a) != float(b)
+        except (TypeError, ValueError):
+            differs = a != b
+        if differs:
+            diffs[field] = [a, b]
+    return diffs
+
+
+def _record_restatement(
+    ticker: str,
+    company: Company,
+    statement_type: str,
+    period_end: date,
+    diffs: dict[str, list[Any]],
+) -> None:
+    """Audita el restatement (dedup por huella del diff; jamás reescribe datos)."""
+    import hashlib
+    import json as _json
+
+    from apps.core.models import SystemEvent
+
+    canonical = _json.dumps(diffs, sort_keys=True, default=str)
+    fingerprint = hashlib.sha1(canonical.encode()).hexdigest()[:12]
+    SystemEvent.objects.get_or_create(
+        kind=SystemEvent.Kind.RESTATEMENT,
+        company=company,
+        dedup_key=f"RESTATEMENT:{ticker}:{period_end}:{statement_type}:{fingerprint}",
+        defaults={
+            "message": (
+                f"{ticker}: restatement detectado en {statement_type} {period_end} — "
+                + ", ".join(f"{f}: {a} → {b}" for f, (a, b) in diffs.items())
+            ),
+            "payload": {
+                "statement_type": statement_type,
+                "period_end": str(period_end),
+                "diffs": diffs,
+            },
+        },
+    )
 
 
 _CRITICAL_FIELDS: dict[str, tuple[str, ...]] = {
@@ -186,7 +270,7 @@ def ingest_statements(
                 f"{symbol} {statement_type}: shares implausibles ({corrupt:.0f}) — "
                 "unidades mal escaladas; ingesta abortada"
             )
-        _, was_created = Statement.objects.get_or_create(
+        statement, was_created = Statement.objects.get_or_create(
             company=company,
             period_end=period_end,
             statement_type=statement_type,
@@ -200,6 +284,11 @@ def ingest_statements(
         if was_created:
             created += 1
         else:
+            # Doctrina B-2 (congelación): el payload nuevo jamás reescribe la
+            # fila; si difiere en variables críticas, se audita como restatement.
+            diffs = _critical_diffs(statement.data or {}, item)
+            if diffs:
+                _record_restatement(symbol, company, statement_type, period_end, diffs)
             existing += 1
     return created, existing
 

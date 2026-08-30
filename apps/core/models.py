@@ -46,6 +46,7 @@ class SystemEvent(TimeStampedUUIDModel):
         PROPOSAL = "proposal"  # sugerencia no vinculante para el operador
         DISCOVERY = "discovery"  # hallazgo del radar proactivo (Bloque C)
         TACTICS = "tactics"  # pólizas tácticas: generación, aborto y STALE (Fase 58)
+        RESTATEMENT = "restatement"  # restatement SEC detectado, historia congelada (Fase B)
 
     company = models.ForeignKey(
         "filings.Company",

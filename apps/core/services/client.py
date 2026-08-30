@@ -31,6 +31,12 @@ RATE_LIMIT_DELAYS: dict[str, float] = {
     "alpha_vantage": 12.0,
 }
 
+# Fase B (B-1): un payload vacío [] se cachea con TTL de protección mínimo —
+# evita loops de re-fetch inmediatos en la misma corrida sin perpetuar la
+# ausencia: el próximo cron (horas después) re-interroga a la fuente. Un 429
+# transitorio que se esconde tras una lista vacía no queda congelado 1h.
+EMPTY_RESULT_TTL = 60
+
 
 def with_delay[T](seconds: float, fetcher: Callable[[], T]) -> Callable[[], T]:
     """Envuelve un fetcher con sleep previo (rate limit del proveedor)."""
@@ -64,7 +70,10 @@ def fetch_cached[T](
             continue
         if payload is None:
             raise PayloadInvalidError(f"fetcher returned None for cache key {cache_key}")
-        cache.set(cache_key, payload, ttl)
+        effective_ttl = ttl
+        if isinstance(payload, (list, dict, str, tuple)) and not payload:
+            effective_ttl = EMPTY_RESULT_TTL
+        cache.set(cache_key, payload, effective_ttl)
         return payload
     raise UpstreamError(f"fetch failed after {retries} attempts for {cache_key}") from last_exc
 
