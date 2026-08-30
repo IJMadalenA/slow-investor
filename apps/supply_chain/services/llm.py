@@ -20,6 +20,48 @@ class LLMError(RuntimeError):
     """Fallo irrecuperable del cliente LLM (config, upstream o respuesta inválida)."""
 
 
+def _extract_json(content: str) -> dict[str, Any]:
+    """Normaliza la respuesta hostil del modelo (Fase E, E-1).
+
+    Aísla el primer objeto {...} balanceado: tolera fences ```json, prosa
+    alrededor y llaves literales dentro de strings. ValueError si no hay
+    objeto o no cierra (reintentable dentro del loop de complete_json).
+    """
+    text = content.strip()
+    start = text.find("{")
+    if start == -1:
+        raise ValueError("respuesta LLM sin objeto JSON")
+    depth = 0
+    in_string = False
+    escaped = False
+    end = -1
+    for index in range(start, len(text)):
+        char = text[index]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            continue
+        if char == '"':
+            in_string = True
+        elif char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0:
+                end = index
+                break
+    if end == -1:
+        raise ValueError("respuesta LLM con objeto JSON sin cerrar")
+    parsed = json.loads(text[start : end + 1])
+    if not isinstance(parsed, dict):
+        raise ValueError("respuesta LLM no es objeto JSON")
+    return parsed
+
+
 def complete_json(
     system: str,
     user: str,
@@ -60,15 +102,16 @@ def complete_json(
             resp.raise_for_status()
             body: dict[str, Any] = resp.json()
             content = body["choices"][0]["message"]["content"]
-            parsed = json.loads(content)
-            if not isinstance(parsed, dict):
-                raise ValueError("respuesta LLM no es objeto JSON")
-            return parsed
+            if content is None or not str(content).strip():
+                # Fase E (E-2): content null (refusal/stop de provider) es un
+                # fallo reintentable, no una excepción cruda que escape.
+                raise ValueError("respuesta LLM sin contenido")
+            return _extract_json(str(content))
         except (
             httpx.HTTPError,
             KeyError,
             IndexError,
-            json.JSONDecodeError,
+            TypeError,
             ValueError,
         ) as exc:
             last_exc = exc

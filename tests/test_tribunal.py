@@ -30,7 +30,7 @@ def _ok(payload: dict) -> httpx.Response:
     return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(payload)}}]})
 
 
-def _role_router(cio_output: str = "VERDICT: HOLD\nRATIONALE: nada nuevo"):
+def _role_router(cio_output: str = "VERDICT: SELL\nRATIONALE: nada nuevo"):
     """Respuesta LLM enrutada por rol (system message), no por orden de llegada.
 
     El tribunal lanza quant/supply/geo en paralelo: el orden de las tres
@@ -239,7 +239,7 @@ def test_run_tribunal_happy(company, monkeypatch) -> None:
 
     assert route.call_count == 5
     assert result.quant == "informe cuantitativo completo y detallado"
-    assert result.verdict == "HOLD"
+    assert result.verdict == "SELL"
     assert result.rationale == "nada nuevo"
 
 
@@ -551,7 +551,7 @@ class TestSectorProfilesInTribunal:
 
         def fake_complete(system: str, user: str, *, model: str | None) -> dict:
             captured["user"] = user
-            return {"output": "VERDICT: HOLD\nRATIONALE: nada nuevo"}
+            return {"output": "VERDICT: SELL\nRATIONALE: nada nuevo"}
 
         monkeypatch.setattr(tvl, "complete_json", fake_complete)
         tvl.run_cio("ZZZ", "q", "s", "g", "d")

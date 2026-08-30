@@ -24,6 +24,11 @@ SIX_LEVELS = ("STRONG_BUY", "BUY", "SPECULATIVE_BUY", "WEAK_SELL", "SELL", "TOXI
 
 BUY_LEVELS = {"STRONG_BUY", "BUY", "SPECULATIVE_BUY"}
 SELL_LEVELS = {"WEAK_SELL", "SELL", "TOXIC"}
+# Fase E (E-4): el CIO solo puede emitir el set canónico. UNPARSEABLE se
+# conserva como sentinela auditable (excluido del ciclo de outcomes); cualquier
+# otra palabra es TribunalError pre-persistencia: el veredicto basura jamás
+# entra a la memoria del Tribunal.
+CANONICAL_VERDICTS = BUY_LEVELS | SELL_LEVELS
 
 # Adyacencia de 1 nivel sobre el veredicto primario.
 ADJACENCY: dict[str, set[str]] = {
@@ -457,6 +462,15 @@ def _run_analysts(
     la primera excepción se re-lanza de forma determinística. Cada worker
     abre conexión propia (los datos deben estar commiteados antes de la
     fan-out) y la cierra al terminar.
+
+    Fase E (E-3, doctrina de atomicidad epistemológica, resolución del
+    operador): si un rol falla irremediablemente (LLMError tras agotar sus
+    reintentos), la deliberación COMPLETA se aborta y los informes de los
+    demás roles se descartan. Un Juicio es un evento atómico en el tiempo:
+    jamás se mezclan actas de dos sesiones (los datos entre reintentos
+    cambian). Coste aceptado: un fallo tardío de un rol paga la deliberación
+    entera sin veredicto; el re-run repaga todo. El presupuesto ya está
+    estimado por deliberación (COST_PER_TICKER), no por rol.
     """
     from django.db import close_old_connections
 
@@ -502,6 +516,11 @@ _RATIONALE_RE = re.compile(r"RATIONALE\s*:\s*(.+)", re.IGNORECASE | re.DOTALL)
 def _parse_cio_output(output: str) -> tuple[str, str]:
     verdict_match = _VERDICT_RE.search(output)
     verdict = verdict_match.group(1).upper() if verdict_match else "UNPARSEABLE"
+    # Fase E (E-4): validación canónica pre-persistencia.
+    if verdict != "UNPARSEABLE" and verdict not in CANONICAL_VERDICTS:
+        raise TribunalError(
+            f"veredicto del CIO no canónico: {verdict} — permitidos: {sorted(CANONICAL_VERDICTS)}"
+        )
     rationale_match = _RATIONALE_RE.search(output)
     rationale = rationale_match.group(1).strip() if rationale_match else output.strip()
     return verdict, rationale

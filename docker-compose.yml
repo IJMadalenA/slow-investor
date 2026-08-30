@@ -10,7 +10,7 @@ services:
     # 5433: host 5432 ocupado; solo para pytest/migrate host-side
     ports:
       - "5433:5432"
-    restart: unless-stopped
+    restart: always
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U slow_investor -d slow_investor"]
       interval: 5s
@@ -52,7 +52,7 @@ services:
     depends_on:
       db:
         condition: service_healthy
-    restart: unless-stopped
+    restart: always
     healthcheck:
       test:
         [
@@ -79,7 +79,7 @@ services:
       OPENBB_ALPHA_VANTAGE_API_KEY: "${OPENBB_ALPHA_VANTAGE_API_KEY:-}"
     ports:
       - "8602:8002"
-    restart: unless-stopped
+    restart: always
     volumes:
       - ./config:/app/config
       - ./apps:/app/apps
@@ -94,7 +94,7 @@ services:
     command: ["redis-server", "--appendonly", "yes", "--requirepass", "teable_redis"]
     volumes:
       - teable_cache:/data
-    restart: unless-stopped
+    restart: always
     healthcheck:
       test: ["CMD-SHELL", "redis-cli -a teable_redis --raw incr ping >/dev/null 2>&1 || exit 1"]
       interval: 10s
@@ -111,7 +111,7 @@ services:
       BACKEND_CACHE_REDIS_URI: redis://default:teable_redis@teable-cache:6379/0
     ports:
       - "8603:3000"
-    restart: unless-stopped
+    restart: always
     volumes:
       - teable_data:/app/.assets
     depends_on:
@@ -138,7 +138,7 @@ services:
             - driver: nvidia
               count: 1
               capabilities: [gpu]
-    restart: unless-stopped
+    restart: always
     healthcheck:
       test:
         [
@@ -192,7 +192,7 @@ services:
       N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
     ports:
       - "5681:5678"
-    restart: unless-stopped
+    restart: always
     volumes:
       - n8n_data:/home/node/.n8n
     healthcheck:
@@ -211,7 +211,7 @@ services:
     volumes:
       - ./config/searxng/settings.yml:/etc/searxng/settings.yml:ro
       - searxng_cache:/var/cache/searxng
-    restart: unless-stopped
+    restart: always
 
 volumes:
   db_data:

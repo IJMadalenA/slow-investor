@@ -139,6 +139,34 @@ E (Descubrimiento/Tribunal) → F (Orquestación/API) → G (Consolidación).
   ROUND_DOWN + división entera exacta, red de ArithmeticError de asimetría.
 - Gates: 1126 tests (+11) · ty/ruff/format limpios.
 
+### Fase E — Descubrimiento, Grafo y Tribunal MAGI — [COMPLETADA Y SELLADA]
+- **E-1 (MEDIUM) [FIXED]**: `_extract_json` en `llm.py` — aísla el primer objeto
+  {...} balanceado (fences ```json, prosa alrededor, llaves literales en strings
+  no rompen el balanceo). El CIO que rebela tras pagar 4 roles ya no pierde la
+  deliberación por un fence.
+- **E-2 (MEDIUM) [FIXED]**: content None del provider → ValueError reintentable
+  (verificado: route.call_count == retries); `TypeError` añadido al except —
+  jamás escapa del loop ni del contrato (TribunalError, LLMError) de
+  evaluate_and_record.
+- **E-3 (MEDIUM) [DECISIÓN DOCTRINAL — opción B]**: atomicidad epistemológica
+  documentada en el docstring de `_run_analysts`: si un rol falla
+  irremediablemente, la deliberación COMPLETA se aborta y los informes de los
+  demás se descartan. Un Juicio es un evento atómico en el tiempo; jamás se
+  mezclan actas de dos sesiones. Coste aceptado y presupuestado por
+  deliberación (COST_PER_TICKER), no por rol.
+- **E-4 (MEDIUM) [FIXED]**: set canónico de veredictos (`CANONICAL_VERDICTS` =
+  BUY_LEVELS ∪ SELL_LEVELS) validado en `_parse_cio_output` pre-persistencia —
+  HOLD/MAYBE/etc → TribunalError; UNPARSEABLE se conserva como sentinela
+  auditable. Fixtures de test que usaban HOLD como palabra arbitraria migradas
+  a SELL (canónico).
+- **E-5/E-6 (LOW)**: sin fix (max_tokens truncaría rationale; eventos DISCOVERY
+  sin dedup son historia por diseño). Encolados como notas a Fase G.
+- Verificado sin cambios: SearXNG fail-open total (502/503/timeout/HTML → []),
+  cap de discovery matemático server-side (min(limit, 5)), REJECTED terminal
+  (M2), causal terminal bloqueado (Fase A), record_verdict jamás lanza,
+  scorecard con división protegida, emit_proposal con dedup por huella.
+- Gates: 1135 tests (+9) · ty/ruff/format limpios.
+
 ## 3. Capa normalizada FMP/Polygon — [OPEN]
 
 - **What:** Métricas cross-company estandarizadas (normalización fuera de XBRL crudo).
