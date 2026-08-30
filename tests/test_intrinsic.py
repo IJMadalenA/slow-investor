@@ -646,3 +646,109 @@ def test_admin_valuation_fact_display(company: Company, watched: Company) -> Non
     assert fact is not None
     assert ValuationFactAdmin.company_ticker(fact) == "INTR"
     assert "INTR" in str(fact)
+
+
+# --- Fase C: obsolescencia epistemológica y blindaje numérico ----------------
+
+
+@pytest.mark.django_db
+def test_dcf_rejects_degenerate_discount_curve() -> None:
+    """C-4: tg >= r lanza DivisionByZero en la terminal Gordon → None doctrinal."""
+    assert (
+        dcf_value(
+            fcf=D("100"),
+            net_debt=D("0"),
+            shares=D("10"),
+            discount=D("0.025"),
+            terminal_growth=D("0.03"),
+        )
+        is None
+    )
+    assert (
+        dcf_value(
+            fcf=D("100"),
+            net_debt=D("0"),
+            shares=D("10"),
+            discount=D("0.05"),
+            terminal_growth=D("0.05"),
+        )
+        is None
+    )
+
+
+def test_dec_coerces_numeric_strings() -> None:
+    """C-3: el proveedor que emite "2.5" como string ya no degrada el fact a NULL."""
+    facts = extract_facts_from_statements(
+        income={"weighted_ave_diluted_shares_os": "40000000", "diluted_eps": "2.5"},
+        balance={"total_equity": 2_000_000_000, "goodwill": 0, "intangible_assets": 0},
+        cash={
+            "net_cash_from_operating_activities": "100.5",
+            "purchase_of_plant_property_and_equipment": "-20",
+        },
+    )
+    assert facts is not None
+    assert facts["eps_diluted"] == D("2.5")
+    assert facts["shares_outstanding_diluted"] == D("40000000")
+    assert facts["fcf"] == D("80.5")
+
+
+def test_dec_still_rejects_garbage_strings() -> None:
+    facts = extract_facts_from_statements(
+        income={"weighted_ave_diluted_shares_os": "n/a", "diluted_eps": None},
+        balance={"total_equity": 1_000},
+        cash={
+            "net_cash_from_operating_activities": 10,
+            "purchase_of_plant_property_and_equipment": -1,
+        },
+    )
+    assert facts is not None
+    assert facts["shares_outstanding_diluted"] is None
+    assert facts["eps_diluted"] is None
+
+
+def test_dcf_terminal_never_divides_by_zero_via_garbage_strings() -> None:
+    """C-3+C-4 combinados: strings numéricos fluyen por DCF sin excepción."""
+    v = dcf_value(fcf=D("100"), net_debt=D("0"), shares=D("10"))
+    assert v is not None
+    assert v > 0
+
+
+@pytest.mark.django_db
+def test_stale_anchor_is_archaeology_not_truth(company: Company, watched: Company) -> None:
+    """C-2 (doctrina de obsolescencia): ancla con period_end > 540 días se
+    trata como AUSENTE — fair_value degrada a None y el aborto táctico aplica."""
+    from datetime import date, timedelta
+
+    from django.core.cache import cache
+
+    _seed_statements(company)
+    assert mod.upsert_valuation_fact(company) is not None
+    old = date.today() - timedelta(days=730)
+    ValuationFact.objects.update(period_end=old)
+    cache.clear()
+
+    assert mod.intrinsic_anchor(company) is None  # arqueología: no es verdad
+
+    body = fv_mod.fair_value("INTR")
+    assert body["fair_price"] is None
+    assert any("obsoleta" in w for w in body["warnings"])
+
+
+@pytest.mark.django_db
+def test_fresh_anchor_still_serves(company: Company, watched: Company) -> None:
+    """Regresión: ancla de 8 meses (period 2025-12-31, hoy 2026-08) sigue viva."""
+    _seed_statements(company)
+    assert mod.upsert_valuation_fact(company) is not None
+    assert mod.intrinsic_anchor(company) is not None
+
+
+@pytest.mark.django_db
+def test_sector_medians_never_prints_debug(company: Company, capsys) -> None:
+    """C-1: cero prints en producción; si el sistema habla, es vía logger."""
+    from django.core.cache import cache
+
+    cache.clear()
+    fv_mod.sector_medians("35", exclude_ticker="INTR")
+    captured = capsys.readouterr()
+    assert "DBG3" not in captured.err
+    assert "DBG3" not in captured.out

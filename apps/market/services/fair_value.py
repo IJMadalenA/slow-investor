@@ -21,7 +21,11 @@ from django.core.cache import cache
 
 from apps.filings.models import Company
 from apps.filings.services.dei_shares import dei_shares_outstanding
-from apps.fundamentals.services.intrinsic import intrinsic_anchor
+from apps.fundamentals.services.intrinsic import (
+    ANCHOR_MAX_AGE_DAYS,
+    intrinsic_anchor,
+    obsolete_anchor,
+)
 from apps.fundamentals.services.ratios import _div
 from apps.fundamentals.services.scoring import is_financial_sic
 from apps.fundamentals.services.statements import latest_statement_data
@@ -110,13 +114,6 @@ def sector_medians(sic_key: str, *, exclude_ticker: str | None = None) -> dict[s
         key: _median_or_none(values) if len(values) >= MIN_SAMPLES else None
         for key, values in collected.items()
     }
-    import sys
-
-    print(
-        f"DBG3 {sic_key}/{excluded}: escaneadas={len(companies)} "
-        f"samples={{k: len(v) for k, v in collected.items()}}",
-        file=sys.stderr,
-    )
     cache.set(cache_key, result, CACHE_TTL)
     return result
 
@@ -171,6 +168,16 @@ def fair_value(ticker: str) -> dict[str, Any]:
     intrínseca se conserva el camino de múltiplos sectoriales. Nunca lanza
     salvo ticker desconocido. Sin datos suficientes los campos son None:
     no hay precio justo inventado.
+
+    Fase C (C-2, doctrina de obsolescencia): una ancla con period_end de más
+    de 540 días se trata como AUSENTE (intrinsic_anchor devuelve None) y el
+    payload explica el porqué vía warnings — vieja ≠ ausente. El motor
+    táctico aborta su ticket, como con cualquier ausencia de ancla.
+
+    Frontera de tipos (C-5): los payloads JSON no hablan Decimal — el ancla
+    Decimal(4dp) sale como float y el consumidor táctico re-convierte con
+    Decimal(str(x)). Para 4dp el round-trip str(float) es exacto: sin
+    pérdida real; esta conversión es de presentación, no de cálculo.
     """
     symbol = ticker.strip().upper()
     company = Company.objects.filter(ticker=symbol).first()
@@ -191,6 +198,14 @@ def fair_value(ticker: str) -> dict[str, Any]:
     # financieras, para las que Graham es el modelo clásico y las medianas
     # de múltiplos no aplican.
     fact = intrinsic_anchor(company)
+    if fact is None:
+        # C-2: explicar si la ausencia es obsolescencia, no falta de datos.
+        stale = obsolete_anchor(company)
+        if stale is not None:
+            warnings.append(
+                f"ancla intrínseca obsoleta ignorada: period_end={stale.period_end} "
+                f"(>{ANCHOR_MAX_AGE_DAYS} días) — arqueología, no verdad"
+            )
     if fact is not None and fact.fair_value is not None:
         price_row = (
             DailyPrice.objects.filter(company=company)

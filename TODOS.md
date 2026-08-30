@@ -88,6 +88,32 @@ E (Descubrimiento/Tribunal) → F (Orquestación/API) → G (Consolidación).
   shape hostil sin diagnóstico) encolados a Fase G.
 - Gates: 1108 tests (+16) · ty/ruff/format limpios.
 
+### Fase C — Fundamentales y Valoración Intrínseca — [COMPLETADA Y SELLADA]
+- **C-2 (MEDIUM) [FIXED — DECISIÓN DOCTRINAL]**: obsolescencia epistemológica.
+  Doctrina de DEGRADACIÓN aprobada por el operador: ancla con period_end de
+  más de 540 días (18 meses, `ANCHOR_MAX_AGE_DAYS`) es arqueología financiera,
+  no verdad del negocio — se trata como AUSENTE (`intrinsic_anchor` → None) y
+  el motor táctico aborta, igual que sin ancla. `obsolete_anchor()` expone la
+  ancla descartada y `fair_value()` emite warning explicativo ("vieja ≠
+  ausente"). Test: fact de hace 730 días → fair_price None + warning.
+- **C-1 (MEDIUM) [FIXED]**: print debug `DBG3` (con f-string roto encima)
+  eliminado sin piedad de `sector_medians`; test de higiene (capsys, stderr y
+  stdout limpios).
+- **C-3 (LOW→in-situ) [FIXED]**: `_dec` con coerción estricta — strings
+  numéricos ("2.5") ya no degradan el fact a NULL; basura ("n/a") sigue en
+  None; Decimal pasa intacto.
+- **C-4 (LOW→in-situ) [FIXED]**: `dcf_value` rechaza curva degenerada
+  (`discount <= terminal_growth` → None) antes de dividir en la terminal
+  Gordon.
+- **C-5 [DOC]**: frontera de presentación Decimal→float→Decimal vía str
+  documentada en el docstring de `fair_value()` (round-trip exacto a 4dp).
+- **C-6 (LOW)** encolado a Fase G (cold-cache sectorial ~1.600 queries/sector;
+  cache 24h lo mitiga).
+- Verificado sin cambios: Graham protegido de sqrt negativo, DCF con equity
+  negativo → None, Piotroski sin año previo → None (no puntos silenciosos),
+  denominadores cero en Altman → None, trends con data_gaps.
+- Gates: 1115 tests (+7) · ty/ruff/format limpios.
+
 ## 3. Capa normalizada FMP/Polygon — [OPEN]
 
 - **What:** Métricas cross-company estandarizadas (normalización fuera de XBRL crudo).

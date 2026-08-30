@@ -29,6 +29,12 @@ DCF_DISCOUNT = Decimal("0.10")  # tasa exigida estricta
 DCF_TERMINAL_GROWTH = Decimal("0.025")  # Gordon terminal (< r)
 DCF_YEARS = 10
 
+# Fase C (C-2, doctrina de obsolescencia epistemológica): una ancla con
+# period_end de más de 540 días (18 meses) es arqueología financiera, no
+# verdad del negocio actual. Se trata como AUSENTE: fair_value None y el
+# motor táctico aborta. Una empresa sin estados frescos no merece silla.
+ANCHOR_MAX_AGE_DAYS = 540
+
 _GRAHAM_FACTOR = Decimal("22.5")
 _CENT = Decimal("0.0001")  # granularidad del ancla (4dp, ROUND_DOWN)
 
@@ -44,9 +50,20 @@ DEBT_KEYS = (
 
 
 def _dec(value: Any) -> Decimal | None:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
+    """Coerción estricta a Decimal (Fase C, C-3): strings numéricos del
+    proveedor ya no degradan el fact a NULL; basura ("n/a", bool, None) → None."""
+    if isinstance(value, bool) or value is None:
         return None
-    return Decimal(str(value))
+    if isinstance(value, Decimal):
+        return value
+    if isinstance(value, (int, float)):
+        return Decimal(str(value))
+    if isinstance(value, str):
+        try:
+            return Decimal(value.strip())
+        except ArithmeticError:
+            return None
+    return None
 
 
 def _floor4(value: Decimal) -> Decimal:
@@ -73,6 +90,8 @@ def dcf_value(
         return None
     if fcf <= 0 or shares <= 0:
         return None
+    if discount <= terminal_growth:
+        return None  # C-4: curva degenerada (tg >= r) → terminal sin denominador
     pv_sum = Decimal(0)
     for year in range(1, DCF_YEARS + 1):
         flow = fcf * (1 + growth) ** year
@@ -368,9 +387,41 @@ def run_anchor_ingestion(*, limit: int = 25, force: bool = False) -> dict[str, A
 
 
 def intrinsic_anchor(company: Any) -> ValuationFact | None:
-    """El ancla más reciente con fair_value computado, o None."""
-    return (
+    """El ancla más reciente con fair_value computado, o None.
+
+    Fase C (C-2): una ancla con period_end de más de ANCHOR_MAX_AGE_DAYS es
+    arqueología financiera — se trata como ausente (doctrina de degradación).
+    """
+    fact = (
         ValuationFact.objects.filter(company=company, fair_value__isnull=False)
         .order_by("-period_end")
         .first()
     )
+    if fact is None:
+        return None
+    if _anchor_age_days(fact) > ANCHOR_MAX_AGE_DAYS:
+        return None
+    return fact
+
+
+def _anchor_age_days(fact: ValuationFact) -> int:
+    from django.utils import timezone
+
+    as_of = fact.period_end
+    today = timezone.now().date()
+    return (today - as_of).days
+
+
+def obsolete_anchor(company: Any) -> ValuationFact | None:
+    """La ancla descartada por obsolescencia, si existe (para auditabilidad).
+
+    fair_value() la usa para explicar POR QUÉ no hay ancla: vieja ≠ ausente.
+    """
+    fact = (
+        ValuationFact.objects.filter(company=company, fair_value__isnull=False)
+        .order_by("-period_end")
+        .first()
+    )
+    if fact is None or _anchor_age_days(fact) <= ANCHOR_MAX_AGE_DAYS:
+        return None
+    return fact
