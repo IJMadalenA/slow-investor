@@ -244,6 +244,32 @@ def test_buy_pending_intact_stays_vigente(monkeypatch) -> None:
 
 
 @pytest.mark.django_db
+def test_buy_pending_born_above_anchor_stays_vigente(monkeypatch) -> None:
+    """U-1: tesis que NACE sobre el ancla no ha cruzado nada → VIGENTE.
+
+    El control del precio de entrada es de la capa táctica (margen de
+    seguridad); la causal solo juzga convergencia al vencimiento del horizonte.
+    """
+    _anchor(monkeypatch, upside=-50.0)
+    company = _company()
+    _statements(
+        company,
+        period_end=date(2024, 12, 31),
+        revenue=1_000.0,
+        gross=400.0,
+        liabilities=500.0,
+        equity=1_000.0,
+    )
+    verdict = _verdict(company, "BUY", days_ago=10)
+    _outcome(verdict, status="PENDING", premise=_premise())
+    result = run_causal_backtest()
+    assert result["transitions"] == []
+    outcome_row = VerdictOutcome.objects.first()
+    assert outcome_row is not None
+    assert outcome_row.thesis_state == "VIGENTE"
+
+
+@pytest.mark.django_db
 def test_buy_matured_crosses_anchor_cumplida(monkeypatch) -> None:
     """CUMPLIDA: el precio cruza el fair_value — convergencia con el valor."""
     _anchor(monkeypatch, upside=-2.0)

@@ -179,17 +179,21 @@ def _classify(
         return VerdictOutcome.ThesisState.VIGENTE, "dentro del horizonte", {}
 
     anchor = fair_upside(ticker)
-    if anchor is not None and float(anchor["upside_pct"]) <= 0:
-        return (
-            "CUMPLIDA",
-            "el precio cruza el fair_value (ancla vigente)",
-            {
-                "upside_pct": float(anchor["upside_pct"]),
-                "price": anchor.get("price"),
-                "fair_price": anchor.get("fair_price"),
-            },
-        )
+    # Doctrina U-1: la convergencia (CUMPLIDA) se juzga SOLO al vencimiento
+    # del horizonte. Una tesis que nace con el precio sobre el ancla no ha
+    # cruzado nada — permanece VIGENTE y el rechazo por precio es de la capa
+    # táctica (falta de margen de seguridad), jamás de la causal.
     if outcome.status == VerdictOutcome.Status.MATURED:
+        if anchor is not None and float(anchor["upside_pct"]) <= 0:
+            return (
+                "CUMPLIDA",
+                "el precio cruza el fair_value (ancla vigente)",
+                {
+                    "upside_pct": float(anchor["upside_pct"]),
+                    "price": anchor.get("price"),
+                    "fair_price": anchor.get("fair_price"),
+                },
+            )
         return (
             "VENCIDA",
             "horizonte superado con premisas intactas",

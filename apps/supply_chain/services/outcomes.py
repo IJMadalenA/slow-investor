@@ -186,6 +186,17 @@ def ensure_outcomes(horizon_months: int = DEFAULT_HORIZON_MONTHS) -> dict[str, A
     }
 
 
+def ensure_outcome_for_verdict(verdict: TribunalVerdict) -> VerdictOutcome:
+    """Crea (idempotente) el outcome de un veredicto: nace VIGENTE.
+
+    U-3: cierra el gap de cadencia — EVALUAR → Blueprint el mismo día sin
+    esperar al scoring de las 10:00. La medición posterior (WF03) es el ciclo
+    normal del outcome.
+    """
+    outcome, _created = VerdictOutcome.objects.get_or_create(verdict=verdict)
+    return outcome
+
+
 def _event_of(outcome: VerdictOutcome) -> dict[str, Any]:
     """Evento de maduración para alertas: solo datos ya persistidos."""
     alpha = float(outcome.alpha_pct) if outcome.alpha_pct is not None else None

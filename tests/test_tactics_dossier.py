@@ -92,6 +92,54 @@ def test_ensure_blueprint_generates_and_returns_existing(
     assert again.pk == bp.pk
 
 
+def test_ensure_blueprint_creates_missing_outcome_same_day(
+    company: Company, prices, fair_value_ok
+) -> None:
+    """U-3: EVALUAR → Blueprint sin esperar al cron de las 10:00.
+
+    Veredicto BUY sin outcome (gap de cadencia): ensure_blueprint lo crea
+    idempotente (nace VIGENTE) y genera la póliza en la misma llamada.
+    """
+    from apps.supply_chain.services.verdict_store import record_verdict
+
+    record_verdict(
+        TribunalResult(
+            ticker="TACT",
+            quant="q",
+            supply="s",
+            geopolitical="g",
+            devil="d",
+            verdict="BUY",
+            rationale="r",
+            model="m",
+        ),
+        source="evaluate",
+    )
+    assert VerdictOutcome.objects.count() == 0  # sin outcome: caso TSM real
+    bp = mod.ensure_blueprint("tact")
+    assert bp is not None
+    assert VerdictOutcome.objects.count() == 1
+    row = VerdictOutcome.objects.first()
+    assert row is not None
+    assert row.thesis_state == "VIGENTE"
+    # Idempotencia: segunda llamada devuelve la misma póliza sin duplicar.
+    again = mod.ensure_blueprint("TACT")
+    assert again is not None
+    assert again.pk == bp.pk
+    assert VerdictOutcome.objects.count() == 1
+
+
+def test_ensure_blueprint_respects_terminal_outcome(
+    company: Company, outcome: VerdictOutcome
+) -> None:
+    """U-3: un outcome terminal (CUMPLIDA) jamás se reabre ni se duplica."""
+    outcome.thesis_state = "CUMPLIDA"
+    outcome.save(update_fields=["thesis_state"])
+    with pytest.raises(mod.BlueprintError, match="sin veredicto de compra"):
+        mod.ensure_blueprint("TACT")
+    assert VerdictOutcome.objects.count() == 1
+
+
 def test_ensure_blueprint_unknown_ticker_raises(db) -> None:
     with pytest.raises(mod.BlueprintError, match="no ingerido"):
         mod.ensure_blueprint("ZZZZ")

@@ -203,6 +203,31 @@ diagnóstico en sec.py, coerción en atr()). El inventario condicional queda en 
   capturado.
 - Gates: 1137 tests (+2) · ty/ruff/format limpios.
 
+## 43. Fase U: Desbloqueo del Flujo Táctico — [COMPLETADA Y SELLADA]
+- **U-1 (bug doctrinal corregido)**: `_classify` declaraba CUMPLIDA a tesis
+  BUY que NACÍAN sobre el ancla (nunca cruzaron nada) → el 100% del universo
+  BUY moría al nacer y el plano táctico era estructuralmente inalcanzable.
+  Ahora CUMPLIDA solo al vencimiento del horizonte (MATURED); la tesis nacida
+  sobre el ancla permanece VIGENTE y el precio lo juzga la capa táctica
+  (margen de seguridad). Test: nacimiento sobre ancla → VIGENTE.
+- **U-2 (corrección de datos, append-only)**: 17 tesis PENDING erróneamente
+  CUMPLIDA reabiertas a VIGENTE con fila ThesisTransition documental
+  (CUMPLIDA→VIGENTE, corrección doctrinal Fase U). 17 BUY VIGENTES: embudo vivo.
+- **U-3 (gap de cadencia cerrado)**: `ensure_outcome_for_verdict()`
+  idempotente + wiring en `ensure_blueprint` → EVALUAR → Blueprint el mismo
+  día sin esperar al cron de las 10:00. Outcome terminal jamás se reabre.
+- **U-4 (drill TSM punta a punta, en vivo)**: tesis VIGENTE ✓ · motor batch
+  genera 21 eventos de aborto CON MOTIVO REAL ("falta de margen de seguridad:
+  TP X supera fair value Y" / "sin ancla fundamental") ✓ · ingesta TSM: SEC
+  aún no publica FY2025 en companyfacts (20-F presentado 2026-04-16 en DB;
+  upstream sin propagar — límite externo) · recalc-anchor funciona (fv $404.35
+  Graham, DCF $554.10, pero period 2024-12-31 = 608d > 540 → obsolescencia
+  epistemológica) · aborto final TSM legítimo: "sin ancla fundamental". Heat 0.
+- Doctrina: min(DCF, Graham) SE MANTIENE (decisión del operador durante debug).
+- Gates: 1190 passed (+4) · ty/ruff/format limpios.
+- Pendiente operativo: re-visitar TSM cuando SEC propague FY2025 en
+  companyfacts (re-ingesta → recalc-anchor → blueprint).
+
 ## 42. MCP de GlitchTip (proyecto) — [COMPLETADA Y SELLADA]
 - `GLITCHTIP_ENABLE_MCP=True` + `GLITCHTIP_DOMAIN=http://localhost:8604` en el
   compose (el dominio es imprescindible: sin él el discovery OAuth publica

@@ -129,6 +129,19 @@ def ensure_blueprint(ticker: str) -> TradeBlueprint | None:
         .first()
     )
     if outcome is None:
+        # U-3: el veredicto más reciente puede carecer de outcome (gap de
+        # cadencia: EVALUAR → Blueprint el mismo día, antes del scoring de
+        # las 10:00). Creación idempotente; nace VIGENTE. Un outcome ya
+        # terminal (CUMPLIDA/INVALIDADA) NO se reabre: se respeta.
+        from apps.supply_chain.services.outcomes import ensure_outcome_for_verdict
+        from apps.supply_chain.services.verdict_store import latest_verdict
+
+        latest = latest_verdict(symbol)
+        if latest is not None and latest.verdict in BUY_LEVELS:
+            candidate = ensure_outcome_for_verdict(latest)
+            if candidate.thesis_state == VerdictOutcome.ThesisState.VIGENTE:
+                outcome = candidate
+    if outcome is None:
         raise BlueprintError(f"{symbol}: sin veredicto de compra vigente")
     existing = TradeBlueprint.objects.filter(outcome=outcome).first()
     if existing is not None:
