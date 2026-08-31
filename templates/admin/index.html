@@ -2,91 +2,197 @@
 {% comment %}
 Override del índice del admin (Fase 2 de observabilidad): extiende
 admin/base.html de Unfold (NO admin/index.html — autorrecursión con DIRS)
-y recompone el contenido índice con el Panel de Mando y Observabilidad
-encima: botones de mando a la estética command-center (bloques oscuros,
-chip de estado mono, acento semántico por centinela). Legibilidad fijada
-explícita en cada elemento — sin heredar el azul de enlace del admin.
-NOTA Unfold: solo utilidades Tailwind estándar (sin valores arbitrarios
-tipo shadow-[...]: el CSS precompilado de Unfold no las genera).
+y recompone el contenido índice con el Panel de Mando y Observabilidad:
+botones de mando en el lenguaje NERV Operations Console nativo del sistema
+(variables de apps/core/static/css/nerv_unfold.css, mismo estilo que
+monitor.html y dashboard.html). Los colores llevan !important donde el
+CSS global del admin también lo usa.
 {% endcomment %}
+
+{% block extrastyle %}
+    {{ block.super }}
+    <style>
+        /* ---- Panel de Mando — page-local (Fase 2 observabilidad) ---- */
+
+        .cmd-deck {
+            background: var(--nerv-dark-gray);
+            border: 1px solid rgba(200, 200, 192, 0.18);
+            margin-bottom: 1rem;
+        }
+        .cmd-deck-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 1rem;
+            padding: 0.6rem 1rem;
+            border-bottom: 1px solid var(--nerv-orange-dim, #C87020);
+        }
+        .cmd-deck-header h2 {
+            font-family: var(--font-mono);
+            font-size: 0.85rem;
+            letter-spacing: 0.14em;
+            text-transform: uppercase;
+            color: var(--nerv-orange);
+            margin: 0;
+        }
+        .cmd-deck-header .cmd-sub {
+            font-family: var(--font-mono);
+            font-size: 0.58rem;
+            letter-spacing: 0.1em;
+            text-transform: uppercase;
+            color: var(--nerv-mid-gray);
+        }
+        .cmd-deck-header .cmd-tag {
+            font-family: var(--font-mono);
+            font-size: 0.56rem;
+            letter-spacing: 0.16em;
+            text-transform: uppercase;
+            color: var(--nerv-mid-gray);
+            border: 1px solid rgba(200, 200, 192, 0.25);
+            padding: 0.2rem 0.5rem;
+            white-space: nowrap;
+        }
+
+        .cmd-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(11.5rem, 1fr));
+            gap: 6px;
+            padding: 6px;
+        }
+        .cmd-btn {
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            gap: 0.5rem;
+            background: var(--void-raised, #111110);
+            border: 1px solid rgba(200, 200, 192, 0.18);
+            border-left: 3px solid var(--cmd-accent);
+            padding: 0.65rem 0.8rem;
+            text-decoration: none !important;
+            transition: background 0.15s, border-color 0.15s;
+        }
+        .cmd-btn:hover, .cmd-btn:focus-visible {
+            background: var(--void-panel, #0C0C0A);
+            border-color: var(--cmd-accent);
+            outline: none;
+        }
+        .cmd-btn .cmd-name {
+            font-family: var(--font-mono);
+            font-size: 0.82rem;
+            font-weight: 700;
+            letter-spacing: 0.05em;
+            color: var(--steel, #D8D8D0) !important;
+            text-decoration: none !important;
+        }
+        .cmd-btn:hover .cmd-name { color: var(--cmd-accent) !important; }
+        .cmd-btn .cmd-desc {
+            font-family: var(--font-mono);
+            font-size: 0.58rem;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+            color: var(--nerv-mid-gray);
+        }
+        .cmd-btn .cmd-foot {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 0.4rem;
+        }
+        .cmd-btn .cmd-status {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.3rem;
+            font-family: var(--font-mono);
+            font-size: 0.56rem;
+            letter-spacing: 0.16em;
+            text-transform: uppercase;
+            color: var(--cmd-accent) !important;
+            text-decoration: none !important;
+        }
+        .cmd-btn .cmd-dot {
+            width: 6px;
+            height: 6px;
+            border-radius: 50%;
+            background: var(--cmd-accent);
+            box-shadow: 0 0 5px var(--cmd-accent);
+        }
+        .cmd-btn .cmd-port {
+            font-family: var(--font-mono);
+            font-size: 0.56rem;
+            color: var(--nerv-mid-gray);
+        }
+
+        /* Acentos por centinela (paleta NERV native) */
+        .cmd-btn.accent-green  { --cmd-accent: var(--data-green, #50FF50); }
+        .cmd-btn.accent-green:hover .cmd-dot,
+        .cmd-btn.accent-green .cmd-dot { box-shadow: 0 0 7px rgba(80, 255, 80, 0.55); }
+        .cmd-btn.accent-red    { --cmd-accent: var(--alert-red, #FF3030); }
+        .cmd-btn.accent-cyan   { --cmd-accent: var(--wire-cyan, #20F0FF); }
+        .cmd-btn.accent-orange { --cmd-accent: var(--nerv-orange, #FF9900); }
+        .cmd-btn.accent-steel  { --cmd-accent: var(--steel, #D8D8D0); }
+    </style>
+{% endblock %}
 
 {% block content %}
   <div class="flex flex-col lg:flex-row lg:gap-8">
     <div class="grow">
-      <div class="mb-4 bg-slate-800 shadow rounded-md">
-        <div class="px-4 py-3 border-b border-slate-700">
-          <div class="flex items-center justify-between gap-2">
-            <div>
-              <h2 class="font-semibold text-slate-50">Mando Táctico y Observabilidad</h2>
-              <p class="text-sm text-slate-400">Centinelas externos del sistema — acceso directo a su vista operativa.</p>
-            </div>
-            <span class="hidden sm:inline-block font-mono text-xs uppercase tracking-widest text-slate-500 border border-slate-600 rounded px-2 py-1">slow investor · cmd deck</span>
+      <div class="cmd-deck">
+        <div class="cmd-deck-header">
+          <div>
+            <h2>Mando Táctico y Observabilidad</h2>
+            <p class="cmd-sub">centinelas externos del sistema — acceso directo a su vista operativa</p>
           </div>
+          <span class="cmd-tag">slow investor · cmd deck</span>
         </div>
-        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2 p-2">
-          <a href="http://localhost:3001" target="_blank" rel="noopener"
-             class="group flex flex-col justify-between h-full rounded-md border border-slate-600 border-l-4 border-l-emerald-400 bg-slate-900 px-3 py-3 text-slate-100 hover:bg-slate-700 hover:border-emerald-300 transition-colors">
+        <div class="cmd-grid">
+          <a href="http://localhost:3001" target="_blank" rel="noopener" class="cmd-btn accent-green">
             <span>
-              <span class="block font-semibold text-slate-50">Uptime Kuma</span>
-              <span class="block text-sm text-slate-300">Heartbeat de supervivencia</span>
+              <span class="cmd-name">Uptime Kuma</span>
+              <span class="cmd-desc">Heartbeat de supervivencia</span>
             </span>
-            <span class="mt-3 flex items-center justify-between gap-1">
-              <span class="inline-flex items-center gap-1 font-mono text-xs uppercase tracking-widest text-emerald-300">
-                <span class="inline-block w-1.5 h-1.5 rounded-full bg-emerald-400"></span>online
-              </span>
-              <span class="font-mono text-xs text-slate-500">:3001</span>
+            <span class="cmd-foot">
+              <span class="cmd-status"><span class="cmd-dot"></span>online</span>
+              <span class="cmd-port">:3001</span>
             </span>
           </a>
-          <a href="http://localhost:8604/ijmadalena/issues?project=1&environment=slow-investor" target="_blank" rel="noopener"
-             class="group flex flex-col justify-between h-full rounded-md border border-slate-600 border-l-4 border-l-rose-400 bg-slate-900 px-3 py-3 text-slate-100 hover:bg-slate-700 hover:border-rose-300 transition-colors">
+          <a href="http://localhost:8604/ijmadalena/issues?project=1&environment=slow-investor" target="_blank" rel="noopener" class="cmd-btn accent-red">
             <span>
-              <span class="block font-semibold text-slate-50">GlitchTip</span>
-              <span class="block text-sm text-slate-300">Issues del proyecto (autopsia)</span>
+              <span class="cmd-name">GlitchTip</span>
+              <span class="cmd-desc">Issues del proyecto (autopsia)</span>
             </span>
-            <span class="mt-3 flex items-center justify-between gap-1">
-              <span class="inline-flex items-center gap-1 font-mono text-xs uppercase tracking-widest text-rose-300">
-                <span class="inline-block w-1.5 h-1.5 rounded-full bg-rose-400"></span>watching
-              </span>
-              <span class="font-mono text-xs text-slate-500">:8604</span>
+            <span class="cmd-foot">
+              <span class="cmd-status"><span class="cmd-dot"></span>watching</span>
+              <span class="cmd-port">:8604</span>
             </span>
           </a>
-          <a href="http://localhost:3002/d/slow-investor-logs/slow-investor-e28094-logs?from=now-1h&to=now&timezone=browser&var-compose_project=slow_investor&refresh=30s" target="_blank" rel="noopener"
-             class="group flex flex-col justify-between h-full rounded-md border border-slate-600 border-l-4 border-l-sky-400 bg-slate-900 px-3 py-3 text-slate-100 hover:bg-slate-700 hover:border-sky-300 transition-colors">
+          <a href="http://localhost:3002/d/slow-investor-logs/slow-investor-e28094-logs?from=now-1h&to=now&timezone=browser&var-compose_project=slow_investor&refresh=30s" target="_blank" rel="noopener" class="cmd-btn accent-cyan">
             <span>
-              <span class="block font-semibold text-slate-50">Grafana — Logs</span>
-              <span class="block text-sm text-slate-300">Dashboard centralizado (Loki)</span>
+              <span class="cmd-name">Grafana — Logs</span>
+              <span class="cmd-desc">Dashboard centralizado (Loki)</span>
             </span>
-            <span class="mt-3 flex items-center justify-between gap-1">
-              <span class="inline-flex items-center gap-1 font-mono text-xs uppercase tracking-widest text-sky-300">
-                <span class="inline-block w-1.5 h-1.5 rounded-full bg-sky-400"></span>live
-              </span>
-              <span class="font-mono text-xs text-slate-500">:3002</span>
+            <span class="cmd-foot">
+              <span class="cmd-status"><span class="cmd-dot"></span>live</span>
+              <span class="cmd-port">:3002</span>
             </span>
           </a>
-          <a href="http://localhost:5681" target="_blank" rel="noopener"
-             class="group flex flex-col justify-between h-full rounded-md border border-slate-600 border-l-4 border-l-indigo-400 bg-slate-900 px-3 py-3 text-slate-100 hover:bg-slate-700 hover:border-indigo-300 transition-colors">
+          <a href="http://localhost:5681" target="_blank" rel="noopener" class="cmd-btn accent-orange">
             <span>
-              <span class="block font-semibold text-slate-50">Orquestador n8n</span>
-              <span class="block text-sm text-slate-300">Workflows: valor, prudencia, discovery</span>
+              <span class="cmd-name">Orquestador n8n</span>
+              <span class="cmd-desc">Workflows: valor, prudencia, discovery</span>
             </span>
-            <span class="mt-3 flex items-center justify-between gap-1">
-              <span class="inline-flex items-center gap-1 font-mono text-xs uppercase tracking-widest text-indigo-300">
-                <span class="inline-block w-1.5 h-1.5 rounded-full bg-indigo-400"></span>running
-              </span>
-              <span class="font-mono text-xs text-slate-500">:5681</span>
+            <span class="cmd-foot">
+              <span class="cmd-status"><span class="cmd-dot"></span>running</span>
+              <span class="cmd-port">:5681</span>
             </span>
           </a>
-          <a href="http://localhost:8603" target="_blank" rel="noopener"
-             class="group flex flex-col justify-between h-full rounded-md border border-slate-600 border-l-4 border-l-teal-400 bg-slate-900 px-3 py-3 text-slate-100 hover:bg-slate-700 hover:border-teal-300 transition-colors">
+          <a href="http://localhost:8603" target="_blank" rel="noopener" class="cmd-btn accent-steel">
             <span>
-              <span class="block font-semibold text-slate-50">Teable DB</span>
-              <span class="block text-sm text-slate-300">Base visual del portfolio</span>
+              <span class="cmd-name">Teable DB</span>
+              <span class="cmd-desc">Base visual del portfolio</span>
             </span>
-            <span class="mt-3 flex items-center justify-between gap-1">
-              <span class="inline-flex items-center gap-1 font-mono text-xs uppercase tracking-widest text-teal-300">
-                <span class="inline-block w-1.5 h-1.5 rounded-full bg-teal-400"></span>synced
-              </span>
-              <span class="font-mono text-xs text-slate-500">:8603</span>
+            <span class="cmd-foot">
+              <span class="cmd-status"><span class="cmd-dot"></span>synced</span>
+              <span class="cmd-port">:8603</span>
             </span>
           </a>
         </div>
