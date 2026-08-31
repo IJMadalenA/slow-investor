@@ -1,0 +1,96 @@
+# Grafana — Alertas provisionadas (Fase 4): contact point n8n-relay (patrón
+# doctrinal: Telegram lo resuelve n8n, sin secretos en Grafana) + política
+# por defecto + reglas de patrones de logs. Umbrales calibrados anti-ruido:
+# ráfagas de errores, no fallos aislados.
+apiVersion: 1
+
+contactPoints:
+  - orgId: 1
+    name: n8n-relay
+    receivers:
+      - uid: n8n-relay
+        name: n8n-relay
+        type: webhook
+        settings:
+          httpMethod: POST
+          url: http://n8n:5678/webhook/grafana-alert
+
+policies:
+  - orgId: 1
+    receiver: n8n-relay
+    group_by: ["grafana_folder", "rule_title"]
+
+groups:
+  - orgId: 1
+    name: logs-errors
+    folder: Slow Investor
+    interval: 1m
+    rules:
+      - uid: web-errors
+        title: "Ráfaga de errores en Django (web)"
+        condition: C
+        for: 2m
+        labels:
+          service: web
+          severity: warning
+        annotations:
+          summary: "Más de 5 líneas ERROR en {service=\"web\"} en los últimos 5 minutos"
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: P8E80F9AEF21F6940
+            model:
+              datasource: { type: loki, uid: P8E80F9AEF21F6940 }
+              editorMode: code
+              expr: 'sum(count_over_time({service="web"} |= "ERROR" [5m]))'
+              instant: true
+              queryType: instant
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator: { params: [5], type: gt }
+                  operator: { type: and }
+                  query: { params: [C] }
+              datasource: { type: __expr__, uid: __expr__ }
+              expression: A
+              intervalMs: 1000
+              maxDataPoints: 43200
+              reducer: last
+              refId: C
+              type: threshold
+      - uid: n8n-errors
+        title: "Ráfaga de errores en n8n"
+        condition: C
+        for: 2m
+        labels:
+          service: n8n
+          severity: warning
+        annotations:
+          summary: "Más de 3 líneas ERROR en {service=\"n8n\"} en los últimos 5 minutos"
+        data:
+          - refId: A
+            relativeTimeRange: { from: 300, to: 0 }
+            datasourceUid: P8E80F9AEF21F6940
+            model:
+              datasource: { type: loki, uid: P8E80F9AEF21F6940 }
+              editorMode: code
+              expr: 'sum(count_over_time({service="n8n"} |= "ERROR" [5m]))'
+              instant: true
+              queryType: instant
+              refId: A
+          - refId: C
+            datasourceUid: __expr__
+            model:
+              conditions:
+                - evaluator: { params: [3], type: gt }
+                  operator: { type: and }
+                  query: { params: [C] }
+              datasource: { type: __expr__, uid: __expr__ }
+              expression: A
+              intervalMs: 1000
+              maxDataPoints: 43200
+              reducer: last
+              refId: C
+              type: threshold

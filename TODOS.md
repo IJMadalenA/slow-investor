@@ -214,6 +214,24 @@ diagnóstico en sec.py, coerción en atr()). El inventario condicional queda en 
   labels indexadas. Superficie host: 3001/8604/3002. Promtail descubre
   contenedores compose nuevos automáticamente (refresh 5s).
 
+## 37-ter. Observabilidad — Fase 4: Dashboard Declarativo + Alertas de Logs — [COMPLETADA Y SELLADA]
+- Grafana pineado a `13.2.0` (reproducibilidad del provisioning).
+- Dashboard "Slow Investor — Logs" provisionado (6 paneles: tasa ERROR,
+  volumen por servicio, logs web/n8n/db/glitchtip; variable compose_project).
+- Alertas provisionadas (`grafana-alerting.yml`): contact point `n8n-relay`
+  (webhook → n8n, doctrina sin secretos en Grafana) + reglas `logs-errors`
+  anti-ruido (web >5 ERROR/5m · n8n >3, `for: 2m`).
+- Workflow n8n `14 - Alertas Grafana` (webhook /grafana-alert → Telegram vía
+  $env, onError continue, centinela 99). Exports + tests estructurales
+  (set +14, guard provisioning declarativo).
+- **Lección de red (2ª vez, misma raíz)**: quien EMITE webhooks debe estar en
+  `slow_investor_default` — el recreate de grafana sin la red daba
+  `bad address 'n8n'` en la entrega; aplicada y documentada en
+  docs/observabilidad-fase4.md.
+- **Drill end-to-end en vivo**: 6 líneas ERROR inyectadas vía push API de Loki
+  → regla firing → alertmanager → n8n-relay → WF 14 (2 ejecuciones success) →
+  Telegram. Gates: 1144 tests (+2) · ty/ruff/format limpios.
+
 ## 37. Observabilidad — Fase 2: GlitchTip + Panel de Mando — [COMPLETADA Y SELLADA]
 - Stack GlitchTip (db/redis/web/worker) en `docker-compose.observability.yml`,
   project name `slow-investor-observability`, volúmenes anclados por nombre real

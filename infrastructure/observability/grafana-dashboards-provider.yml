@@ -1,0 +1,15 @@
+# Grafana — provider de dashboards (Fase 4): todo dashboard que viva en
+# dashboards/ se provisiona al arrancar. Añadir panel = añadir JSON + recreate.
+apiVersion: 1
+
+providers:
+  - name: slow-investor
+    orgId: 1
+    folder: Slow Investor
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 30
+    allowUiUpdates: true
+    options:
+      path: /etc/grafana/provisioning/dashboards/dashboards
+      foldersFromFilesStructure: false

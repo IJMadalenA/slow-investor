@@ -115,7 +115,7 @@ services:
       - observability_network
 
   promtail:
-    image: grafana/promtail:3.4
+    image: grafana/promtail:latest
     command: -config.file=/etc/promtail/promtail-config.yml
     volumes:
       - ./infrastructure/observability/promtail-config.yml:/etc/promtail/promtail-config.yml:ro
@@ -125,11 +125,16 @@ services:
     depends_on:
       loki:
         condition: service_healthy
+    # Grafana EMITE los webhooks de alerta hacia n8n (contact point n8n-relay):
+    # sin esta red, "bad address" y el Telegram nunca sale.
     networks:
       - observability_network
+      - slow_investor_default
 
   grafana:
-    image: grafana/grafana:11.5
+    # Pin exacto: el provisioning (dashboards + alerting) se valida contra
+    # esta versión — evitar sorpresas con :latest.
+    image: grafana/grafana:13.2.0
     environment:
       GF_SECURITY_ADMIN_USER: admin
       # First login: Grafana obliga a cambiarla (admin/admin por defecto)
@@ -140,12 +145,18 @@ services:
     volumes:
       - grafana_data:/var/lib/grafana
       - ./infrastructure/observability/grafana-datasources.yml:/etc/grafana/provisioning/datasources/datasources.yml:ro
+      - ./infrastructure/observability/grafana-dashboards-provider.yml:/etc/grafana/provisioning/dashboards/provider.yml:ro
+      - ./infrastructure/observability/dashboards:/etc/grafana/provisioning/dashboards/dashboards:ro
+      - ./infrastructure/observability/grafana-alerting.yml:/etc/grafana/provisioning/alerting/alerting.yml:ro
     restart: unless-stopped
     depends_on:
       loki:
         condition: service_healthy
+    # Grafana EMITE los webhooks de alerta hacia n8n (contact point n8n-relay):
+    # sin esta red, "bad address" y el Telegram nunca sale.
     networks:
       - observability_network
+      - slow_investor_default
 
 networks:
   # Red real generada por docker-compose.yml (proyecto slow_investor).

@@ -57,6 +57,7 @@ def test_committed_workflows(workflows) -> None:
         "11_valor_tactica.json",
         "12_descubrimiento.json",
         "13_alertas_glitchtip.json",
+        "14_alertas_grafana.json",
         "99_error_handler.json",
     }
 
@@ -71,6 +72,38 @@ def test_all_orchestration_workflows_chain_error_handler(workflows) -> None:
         assert data["settings"].get("errorWorkflow") == "4akp3N42xDOWxbS2", (
             f"{name}: sin Error Handler compartido"
         )
+
+
+def test_observability_provisioning_files_exist() -> None:
+    """Fase 3/4: la configuración declarativa del stack PLG vive en el repo —
+    Loki, Promtail, Grafana (datasource + dashboards + alerting)."""
+    base = Path(__file__).resolve().parent.parent / "infrastructure" / "observability"
+    expected = {
+        "loki-config.yml",
+        "promtail-config.yml",
+        "grafana-datasources.yml",
+        "grafana-dashboards-provider.yml",
+        "grafana-alerting.yml",
+        "dashboards/slow-investor-logs.json",
+    }
+    actual = {str(f.relative_to(base)) for f in base.rglob("*.y*ml")}
+    actual |= {str(f.relative_to(base)) for f in base.rglob("*.json")}
+    assert expected <= actual, f"falta provisioning declarativo: {expected - actual}"
+
+
+def test_grafana_relay_uses_env_credentials_and_never_blocks_reception() -> None:
+    """Fase 4: el relay Grafana → Telegram replica la doctrina del 13 (env
+    credentials + onError continue) y el webhook es grafana-alert."""
+    wf = json.loads((ORCHESTRATION_DIR / "14_alertas_grafana.json").read_text())
+    webhook = next(n for n in wf["nodes"] if n["type"] == "n8n-nodes-base.webhook")
+    assert webhook["parameters"]["path"] == "grafana-alert"
+    telegram = next(n for n in wf["nodes"] if n["type"] == "n8n-nodes-base.httpRequest")
+    assert "$env.TELEGRAM_BOT_TOKEN" in telegram["parameters"]["url"]
+    assert telegram.get("onError") == "continueRegularOutput"
+    # La alerta provisionada apunta a este webhook (contact point n8n-relay)
+    alerting = (ORCHESTRATION_DIR.parent / "observability" / "grafana-alerting.yml").read_text()
+    assert "http://n8n:5678/webhook/grafana-alert" in alerting
+    assert 'expr: \'sum(count_over_time({service="web"} |= "ERROR" [5m]))\'' in alerting
 
 
 def test_glitchtip_relay_uses_env_credentials_and_never_blocks_reception() -> None:
