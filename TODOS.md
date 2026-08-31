@@ -203,6 +203,25 @@ diagnóstico en sec.py, coerción en atr()). El inventario condicional queda en 
   capturado.
 - Gates: 1137 tests (+2) · ty/ruff/format limpios.
 
+## 44. Suite E2E de Integración + Drill en Vivo (Fase V) — [COMPLETADA Y SELLADA]
+- **Suite permanente** `tests/test_integration_e2e.py` (5 tests): cruza las tres
+  capas (Datos → Tribunal → Táctica) con mocks SOLO en la frontera del ancla
+  (fair_value_fn); veredicto vía record_verdict real, outcome real, backtest
+  causal real, motor táctico real. Escenarios: A Golden Path (GENERATED +
+  OCO 3 piernas + techo fair value + idempotencia), B Trampa de Valor (0
+  blueprints + SystemEvent de margen), C Obsolescencia (>540d, fair_value
+  REAL sin mock → aborto 'sin ancla fundamental'), D Rechazo del Tribunal
+  (TOXIC ignorado: 0 blueprints, 0 abortos, tesis nace VIGENTE).
+- Eficiencia de tabla y pureza causal (decisión del operador): los abortos
+  NO crean fila ni estados nuevos (no existe ABORTED_BY_RISK) — SystemEvent
+  documental + dossier; INVALIDADA es exclusivo de la corrupción de premisas.
+- **Drill en vivo efímero** (shell -c, sin rastro en el repo): MO, GM, VLO,
+  STLD, CVS — anclas FY2025 frescas calculadas, Tribunal MAGI real (5 x ~$0.004),
+  motor táctico. Resultado: los 5 RECHAZADOS por el Tribunal (WEAK_SELL/SELL);
+  el motor no los procesa (fuera de BUY_LEVELS). La vieja economía a precios
+  de agosto-2026 no es deep value según el comité. Coste total ~$0.02.
+- Gates: 1195 passed (+5) · ty/ruff/format limpios · árbol limpio.
+
 ## 43. Fase U: Desbloqueo del Flujo Táctico — [COMPLETADA Y SELLADA]
 - **U-1 (bug doctrinal corregido)**: `_classify` declaraba CUMPLIDA a tesis
   BUY que NACÍAN sobre el ancla (nunca cruzaron nada) → el 100% del universo
