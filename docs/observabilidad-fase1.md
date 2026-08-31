@@ -159,6 +159,30 @@ Si no llega el Telegram: revisar token/chat id en Settings → Notifications →
 
 ---
 
+## Lección operativa: flap de DNS en el arranque (documentada 2026-08-31)
+
+**Síntoma observado**: Kuma marcó Django como caído con
+`connect ECONNREFUSED 127.0.53.53:8000` mientras el servicio estaba sano.
+
+**Causa raíz**: Kuma arrancó antes que `web` durante la recreación del stack →
+el DNS embebido de Docker no conocía aún el alias `web` y **reenvió la consulta
+al DNS upstream del host**, que respondió `127.0.53.53` (la IP estándar de
+"colisión de TLD" — `.web` fue un gTLD candidato). La respuesta basura quedó
+cacheada/servida de forma intermitente; los monitores con
+`dns.lookup` (Node/getaddrinfo) la sufrían mientras `dns.resolve4` (c-ares)
+devolvía la IP correcta.
+
+**Cura**: recrear el contenedor Kuma
+(`docker compose -f docker-compose.observability.yml up -d --force-recreate uptime-kuma`)
+— o esperar a que expire el TTL del upstream (autocurado observado). Los
+monitores NO se tocan; el volumen conserva todo.
+
+**Prevención**: nada que hacer en caliente — es una ventana exclusiva de
+arranque. Si tras recrear el stack algún monitor queda en Down con
+`127.0.53.53` en el heartbeat, recrear Kuma y verificar en verde.
+
+---
+
 ## Arquitectura
 
 ```

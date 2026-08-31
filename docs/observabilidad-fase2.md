@@ -108,14 +108,65 @@ GlitchTip no tiene integración nativa de Telegram: la ruta doctrinal es
 
 ---
 
-## 5. Prueba de fuego (autopsia end-to-end)
+## 5. Prueba de fuego (autopsia end-to-end) — verificador VALIDADO
 
-1. Con `SENTRY_DSN` traducido y `docker compose restart web` hecho:
-2. Provocar una excepción 500 en Django (o esperar la primera real — p. ej.
-   un endpoint con upstream caído).
-3. Verificar: GlitchTip (`http://localhost:8604`) → proyecto `django` →
-   **Issues** → el evento con su traceback completo.
-4. Verificar: alerta Telegram disparada vía n8n.
+1. Con `SENTRY_DSN` traducido y el contenedor recreado
+   (`docker compose up -d --force-recreate web` — un `restart` NO recarga el
+   `env_file`).
+2. Disparar una señal real dentro del proceso de Django:
+   ```bash
+   docker compose exec web python manage.py shell -c \
+     "import sentry_sdk; sentry_sdk.capture_message('prueba de autopsia — Fase 2')"
+   ```
+   (sin salida es normal: el envío es asíncrono y silencioso).
+3. Verificar: GlitchTip (`http://localhost:8604`) → proyecto → **Issues** →
+   `prueba de autopsia — Fase 2`.
+4. Con las Alertas configuradas (§4): verificar el Telegram.
+
+Nota: los endpoints de la API responden las caídas con errores MANEJADOS
+(404 estructurado) — jamás generan 500, así que el `capture_message` es el
+único verificador determinista. Los 500 reales llegarán solos cuando ocurran.
+
+---
+
+## 6. Configuración final de Alertas (UI de GlitchTip, 2 min)
+
+Con el proyecto creado y el evento de prueba visible:
+
+1. GlitchTip → proyecto `slow-investor` → pestaña **Alerts** → botón
+   **Enable alerts**.
+2. **Create project alert** (o editar la existente):
+   - **Environment**: All environments (o `slow-investor`, el tag que ya envía
+     el SDK).
+   - **Timespan**: 1 minute.
+   - **Quantity**: 1 (alertar con el primer evento — doctrina: cualquier
+     excepción no capturada es crítica).
+   - **Interval**: 1 minute.
+   - **Alert mechanism**: **Webhook**.
+   - **Service URL**: `http://n8n:5678/webhook/glitchtip-alert` (DNS interno
+     de Docker — GlitchTip y n8n comparten la red de observabilidad y n8n
+     está en ella... ver nota de redes abajo).
+3. **Create project alert**. Desde ese momento, cada issue NUEVO dispara el
+   POST al workflow 13 y el Telegram sale solo.
+
+> **Nota de redes**: el webhook n8n de producción vive en el puerto interno
+> `5678` (`http://n8n:5678/webhook/...`). Si GlitchTip y n8n no compartieran
+> red, usar la URL del host (`http://localhost:5681/webhook/glitchtip-alert`),
+> pero la interna es la doctrina correcta (mínima superficie, sin salir de
+> Docker).
+
+### Estado al cierre de esta fase
+
+| Verificación | Comando/Comprobación | Esperado |
+|---|---|---|
+| Recepción de eventos | `capture_message` (§5) | Issue en GlitchTip |
+| Relay a Telegram | mismo comando tras configurar §6 | `🩸 GLITCHTIP [django] ...` en Telegram |
+| Cadena de fallos de workflows | WF 99 → POST `/alerts/error` | SystemEvent + Telegram |
+| Supervivencia | `docker compose stop web` → Kuma | Alerta Down + recuperación |
+
+---
+
+## Arquitectura
 
 ---
 

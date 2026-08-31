@@ -224,6 +224,10 @@ diagnóstico en sec.py, coerción en atr()). El inventario condicional queda en 
   lunes 16:00 weekly · miércoles 22:00 prudencia · domingo 19:30 discovery.
 - Exports sincronizados (11 JSONs) + tests estructurales (set, centinela
   global, relay GlitchTip). Gates: 1142 tests (+1) · ty/ruff/format limpios.
+- **Lección DNS flap (verificada en vivo)**: Kuma arrancando antes que los
+  servicios monitorizados puede recibir del DNS upstream un `127.0.53.53`
+  cacheado (colisión TLD .web) → ECONNREFUSED fantasma. Cura: recrear Kuma o
+  esperar TTL (autocurado). Documentada en docs/observabilidad-fase1.md.
 
 ## 3. Capa normalizada FMP/Polygon — [OPEN]
 
