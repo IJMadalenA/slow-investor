@@ -296,14 +296,17 @@ def test_sparkline_draws_anchor_line() -> None:
 
 def test_admin_index_shows_command_panel(client: Client, db, admin_user: User) -> None:
     """El índice del admin renderiza el Panel de Mando y Observabilidad con
-    los 4 centinelas (Kuma, GlitchTip, n8n, Teable) sin romper el índice."""
+    los 5 centinelas y DEEP LINKS a la vista operativa de cada uno."""
     client.force_login(admin_user)
     response = client.get("/admin/")
     assert response.status_code == 200
     content = response.content.decode()
     assert "Mando Táctico y Observabilidad" in content
-    assert "http://localhost:3001" in content  # Uptime Kuma
-    assert "http://localhost:8604" in content  # GlitchTip
-    assert "http://localhost:5681" in content  # n8n
-    assert "http://localhost:8603" in content  # Teable
-    assert "http://localhost:3002" in content  # Grafana (Fase 3)
+    assert 'href="http://localhost:3001"' in content  # Uptime Kuma
+    # GlitchTip: issues del proyecto, no la home
+    assert "http://localhost:8604/ijmadalena/issues?project=1&environment=slow-investor" in content
+    # Grafana: dashboard de logs provisionado, no la home
+    assert "http://localhost:3002/d/slow-investor-logs/" in content
+    assert "var-compose_project=slow_investor" in content
+    assert 'href="http://localhost:5681"' in content  # n8n
+    assert 'href="http://localhost:8603"' in content  # Teable

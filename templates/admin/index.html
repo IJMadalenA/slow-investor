@@ -9,41 +9,47 @@ encima: enlaces a los centinelas externos del sistema.
 {% block content %}
   <div class="flex flex-col lg:flex-row lg:gap-8">
     <div class="grow">
+      {% comment %}
+      Legibilidad (revisión del operador): acento semántico por centinela
+      (franja izquierda de color suave), texto slate de alto contraste y
+      hover armónico con el tono de cada tarjeta. URLs directas (deep links)
+      a la vista que importa de cada herramienta.
+      {% endcomment %}
       <div class="mb-4 bg-white shadow rounded-md dark:bg-slate-900">
         <div class="px-4 py-3 border-b border-slate-200 dark:border-slate-700">
-          <h2 class="font-semibold text-gray-900 dark:text-white">Mando Táctico y Observabilidad</h2>
-          <p class="text-sm text-gray-500 dark:text-slate-400">Centinelas externos del sistema (host, no red interna).</p>
+          <h2 class="font-semibold text-slate-900 dark:text-slate-100">Mando Táctico y Observabilidad</h2>
+          <p class="text-sm text-slate-500 dark:text-slate-400">Centinelas externos del sistema — acceso directo a su vista operativa.</p>
         </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5">
           <a href="http://localhost:3001" target="_blank" rel="noopener"
-             class="px-4 py-3 border-b sm:border-b-0 sm:border-r border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800">
-            <span class="block font-semibold text-gray-900 dark:text-white">Uptime Kuma</span>
-            <span class="block text-sm text-gray-500 dark:text-slate-400">Heartbeat de supervivencia</span>
-            <span class="block text-xs text-gray-400">localhost:3001</span>
+             class="border-l-4 border-emerald-500 px-4 py-3 border-b sm:border-b-0 sm:border-r border-slate-200 dark:border-slate-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 transition-colors">
+            <span class="block font-semibold text-slate-900 dark:text-slate-100">Uptime Kuma</span>
+            <span class="block text-sm text-slate-600 dark:text-slate-400">Heartbeat de supervivencia</span>
+            <span class="block text-xs text-slate-400 dark:text-slate-500">localhost:3001</span>
           </a>
-          <a href="http://localhost:8604" target="_blank" rel="noopener"
-             class="px-4 py-3 border-b sm:border-b-0 sm:border-r border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800">
-            <span class="block font-semibold text-gray-900 dark:text-white">GlitchTip</span>
-            <span class="block text-sm text-gray-500 dark:text-slate-400">Autopsia de código (excepciones)</span>
-            <span class="block text-xs text-gray-400">localhost:8604</span>
+          <a href="http://localhost:8604/ijmadalena/issues?project=1&environment=slow-investor" target="_blank" rel="noopener"
+             class="border-l-4 border-rose-500 px-4 py-3 border-b sm:border-b-0 sm:border-r border-slate-200 dark:border-slate-700 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors">
+            <span class="block font-semibold text-slate-900 dark:text-slate-100">GlitchTip</span>
+            <span class="block text-sm text-slate-600 dark:text-slate-400">Issues del proyecto (autopsia)</span>
+            <span class="block text-xs text-slate-400 dark:text-slate-500">localhost:8604</span>
           </a>
-          <a href="http://localhost:3002" target="_blank" rel="noopener"
-             class="px-4 py-3 border-b sm:border-r border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800">
-            <span class="block font-semibold text-gray-900 dark:text-white">Grafana</span>
-            <span class="block text-sm text-gray-500 dark:text-slate-400">Logs centralizados (Loki)</span>
-            <span class="block text-xs text-gray-400">localhost:3002</span>
+          <a href="http://localhost:3002/d/slow-investor-logs/slow-investor-e28094-logs?from=now-1h&to=now&timezone=browser&var-compose_project=slow_investor&refresh=30s" target="_blank" rel="noopener"
+             class="border-l-4 border-sky-500 px-4 py-3 border-b sm:border-r border-slate-200 dark:border-slate-700 hover:bg-sky-50 dark:hover:bg-sky-950/40 transition-colors">
+            <span class="block font-semibold text-slate-900 dark:text-slate-100">Grafana — Logs</span>
+            <span class="block text-sm text-slate-600 dark:text-slate-400">Dashboard centralizado (Loki)</span>
+            <span class="block text-xs text-slate-400 dark:text-slate-500">localhost:3002</span>
           </a>
           <a href="http://localhost:5681" target="_blank" rel="noopener"
-             class="px-4 py-3 border-b sm:border-r border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800">
-            <span class="block font-semibold text-gray-900 dark:text-white">Orquestador n8n</span>
-            <span class="block text-sm text-gray-500 dark:text-slate-400">Workflows: valor, prudencia, discovery</span>
-            <span class="block text-xs text-gray-400">localhost:5681</span>
+             class="border-l-4 border-indigo-500 px-4 py-3 border-b sm:border-r border-slate-200 dark:border-slate-700 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 transition-colors">
+            <span class="block font-semibold text-slate-900 dark:text-slate-100">Orquestador n8n</span>
+            <span class="block text-sm text-slate-600 dark:text-slate-400">Workflows: valor, prudencia, discovery</span>
+            <span class="block text-xs text-slate-400 dark:text-slate-500">localhost:5681</span>
           </a>
           <a href="http://localhost:8603" target="_blank" rel="noopener"
-             class="px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-800">
-            <span class="block font-semibold text-gray-900 dark:text-white">Teable DB</span>
-            <span class="block text-sm text-gray-500 dark:text-slate-400">Base visual del portfolio</span>
-            <span class="block text-xs text-gray-400">localhost:8603</span>
+             class="border-l-4 border-teal-500 px-4 py-3 hover:bg-teal-50 dark:hover:bg-teal-950/40 transition-colors">
+            <span class="block font-semibold text-slate-900 dark:text-slate-100">Teable DB</span>
+            <span class="block text-sm text-slate-600 dark:text-slate-400">Base visual del portfolio</span>
+            <span class="block text-xs text-slate-400 dark:text-slate-500">localhost:8603</span>
           </a>
         </div>
       </div>
