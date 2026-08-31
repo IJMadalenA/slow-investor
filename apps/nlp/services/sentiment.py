@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import math
 from datetime import UTC, datetime
+from typing import Any
 
 import httpx
 from django.conf import settings
@@ -81,3 +82,32 @@ def compute_sentiment(
     if total <= 0:
         return 0.0
     return sum(s * w for s, w in zip(scores, weights, strict=True)) / total
+
+
+def to_polarity(score: float) -> str:
+    """Umbral doctrinal de polaridad (compartido por API y radar V2)."""
+    from apps.nlp.models import Polarity
+
+    if score >= 0.15:
+        return Polarity.BULLISH
+    if score <= -0.15:
+        return Polarity.BEARISH
+    return Polarity.NEUTRAL
+
+
+def persist_sentiment(
+    company: Any, headlines: list[str], published_at: list[datetime] | None, score: float
+) -> Any:
+    """Persiste CompanySentiment (compartido por /nlp/headlines y radar V2)."""
+    from apps.nlp.models import CompanySentiment
+
+    return CompanySentiment.objects.create(
+        company=company,
+        sentiment_score=score,
+        polarity=to_polarity(score),
+        headline_count=len(headlines),
+        source_data={
+            "headlines": headlines,
+            "published_at": [ts.isoformat() for ts in published_at] if published_at else [],
+        },
+    )

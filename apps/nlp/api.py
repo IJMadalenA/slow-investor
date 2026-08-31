@@ -7,6 +7,7 @@ volumen) y lo persiste en CompanySentiment.
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime
 
 from django.http import HttpRequest
@@ -15,8 +16,9 @@ from ninja.errors import HttpError
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from apps.filings.models import Company
-from apps.nlp.models import CompanySentiment, Polarity
-from apps.nlp.services.sentiment import compute_sentiment
+from apps.nlp.services.sentiment import compute_sentiment, persist_sentiment
+
+logger = logging.getLogger(__name__)
 
 router = Router(tags=["nlp"])
 
@@ -46,6 +48,16 @@ class HeadlinesIn(BaseModel):
         return self
 
 
+class RadarScanOut(BaseModel):
+    universe_total: int
+    capped_to: int
+    analyzed: int
+    skipped_no_headlines: int
+    failed: int
+    failed_tickers: list[str]
+    duration_seconds: float
+
+
 class SentimentOut(BaseModel):
     ticker: str
     sentiment_score: float
@@ -54,12 +66,18 @@ class SentimentOut(BaseModel):
     computed_at: str
 
 
-def _to_polarity(score: float) -> str:
-    if score >= 0.15:
-        return Polarity.BULLISH
-    if score <= -0.15:
-        return Polarity.BEARISH
-    return Polarity.NEUTRAL
+@router.post("/nlp/radar-scan", response=RadarScanOut)
+def radar_scan(request: HttpRequest) -> RadarScanOut:
+    """Ciclo completo del Radar Semántico V2: universo activo → RSS Yahoo →
+    filtro 48h → FinBERT → persistencia. Single-flight propio; nunca lanza
+    (fallos por ticker → stats). n8n (WF 5) solo dispara este POST."""
+    from apps.nlp.services.radar import scan_universe
+
+    try:
+        return RadarScanOut(**scan_universe())
+    except Exception as exc:
+        logger.exception("radar-scan falló")
+        raise HttpError(500, f"radar-scan falló: {exc}") from exc
 
 
 @router.post("/nlp/headlines", response=SentimentOut)
@@ -72,18 +90,7 @@ def analyze_headlines(request: HttpRequest, payload: HeadlinesIn) -> SentimentOu
         score = compute_sentiment(payload.headlines, published_at=payload.published_at)
     except Exception as exc:
         raise HttpError(502, f"motor de sentimiento no disponible: {exc}") from exc
-    sentiment = CompanySentiment.objects.create(
-        company=company,
-        sentiment_score=score,
-        polarity=_to_polarity(score),
-        headline_count=len(payload.headlines),
-        source_data={
-            "headlines": payload.headlines,
-            "published_at": [ts.isoformat() for ts in payload.published_at]
-            if payload.published_at
-            else [],
-        },
-    )
+    sentiment = persist_sentiment(company, payload.headlines, payload.published_at, score)
     return SentimentOut(
         ticker=payload.ticker,
         sentiment_score=sentiment.sentiment_score,

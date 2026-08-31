@@ -18,6 +18,7 @@ from contextlib import contextmanager
 # stats limpios: sin doble LLM, sin veredictos duplicados, sin Telegram doble.
 SINGLE_FLIGHT_DISCOVERY = 58000002
 SINGLE_FLIGHT_ANCHORS = 58000003
+SINGLE_FLIGHT_RADAR = 58000004
 
 
 @contextmanager

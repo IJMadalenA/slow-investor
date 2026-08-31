@@ -197,6 +197,9 @@ GET /tribunal/stale-buys?days=30           # BUYs caducados
 GET /tribunal/score                        # outcomes medidos
 GET /portfolio/positions                   # cartera activa
 GET /portfolio/stress                      # estrés de cartera
+POST /nlp/radar-scan                       # radar semántico V2 completo (2-4 min):
+                                           # universo → RSS Yahoo → 48h → FinBERT.
+                                           # El WF 5 de n8n solo dispara este POST.
 GET /radar/compare                         # joyas del sweep
 GET /radar/sectors                         # rotación sectorial
 GET /calendar/upcoming                     # eventos próximos

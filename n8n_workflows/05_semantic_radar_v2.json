@@ -1,7 +1,19 @@
 {
   "name": "5 - Semantic Radar v2",
+  "description": "Slow Investor · ver TODOS.md §38 · Radar Semántico V2 (opción B): cron L-M-V 10:30 → POST /nlp/radar-scan (ciclo completo en Django: universo → RSS Yahoo → filtro 48h → FinBERT → persistencia). n8n orquesta, Django ejecuta.",
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "4akp3N42xDOWxbS2"
+  },
   "nodes": [
     {
+      "name": "Radar Cron 10:30 L-V",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
       "parameters": {
         "rule": {
           "interval": [
@@ -19,91 +31,33 @@
           ]
         }
       },
-      "id": "a1b2c3d4-0502-4000-8000-000000000001",
-      "name": "Radar Cron 10:30 cada 3d",
-      "type": "n8n-nodes-base.scheduleTrigger",
-      "typeVersion": 1.2,
-      "position": [
-        0,
-        0
-      ]
+      "id": "UNZEGNEjcIFTndxN-node-1"
     },
     {
-      "parameters": {
-        "method": "GET",
-        "url": "http://web:8000/api/v1/universe",
-        "sendBody": false,
-        "options": {
-          "timeout": 60000
-        },
-        "onError": "continueRegularOutput"
-      },
-      "id": "a1b2c3d4-0502-4000-8000-000000000002",
-      "name": "GET Universe",
+      "name": "Radar Scan (ciclo completo en Django)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        220,
+        224,
         0
-      ]
-    },
-    {
+      ],
       "parameters": {
-        "mode": "runOnceForAllItems",
-        "jsCode": "// F56.e.9: el universo activo alimenta el radar semántico\nconst body = typeof $json.body === 'object' ? $json.body : $json;\nconst tickers = body.tickers || [];\nif (!tickers.length) {\n  return [];  // universo vacío: radar sin trabajo\n}\nreturn tickers.map((t) => ({ json: { ticker: t } }));"
+        "method": "POST",
+        "url": "http://web:8000/api/v1/nlp/radar-scan",
+        "sendBody": false,
+        "options": {
+          "timeout": 900000
+        }
       },
-      "id": "a1b2c3d4-0502-4000-8000-000000000003",
-      "name": "Split Tickers",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
-        440,
-        0
-      ]
-    },
-    {
-      "parameters": {
-        "mode": "runOnceForEachItem",
-        "jsCode": "// Placeholder: el fetch RSS real vive en el workflow heredado;\n// cada ticker sale hacia el scrape de titulares Yahoo."
-      },
-      "id": "a1b2c3d4-0502-4000-8000-000000000004",
-      "name": "RSS Yahoo por ticker",
-      "type": "n8n-nodes-base.noOp",
-      "typeVersion": 1,
-      "position": [
-        660,
-        0
-      ]
+      "id": "UNZEGNEjcIFTndxN-node-2"
     }
   ],
   "connections": {
-    "GET Universe": {
+    "Radar Cron 10:30 L-V": {
       "main": [
         [
           {
-            "node": "Split Tickers",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Split Tickers": {
-      "main": [
-        [
-          {
-            "node": "RSS Yahoo por ticker",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Radar Cron 10:30 cada 3d": {
-      "main": [
-        [
-          {
-            "node": "GET Universe",
+            "node": "Radar Scan (ciclo completo en Django)",
             "type": "main",
             "index": 0
           }
@@ -111,9 +65,7 @@
       ]
     }
   },
-  "settings": {
-    "executionOrder": "v1",
-    "errorWorkflow": "4akp3N42xDOWxbS2"
-  },
-  "active": false
+  "meta": {
+    "slow-investor-id": "UNZEGNEjcIFTndxN"
+  }
 }

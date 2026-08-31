@@ -74,6 +74,23 @@ def test_all_orchestration_workflows_chain_error_handler(workflows) -> None:
         )
 
 
+def test_semantic_radar_is_complete_in_django() -> None:
+    """Radar V2 (opción B): el ciclo completo vive en Django — el WF 5 es un
+    cron + un POST. Los nodos stub del esqueleto antiguo (RSS que solo
+    logueaba, filtros passthrough, POST con payload inválido) están
+    prohibidos: el radar nunca funcionó con ellos."""
+    wf = json.loads((WORKFLOWS_DIR / "05_semantic_radar_v2.json").read_text())
+    names = [n["name"] for n in wf["nodes"]]
+    assert len(wf["nodes"]) == 2
+    assert any(n["type"].endswith("scheduleTrigger") for n in wf["nodes"])
+    post = next(n for n in wf["nodes"] if n["type"] == "n8n-nodes-base.httpRequest")
+    assert post["parameters"]["url"] == "http://web:8000/api/v1/nlp/radar-scan"
+    assert post["parameters"]["options"]["timeout"] == 900000
+    assert "RSS Yahoo por ticker" not in names
+    assert "Filtrar 48h" not in names
+    assert "Ensamblar payload" not in names
+
+
 def test_observability_provisioning_files_exist() -> None:
     """Fase 3/4: la configuración declarativa del stack PLG vive en el repo —
     Loki, Promtail, Grafana (datasource + dashboards + alerting)."""
@@ -293,16 +310,17 @@ def test_daily_alerts_syncs_teable_before_alerting(workflows) -> None:
 
 
 def test_radar_v2_runs_every_3_days_with_universe(workflows) -> None:
-    """F56.e.9: el radar corre cada 3 días y toma tickers del universo."""
+    """Radar V2 (opción B): corre cada 3 días y el ciclo completo vive en
+    Django (universo → RSS → 48h → FinBERT). Sin hardcode de tickers."""
     wf = next((data for name, data in workflows if name.startswith("05_")), None)
     if wf is None:
         pytest.skip("radar v2 aún no commiteado")
     trigger = next(n for n in wf["nodes"] if "scheduleTrigger" in n["type"])
     interval = trigger["parameters"]["rule"]["interval"][0]
     assert interval.get("field") == "days"
-    names = [n["name"] for n in wf["nodes"]]
-    assert "GET Universe" in names
     assert "AAPL" not in str(wf["nodes"])  # sin hardcode
+    post = next(n for n in wf["nodes"] if n["type"] == "n8n-nodes-base.httpRequest")
+    assert "radar-scan" in post["parameters"]["url"]
 
 
 def test_recheck_workflow_runs_daily_with_budget_sentinel(workflows) -> None:

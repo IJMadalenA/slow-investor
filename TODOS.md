@@ -203,6 +203,29 @@ diagnóstico en sec.py, coerción en atr()). El inventario condicional queda en 
   capturado.
 - Gates: 1137 tests (+2) · ty/ruff/format limpios.
 
+## 38. Radar Semántico V2 Completo (Opción B) — [COMPLETADA Y SELLADA]
+- **Deuda funcional detectada y erradicada**: el WF 5 era un esqueleto — el
+  nodo "RSS Yahoo por ticker" era un stub (console.log sin fetch), los filtros
+  eran passthroughs y el POST enviaba tickers pelados sin titulares (422 del
+  API + onError continueRegularOutput = fallo silencioso marcado verde). El
+  radar nunca había analizado un titular.
+- **Opción B aprobada por el operador**: el ciclo completo vive en Django.
+  `apps/nlp/services/radar.py`: `fetch_yahoo_headlines` (RSS 2.0 parseado con
+  stdlib ET, UA browser, verificado 200/18 items en vivo), filtro 48h
+  (`_fresh_window_headlines` — titular sin fecha parseable se descarta: sin
+  fecha no hay decaimiento EMA), `scan_universe` bajo single-flight
+  (`SINGLE_FLIGHT_RADAR`), cap 200 tickers (universo real 33), sleep 1s entre
+  feeds, SystemEvent SCORE por sesión. Refactor DRY: `persist_sentiment`/
+  `to_polarity` extraídos a services/sentiment.py (compartidos con
+  /nlp/headlines).
+- **Endpoint `POST /nlp/nlp... /api/v1/nlp/radar-scan`** (contrato orquestado:
+  200 con stats, 500 limpio con logger).
+- **WF 5 simplificado a 2 nodos** (cron → POST radar-scan, timeout 900s),
+  publicado y cotejado activeVersion. Guard anti-stub en tests.
+- **Drill real en vivo**: 33 tickers → 24 analizados (FinBERT real), 9 sin
+  titulares frescos (filtro 48h drástico ✓), 0 fallos, 41.6s.
+- Gates: 1157 tests (+13) · ty/ruff/format limpios.
+
 ## 37-bis. Observabilidad — Fase 3: Logs Centralizados (Stack PLG) — [COMPLETADA Y SELLADA]
 - Loki 3.4 (TSDB, retención 30d, sin puertos) + Promtail 3.4 (docker_sd vía
   docker.sock ro, labels container/service/compose_project/stream) + Grafana 11.5
