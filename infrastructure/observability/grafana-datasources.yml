@@ -1,0 +1,13 @@
+# Grafana — datasource Loki autoprovisionado (Fase 3).
+# Grafana lo detecta al arrancar: sin clicks de configuración manual.
+apiVersion: 1
+
+datasources:
+  - name: Loki
+    type: loki
+    access: proxy
+    url: http://loki:3100
+    isDefault: true
+    jsonData:
+      maxLines: 1000
+      timeout: 60

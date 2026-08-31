@@ -1,0 +1,34 @@
+# Promtail — raspe los logs de TODOS los contenedores Docker (Fase 3).
+# Descubre contenedores vía docker.sock (solo lectura) y los empuja a Loki.
+# Etiquetas: container (nombre), service y compose_project (labels de compose),
+# stream (stdout/stderr). Con `{service="web"}` filtras la app en Grafana.
+server:
+  http_listen_port: 9080
+  grpc_listen_port: 0
+
+positions:
+  filename: /tmp/positions.yaml
+
+clients:
+  - url: http://loki:3100/loki/api/v1/push
+
+scrape_configs:
+  - job_name: docker
+    docker_sd_configs:
+      - host: unix:///var/run/docker.sock
+        refresh_interval: 5s
+        # Solo contenedores de proyectos compose (descarta contenedores sueltos)
+        filters:
+          - name: label
+            values: ["com.docker.compose.project"]
+    relabel_configs:
+      # container: nombre corto legible (slow_investor-web-1 → …-web-1)
+      - source_labels: ["__meta_docker_container_name"]
+        regex: "/(.*)"
+        target_label: container
+      - source_labels: ["__meta_docker_container_log_stream"]
+        target_label: stream
+      - source_labels: ["__meta_docker_container_label_com_docker_compose_service"]
+        target_label: service
+      - source_labels: ["__meta_docker_container_label_com_docker_compose_project"]
+        target_label: compose_project

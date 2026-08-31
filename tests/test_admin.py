@@ -306,3 +306,4 @@ def test_admin_index_shows_command_panel(client: Client, db, admin_user: User) -
     assert "http://localhost:8604" in content  # GlitchTip
     assert "http://localhost:5681" in content  # n8n
     assert "http://localhost:8603" in content  # Teable
+    assert "http://localhost:3002" in content  # Grafana (Fase 3)

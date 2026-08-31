@@ -203,6 +203,17 @@ diagnóstico en sec.py, coerción en atr()). El inventario condicional queda en 
   capturado.
 - Gates: 1137 tests (+2) · ty/ruff/format limpios.
 
+## 37-bis. Observabilidad — Fase 3: Logs Centralizados (Stack PLG) — [COMPLETADA Y SELLADA]
+- Loki 3.4 (TSDB, retención 30d, sin puertos) + Promtail 3.4 (docker_sd vía
+  docker.sock ro, labels container/service/compose_project/stream) + Grafana 11.5
+  (host:3002, datasource Loki autoprovisionado).
+- Configuración declarativa en `infrastructure/observability/` (loki-config,
+  promtail-config, grafana-datasources) — cero clicks en cada arranque.
+- Panel de Mando con 5 centinelas (Grafana añadido) + test.
+- Pipeline verificado en vivo: `{service="web"}` devuelve logs de Django con
+  labels indexadas. Superficie host: 3001/8604/3002. Promtail descubre
+  contenedores compose nuevos automáticamente (refresh 5s).
+
 ## 37. Observabilidad — Fase 2: GlitchTip + Panel de Mando — [COMPLETADA Y SELLADA]
 - Stack GlitchTip (db/redis/web/worker) en `docker-compose.observability.yml`,
   project name `slow-investor-observability`, volúmenes anclados por nombre real
