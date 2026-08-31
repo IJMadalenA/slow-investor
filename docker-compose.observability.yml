@@ -88,8 +88,11 @@ services:
         condition: service_healthy
       glitchtip-redis:
         condition: service_healthy
+    # El worker EMITE los webhooks de alerta hacia n8n (slow_investor_default):
+    # sin esta red, "Name or service not known" y el Telegram nunca sale.
     networks:
       - observability_network
+      - slow_investor_default
 
 networks:
   # Red real generada por docker-compose.yml (proyecto slow_investor).

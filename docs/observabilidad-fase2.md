@@ -149,11 +149,13 @@ Con el proyecto creado y el evento de prueba visible:
 3. **Create project alert**. Desde ese momento, cada issue NUEVO dispara el
    POST al workflow 13 y el Telegram sale solo.
 
-> **Nota de redes**: el webhook n8n de producción vive en el puerto interno
-> `5678` (`http://n8n:5678/webhook/...`). Si GlitchTip y n8n no compartieran
-> red, usar la URL del host (`http://localhost:5681/webhook/glitchtip-alert`),
-> pero la interna es la doctrina correcta (mínima superficie, sin salir de
-> Docker).
+> **Nota de redes (verificada en vivo)**: el webhook n8n de producción vive
+> en el puerto interno `5678` (`http://n8n:5678/webhook/...`). CRÍTICO: el
+> **glitchtip-worker** es quien EMITE los webhooks de alerta — debe estar
+> conectado a `slow_investor_default` además de `observability_network` (el
+> compose ya lo define así). Sin esa red: `Name or service not known` y el
+> Telegram jamás sale, aunque la alerta se dispare correctamente en el worker.
+> La interna es la doctrina correcta (mínima superficie, sin salir de Docker).
 
 ### ⚠️ Requisito: `GLITCHTIP_ALLOW_PRIVATE_IPS` (ya aplicado en el compose)
 
