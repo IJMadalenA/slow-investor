@@ -50,7 +50,7 @@ class HeadlinesIn(BaseModel):
 
 class RadarScanOut(BaseModel):
     universe_total: int
-    capped_to: int
+    processed: int
     analyzed: int
     skipped_no_headlines: int
     failed: int

@@ -203,7 +203,16 @@ diagnóstico en sec.py, coerción en atr()). El inventario condicional queda en 
   capturado.
 - Gates: 1137 tests (+2) · ty/ruff/format limpios.
 
-## 38. Radar Semántico V2 Completo (Opción B) — [COMPLETADA Y SELLADA]
+## 38. Radar Semántico V2 Completo (Opción B) — [COMPLETADA Y SELLADA · review aplicada]
+**Review de cierre (9 hallazgos → 8 corregidos in-situ, 1 INFO)**: H-1 telemetría
+best-effort (un fallo del epílogo jamás pierde la corrida ni viola 'nunca lanza');
+H-2 whitelist de ticker en frontera (`^[A-Za-z0-9.\-]{1,16}$` — watchlist.json es
+editable, un ticker malformado jamás toca la red); H-3 retry 1x ante 503 de Yahoo;
+H-4 cap 30 titulares más recientes por ticker (batch GPU acotado); H-5 limpieza
+del payload de telemetría; H-6 4 ramas antes descubiertas ahora cubiertas;
+H-7 sin sleeps de producción en la suite; H-9 `capped_to`→`processed` (semántica
+honesta). H-8 INFO: desambiguación de docstring vs market/services/radar.py.
+Cobertura de radar.py: **100%** (era 88%). Radar drill re-verificado tras los fixes.
 - **Deuda funcional detectada y erradicada**: el WF 5 era un esqueleto — el
   nodo "RSS Yahoo por ticker" era un stub (console.log sin fetch), los filtros
   eran passthroughs y el POST enviaba tickers pelados sin titulares (422 del

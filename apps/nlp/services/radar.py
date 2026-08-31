@@ -1,5 +1,8 @@
 """Radar Semántico V2 — ciclo completo en Django (opción B).
 
+No confundir con apps/market/services/radar.py (comparador de candidatos
+del sweep, F52) — este es el motor del análisis de titulares.
+
 Universo activo → RSS Yahoo por ticker → filtro 48h → FinBERT → persistencia
 en CompanySentiment. n8n solo dispara POST /nlp/radar-scan (doctrina del
 orquestador: n8n orquesta, Django ejecuta). El WF 5 anterior tenía el nodo
@@ -16,6 +19,7 @@ dato parcial es peor que dato ausente).
 from __future__ import annotations
 
 import logging
+import re
 import time
 import xml.etree.ElementTree as ET
 from datetime import UTC, datetime, timedelta
@@ -32,9 +36,15 @@ logger = logging.getLogger(__name__)
 
 RADAR_MAX_TICKERS = 200  # universo real 33 — margen 6x; protege el timeout 900s
 HEADLINE_WINDOW_HOURS = 48  # doctrina FinBERT: halflife 48h
+MAX_HEADLINES_PER_TICKER = 30  # H-4: batch GPU acotado + EMA no saturada
 RSS_TIMEOUT = 8.0
+RSS_RETRY_BACKOFF = 1.0  # H-3: un reintento ante fallo transitorio de Yahoo
 RADAR_SLEEP_SECONDS = 1.0  # gentileza con Yahoo entre requests
 YAHOO_RSS_URL = "https://feeds.finance.yahoo.com/rss/2.0/headline"
+
+# H-2: whitelist en frontera — el universo agrega watchlist.json editable por
+# el operador; un ticker con &/#/espacios inyectaría parámetros en la query.
+_TICKER_RE = re.compile(r"^[A-Za-z0-9.\-]{1,16}$")
 
 
 class RadarFetchError(Exception):
@@ -42,17 +52,23 @@ class RadarFetchError(Exception):
 
 
 def _fetch_rss_body(ticker: str) -> str:
+    """Cuerpo del feed con 1 reintento ante fallo transitorio (H-3)."""
     url = f"{YAHOO_RSS_URL}?s={ticker}&region=US&lang=en-US"
-    try:
-        resp = httpx.get(
-            url,
-            headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36"},
-            timeout=RSS_TIMEOUT,
-        )
-        resp.raise_for_status()
-    except httpx.HTTPError as exc:
-        raise RadarFetchError(f"yahoo rss {ticker}: {exc}") from exc
-    return resp.text
+    last_exc: Exception | None = None
+    for attempt in range(2):
+        try:
+            resp = httpx.get(
+                url,
+                headers={"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36"},
+                timeout=RSS_TIMEOUT,
+            )
+            resp.raise_for_status()
+            return resp.text
+        except httpx.HTTPError as exc:
+            last_exc = exc
+            if attempt == 0:
+                time.sleep(RSS_RETRY_BACKOFF)
+    raise RadarFetchError(f"yahoo rss {ticker}: {last_exc}") from last_exc
 
 
 def fetch_yahoo_headlines(ticker: str) -> tuple[list[str], list[datetime]]:
@@ -90,9 +106,15 @@ def fetch_yahoo_headlines(ticker: str) -> tuple[list[str], list[datetime]]:
 def _fresh_window_headlines(
     headlines: list[str], dates: list[datetime]
 ) -> tuple[list[str], list[datetime]]:
-    """Filtro 48h: solo titulares dentro de la ventana doctrinal de FinBERT."""
+    """Filtro 48h + cap de titulares (H-4): las MAX más recientes.
+
+    Sin cap, un ticker hiper-noticioso generaría un batch GPU que revienta
+    el timeout del motor y contaría failed cada corrida para siempre.
+    """
     cutoff = timezone.now() - timedelta(hours=HEADLINE_WINDOW_HOURS)
     fresh = [(h, d) for h, d in zip(headlines, dates, strict=True) if d >= cutoff]
+    fresh.sort(key=lambda pair: pair[1], reverse=True)
+    fresh = fresh[:MAX_HEADLINES_PER_TICKER]
     if not fresh:
         return [], []
     kept_headlines, kept_dates = zip(*fresh, strict=True)
@@ -109,7 +131,7 @@ def scan_universe(limit: int = RADAR_MAX_TICKERS) -> dict[str, Any]:
 def _scan_universe_locked(*, limit: int, started: float) -> dict[str, Any]:
     stats: dict[str, Any] = {
         "universe_total": 0,
-        "capped_to": 0,
+        "processed": 0,
         "analyzed": 0,
         "skipped_no_headlines": 0,
         "failed": 0,
@@ -122,9 +144,15 @@ def _scan_universe_locked(*, limit: int, started: float) -> dict[str, Any]:
         return _finalize(stats, started)
 
     tickers = tickers[:limit]
-    stats["capped_to"] = len(tickers)
+    stats["processed"] = len(tickers)
 
     for ticker in tickers:
+        if not _TICKER_RE.match(ticker):
+            # H-2: frontera — un ticker malformado jamás toca la red.
+            logger.warning("radar %s: ticker malformado, omitido", ticker)
+            stats["failed"] += 1
+            stats["failed_tickers"].append(ticker)
+            continue
         try:
             headlines, dates = fetch_yahoo_headlines(ticker)
             fresh, fresh_dates = _fresh_window_headlines(headlines, dates)
@@ -162,19 +190,25 @@ def _persist(ticker: str, headlines: list[str], dates: list[datetime], score: fl
 
 
 def _finalize(stats: dict[str, Any], started: float) -> dict[str, Any]:
-    """Telemetría de corrida (SystemEvent SCORE por sesión de radar)."""
+    """Telemetría de corrida (SystemEvent SCORE por sesión de radar).
+
+    H-1: best-effort — un fallo de telemetría jamás pierde la corrida ya
+    completada ni viola la doctrina 'nunca lanza' de scan_universe.
+    """
     from apps.core.models import SystemEvent
 
     stats["duration_seconds"] = round(time.monotonic() - started, 1)
-    SystemEvent.objects.create(
-        company=None,
-        kind=SystemEvent.Kind.SCORE,
-        message=(
-            f"radar semántico: {stats['analyzed']} analizados, "
-            f"{stats['skipped_no_headlines']} sin titulares frescos, "
-            f"{stats['failed']} fallos (universo {stats['universe_total']})"
-        ),
-        payload={k: v for k, v in stats.items() if k != "duration_seconds"}
-        | {"duration_seconds": stats["duration_seconds"]},
-    )
+    try:
+        SystemEvent.objects.create(
+            company=None,
+            kind=SystemEvent.Kind.SCORE,
+            message=(
+                f"radar semántico: {stats['analyzed']} analizados, "
+                f"{stats['skipped_no_headlines']} sin titulares frescos, "
+                f"{stats['failed']} fallos (universo {stats['universe_total']})"
+            ),
+            payload=dict(stats),
+        )
+    except Exception:
+        logger.exception("telemetría del radar no persistida")
     return stats
