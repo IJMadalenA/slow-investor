@@ -155,6 +155,16 @@ Con el proyecto creado y el evento de prueba visible:
 > pero la interna es la doctrina correcta (mínima superficie, sin salir de
 > Docker).
 
+### ⚠️ Requisito: `GLITCHTIP_ALLOW_PRIVATE_IPS` (ya aplicado en el compose)
+
+GlitchTip v6 valida los webhooks contra SSRF: **rechaza URLs que resuelven a
+IPs privadas** con un 422 que la UI muestra como `[object Object]`. Nuestro
+webhook apunta a `n8n` (IP interna de Docker) — un falso positivo en una red
+local cerrada de operador único. El compose ya define
+`GLITCHTIP_ALLOW_PRIVATE_IPS: "true"` en `glitchtip-web` (validator del
+formulario) y `glitchtip-worker` (emisor real). Sin esta variable, la creación
+de la alerta webhook falla en silencio.
+
 ### Estado al cierre de esta fase
 
 | Verificación | Comando/Comprobación | Esperado |

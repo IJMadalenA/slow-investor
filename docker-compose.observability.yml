@@ -58,6 +58,10 @@ services:
       DATABASE_URL: postgres://glitchtip:glitchtip@glitchtip-db:5432/glitchtip
       REDIS_URL: redis://glitchtip-redis:6379/0
       SECRET_KEY: "${GLITCHTIP_SECRET_KEY:-glitchtip-dev-secret-change-me}"
+      # Doctrina: webhooks hacia servicios internos (n8n) son contractuales.
+      # La protección anti-SSRF de GlitchTip v6 bloquea IPs privadas por
+      # defecto — falso positivo en una red local cerrada de operador único.
+      GLITCHTIP_ALLOW_PRIVATE_IPS: "true"
     ports:
       - "8604:8000"
     restart: unless-stopped
@@ -77,6 +81,7 @@ services:
       DATABASE_URL: postgres://glitchtip:glitchtip@glitchtip-db:5432/glitchtip
       REDIS_URL: redis://glitchtip-redis:6379/0
       SECRET_KEY: "${GLITCHTIP_SECRET_KEY:-glitchtip-dev-secret-change-me}"
+      GLITCHTIP_ALLOW_PRIVATE_IPS: "true"
     restart: unless-stopped
     depends_on:
       glitchtip-db:
