@@ -1,0 +1,94 @@
+{% extends "admin/base_site.html" %}
+
+{% load i18n unfold %}
+
+{% block content %}
+    {% component "unfold/components/container.html" %}
+        <style>
+            .polizas-table { width: 100%; font-family: var(--font-mono); font-size: 0.75rem; }
+            .polizas-table th {
+                text-align: left;
+                font-size: 0.62rem;
+                letter-spacing: 0.12em;
+                text-transform: uppercase;
+                color: var(--nerv-mid-gray, #888);
+                padding: 0.5rem 0.75rem;
+                border-bottom: 1px solid var(--nerv-dark-gray, #1A1A1A);
+            }
+            .polizas-table td { padding: 0.5rem 0.75rem; border-bottom: 1px solid rgba(26, 26, 26, 0.6); color: var(--steel, #D8D8D0); }
+            .polizas-table a { color: var(--wire-cyan, #20F0FF); }
+            .polizas-price--sl { color: var(--alert-red, #FF3030); }
+            .polizas-price--tp { color: var(--wire-cyan, #20F0FF); }
+            .polizas-chip {
+                font-size: 0.6rem;
+                letter-spacing: 0.1em;
+                padding: 0.15rem 0.5rem;
+                border: 1px solid currentColor;
+            }
+            .polizas-chip--stale { color: var(--nerv-orange, #FF9900); }
+            .polizas-chip--live { color: var(--data-green, #50FF50); }
+            .heat-bar { height: 8px; background: rgba(0, 0, 0, 0.4); border: 1px solid var(--nerv-dark-gray, #1A1A1A); margin-top: 0.4rem; }
+            .heat-bar__fill { height: 100%; background: var(--data-green, #50FF50); }
+            .heat-bar__fill--over { background: var(--alert-red, #FF3030); }
+        </style>
+
+        <article class="nerv-pilot mb-6">
+            <header class="nerv-pilot__head">
+                <div class="cam-plate">
+                    <div class="cam-plate__body">
+                        <span class="cam-meta">RISK-FIRST LEDGER // {{ polizas|length }} PÓLIZAS</span>
+                        <span class="cam-title">PÓLIZAS 戦術</span>
+                        <span class="cam-detail">El libro de órdenes del sistema — riesgo definido antes de entrar</span>
+                    </div>
+                </div>
+                <div class="flex flex-col items-end gap-2">
+                    <span class="cam-live">relay</span>
+                </div>
+            </header>
+            <div class="p-4 font-mono text-xs" style="color: var(--steel, #D8D8D0);">
+                CALOR {{ heat_pct }}% DE ${{ equity|floatformat:"2" }} ({{ equity_source }}) · TECHO {{ heat_max }}%
+                <div class="heat-bar"><div class="heat-bar__fill {% if heat_over %}heat-bar__fill--over{% endif %}" style="width: {% widthratio heat_pct 100 100 %}%;"></div></div>
+            </div>
+        </article>
+
+        <section class="nerv-panel mb-6">
+            <header class="nerv-panel__header">
+                <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                <h2 class="nerv-panel__title">LIBRO DE PÓLIZAS</h2>
+                <span class="nerv-panel__meta">ÚLTIMAS {{ polizas|length }}</span>
+            </header>
+            <div class="p-4 overflow-x-auto">
+                {% if polizas %}
+                    <table class="polizas-table">
+                        <thead>
+                            <tr>
+                                <th>Ticker</th><th>Veredicto</th><th>Estado</th><th>Orden</th>
+                                <th>Entrada</th><th>SL</th><th>TP</th><th>Riesgo</th><th></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for p in polizas %}
+                                <tr>
+                                    <td><a href="{{ p.url }}">{{ p.ticker }}</a> <span class="text-font-subtle">{{ p.company_name }}</span></td>
+                                    <td>{{ p.verdict }}</td>
+                                    <td><span class="polizas-chip {% if p.is_stale %}polizas-chip--stale{% else %}polizas-chip--live{% endif %}">{{ p.status }}</span></td>
+                                    <td>{{ p.order_status }}</td>
+                                    <td>${{ p.entry_price|floatformat:"2" }}</td>
+                                    <td class="polizas-price--sl">${{ p.sl_price|floatformat:"2" }}</td>
+                                    <td class="polizas-price--tp">${{ p.tp_price|floatformat:"2" }}</td>
+                                    <td>${{ p.capital_at_risk|floatformat:"2" }}</td>
+                                    <td><a href="{{ p.url }}">DOSSIER ↗</a></td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                {% else %}
+                    <p class="text-font-subtle">
+                        Sin pólizas aún. Se generan para veredictos BUY vigentes con margen
+                        de seguridad — WF 08 (domingo 18:00) o el botón del dossier de cada empresa.
+                    </p>
+                {% endif %}
+            </div>
+        </section>
+    {% endcomponent %}
+{% endblock %}

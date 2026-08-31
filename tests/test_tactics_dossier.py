@@ -1,0 +1,299 @@
+"""Tests del dossier táctico (Fase T): servicios por-ticker, endpoints y pantallas."""
+
+from __future__ import annotations
+
+from decimal import Decimal
+
+import pytest
+from django.test import Client
+from django.test.utils import override_settings
+
+from apps.core.models import SystemEvent
+from apps.filings.models import Company
+from apps.market.models import DailyPrice
+from apps.supply_chain.models import TribunalVerdict, VerdictOutcome
+from apps.supply_chain.services.tribunal import TribunalResult
+from apps.supply_chain.services.verdict_store import record_verdict
+from apps.tactics.models import TradeBlueprint
+from apps.tactics.services import blueprint as mod
+
+D = Decimal
+
+
+# --- fixtures (patrón test_tactics_blueprint) --------------------------------
+
+
+@pytest.fixture
+def company(db) -> Company:
+    return Company.objects.create(ticker="TACT", sic="3571")
+
+
+@pytest.fixture
+def outcome(company: Company) -> VerdictOutcome:
+    record_verdict(
+        TribunalResult(
+            ticker="TACT",
+            quant="q",
+            supply="s",
+            geopolitical="g",
+            devil="d",
+            verdict="BUY",
+            rationale="sentencia",
+            model="test-model",
+        ),
+        source="hunt",
+    )
+    verdict = TribunalVerdict.objects.get(company=company)
+    return VerdictOutcome.objects.create(verdict=verdict, thesis_state="VIGENTE")
+
+
+@pytest.fixture
+def prices(company: Company) -> None:
+    for i in range(16):
+        base = 90.0 + i
+        DailyPrice.objects.create(
+            company=company,
+            trade_date=f"2026-08-{10 + i:02d}",
+            open=base,
+            high=base + 2.0,
+            low=base - 1.0,
+            close=base + 1.0,
+            volume=1000,
+        )
+
+
+@pytest.fixture
+def fair_value_ok(monkeypatch):
+    monkeypatch.setattr(mod, "fair_value_fn", lambda _ticker: {"fair_price": D("200.00")})
+
+
+@pytest.fixture(autouse=True)
+def nominal_equity(settings):
+    settings.TACTICAL_NOMINAL_EQUITY = 100_000
+
+
+@pytest.fixture
+def admin_client(client: Client, admin_user, db) -> Client:
+    client.force_login(admin_user)
+    return client
+
+
+# --- T-1: ensure_blueprint / last_abort_reason --------------------------------
+
+
+def test_ensure_blueprint_generates_and_returns_existing(
+    outcome: VerdictOutcome, prices, fair_value_ok
+) -> None:
+    bp = mod.ensure_blueprint("tact")
+    assert bp is not None
+    assert bp.status == TradeBlueprint.Status.GENERATED
+    again = mod.ensure_blueprint("TACT")
+    assert again is not None
+    assert again.pk == bp.pk
+
+
+def test_ensure_blueprint_unknown_ticker_raises(db) -> None:
+    with pytest.raises(mod.BlueprintError, match="no ingerido"):
+        mod.ensure_blueprint("ZZZZ")
+
+
+def test_ensure_blueprint_without_buy_verdict_raises(company: Company) -> None:
+    with pytest.raises(mod.BlueprintError, match="sin veredicto de compra"):
+        mod.ensure_blueprint("TACT")
+
+
+def test_ensure_blueprint_returns_none_and_reason_on_abort(outcome: VerdictOutcome, prices) -> None:
+    # Sin fair_value stubbed → el sizing aborta por "sin ancla fundamental".
+    assert mod.ensure_blueprint("TACT") is None
+    reason = mod.last_abort_reason("tact")
+    assert reason is not None
+    assert "sin ancla fundamental" in reason
+
+
+# --- T-2: endpoints -----------------------------------------------------------
+
+
+@override_settings(TACTICAL_NOMINAL_EQUITY=100_000)
+def test_endpoint_trade_blueprint_happy_path(
+    admin_client: Client, outcome: VerdictOutcome, prices, fair_value_ok
+) -> None:
+    r = admin_client.post("/api/v1/companies/tact/trade-blueprint")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["ticker"] == "TACT"
+    assert body["status"] == "GENERATED"
+    assert body["sl_price"] < body["entry_price"] < body["tp_price"]
+
+
+def test_endpoint_trade_blueprint_409_with_reason(
+    admin_client: Client, outcome: VerdictOutcome, prices
+) -> None:
+    r = admin_client.post("/api/v1/companies/TACT/trade-blueprint")
+    assert r.status_code == 409
+    assert "sin ancla fundamental" in r.json()["detail"]
+
+
+def test_endpoint_recalc_anchor_404_unknown(admin_client: Client, db) -> None:
+    assert admin_client.post("/api/v1/companies/ZZZZ/recalc-anchor").status_code == 404
+
+
+def test_endpoint_recalc_anchor_409_sin_estados(
+    admin_client: Client, company: Company, monkeypatch
+) -> None:
+    from apps.fundamentals.services import intrinsic as intrinsic_svc
+
+    monkeypatch.setattr(intrinsic_svc, "recalc_anchor", lambda _t: None)
+    r = admin_client.post("/api/v1/companies/TACT/recalc-anchor")
+    assert r.status_code == 409
+    assert "sin estados" in r.json()["detail"]
+
+
+# --- T-3/T-4: pantallas y botones ---------------------------------------------
+
+
+def test_polizas_view_lists_and_links(
+    admin_client: Client, outcome: VerdictOutcome, prices, fair_value_ok
+) -> None:
+    mod.ensure_blueprint("TACT")
+    r = admin_client.get("/admin/polizas/")
+    assert r.status_code == 200
+    content = r.content.decode()
+    assert "TACT" in content
+    assert "/admin/tactica/empresa/TACT/" in content
+    assert "CALOR" in content
+
+
+def test_tactica_view_with_blueprint(
+    admin_client: Client, outcome: VerdictOutcome, prices, fair_value_ok
+) -> None:
+    mod.ensure_blueprint("TACT")
+    r = admin_client.get("/admin/tactica/empresa/tact/")
+    assert r.status_code == 200
+    content = r.content.decode()
+    assert "PÓLIZA DE RIESGO" in content
+    assert "ESPECIFICACIÓN OCO" in content
+    assert "entry_leg" in content
+    assert "GENERADA" in content or "OPERATIVA" in content
+
+
+def test_tactica_view_shows_abort_reason_not_silence(
+    admin_client: Client, outcome: VerdictOutcome, prices
+) -> None:
+    mod.ensure_blueprint("TACT")  # aborta: sin ancla
+    r = admin_client.get("/admin/tactica/empresa/TACT/")
+    content = r.content.decode()
+    assert "ERROR //" in content
+    assert "sin ancla fundamental" in content
+
+
+def test_tactica_view_warns_when_price_over_anchor(
+    admin_client: Client, company: Company, outcome: VerdictOutcome, monkeypatch
+) -> None:
+    """Caso DT: veredicto BUY, sin póliza, ancla bajo el precio → WARNING grande."""
+    from apps.fundamentals.models import ValuationFact
+
+    ValuationFact.objects.create(
+        company=company,
+        period_end="2026-03-31",
+        model_used="graham",
+        fair_value=D("7.0381"),
+        dcf_value=D("28.3265"),
+        eps_diluted=D("0.54"),
+        fcf=D("529677000"),
+    )
+    DailyPrice.objects.create(
+        company=company,
+        trade_date="2026-08-28",
+        open=53,
+        high=54,
+        low=52,
+        close=D("53.67"),
+        volume=1000,
+    )
+    r = admin_client.get("/admin/tactica/empresa/DT".replace("DT", "TACT") + "/")
+    content = r.content.decode()
+    assert "WARNING //" in content
+    assert "PRECIO SOBRE EL ANCLA" in content
+    assert "empresa correcta, precio incorrecto" in content
+
+
+def test_tactica_view_error_without_verdict(admin_client: Client, company: Company) -> None:
+    r = admin_client.get("/admin/tactica/empresa/TACT/")
+    content = r.content.decode()
+    assert "ERROR //" in content
+    assert "sin veredicto de compra" in content
+
+
+def test_tactica_recalc_action_redirects_with_message(
+    admin_client: Client, company: Company, monkeypatch
+) -> None:
+    from apps.fundamentals.services import intrinsic as intrinsic_svc
+
+    fact = type("F", (), {"fair_value": D("28.33"), "model_used": "dcf"})()
+    monkeypatch.setattr(intrinsic_svc, "recalc_anchor", lambda _t: fact)
+    r = admin_client.post("/admin/tactica/empresa/TACT/recalcular/")
+    assert r.status_code == 302
+    assert r["Location"] == "/admin/tactica/empresa/TACT/"
+
+
+def test_tactica_generate_action_surfaces_abort(
+    admin_client: Client, outcome: VerdictOutcome, prices
+) -> None:
+    r = admin_client.post("/admin/tactica/empresa/TACT/generar/")
+    assert r.status_code == 302
+    assert r["Location"] == "/admin/tactica/empresa/TACT/"
+
+
+def test_evaluate_verdict_cell_links_blueprint_for_buy(
+    client: Client, db, admin_user, monkeypatch
+) -> None:
+    fake = {
+        "ticker": "MAGI",
+        "company_name": "Magi",
+        "verdict": "BUY",
+        "rationale": "r",
+        "model": "m",
+        "estimated_cost": 0.001,
+        "modules": [],
+        "duration_ms": 5,
+    }
+    monkeypatch.setattr("config.admin_views.evaluate_now", staticmethod(lambda t, model=None: fake))
+    client.force_login(admin_user)
+    content = client.post("/admin/evaluate/", {"ticker": "magi"}).content.decode()
+    assert "/admin/tactica/empresa/MAGI/" in content
+    assert "BLUEPRINT" in content
+
+
+def test_evaluate_verdict_cell_hides_blueprint_for_sell(
+    client: Client, db, admin_user, monkeypatch
+) -> None:
+    fake = {
+        "ticker": "MAGI",
+        "company_name": "Magi",
+        "verdict": "SELL",
+        "rationale": "r",
+        "model": "m",
+        "estimated_cost": 0.001,
+        "modules": [],
+        "duration_ms": 5,
+    }
+    monkeypatch.setattr("config.admin_views.evaluate_now", staticmethod(lambda t, model=None: fake))
+    client.force_login(admin_user)
+    content = client.post("/admin/evaluate/", {"ticker": "magi"}).content.decode()
+    assert "/admin/tactica/empresa/MAGI/" not in content
+
+
+def test_panorama_links_tactica(admin_client: Client, company: Company) -> None:
+    content = admin_client.get(f"/admin/panorama/empresa/{company.ticker}/").content.decode()
+    assert "/admin/tactica/empresa/TACT/" in content
+    assert "TÁCTICA" in content
+
+
+def test_index_panel_links_polizas(admin_client: Client, db) -> None:
+    content = admin_client.get("/admin/").content.decode()
+    assert "/admin/polizas/" in content
+
+
+def test_blueprint_events_are_audited(outcome: VerdictOutcome, prices, fair_value_ok) -> None:
+    mod.ensure_blueprint("TACT")
+    assert SystemEvent.objects.filter(kind=SystemEvent.Kind.TACTICS).exists()

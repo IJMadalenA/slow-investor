@@ -25,6 +25,7 @@
                     {% if verdict.verdict %}
                         <span class="nerv-stamp nerv-stamp--sm {% if 'BUY' in verdict.verdict and 'SELL' not in verdict.verdict %}nerv-stamp--approved{% elif 'SELL' in verdict.verdict or 'TOXIC' in verdict.verdict %}nerv-stamp--refused{% else %}nerv-stamp--pending{% endif %}">{{ verdict.verdict }}</span>
                     {% endif %}
+                    <a href="/admin/tactica/empresa/{{ ticker }}/" class="font-mono text-xs" style="color: var(--nerv-orange);">📐 TÁCTICA ↗</a>
                     <span class="cam-live">relay</span>
                 </div>
             </header>

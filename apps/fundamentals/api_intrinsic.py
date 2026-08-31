@@ -7,7 +7,8 @@ from ninja import Path, Router, Schema
 from ninja.errors import HttpError
 
 from apps.filings.models import Company
-from apps.fundamentals.services.intrinsic import watched_companies
+from apps.fundamentals.models import ValuationFact
+from apps.fundamentals.services.intrinsic import intrinsic_anchor, watched_companies
 
 router = Router(tags=["fundamentals"])
 
@@ -31,8 +32,6 @@ class IntrinsicOut(Schema):
 
 @router.get("/companies/{ticker}/intrinsic-value", response=IntrinsicOut)
 def intrinsic_value(request, ticker: str = TickerPath):
-    from apps.fundamentals.services.intrinsic import intrinsic_anchor
-
     company = get_object_or_404(Company, ticker=ticker.upper())
     fact = intrinsic_anchor(company)
     if fact is None or fact.fair_value is None:
@@ -40,8 +39,12 @@ def intrinsic_value(request, ticker: str = TickerPath):
             404,
             f"sin ancla intrínseca para {company.ticker}: ejecuta fetch_intrinsic_anchors",
         )
+    return _intrinsic_out(fact)
+
+
+def _intrinsic_out(fact: ValuationFact) -> IntrinsicOut:
     return IntrinsicOut(
-        ticker=company.ticker,
+        ticker=fact.company.ticker,
         period_end=str(fact.period_end),
         model_used=fact.model_used,
         fair_value=float(fact.fair_value),
@@ -60,6 +63,21 @@ def intrinsic_value(request, ticker: str = TickerPath):
         ),
         warnings=fact.warnings or [],
     )
+
+
+@router.post("/companies/{ticker}/recalc-anchor", response=IntrinsicOut)
+def recalc_anchor(request, ticker: str = TickerPath):
+    """Recálculo FORZADO del ancla (dossier táctico): mismo cómputo, fila congelada."""
+    from apps.fundamentals.services import intrinsic as intrinsic_svc
+
+    company = get_object_or_404(Company, ticker=ticker.upper())
+    try:
+        fact = intrinsic_svc.recalc_anchor(company.ticker)
+    except ValueError as exc:
+        raise HttpError(404, str(exc)) from None
+    if fact is None or fact.fair_value is None:
+        raise HttpError(409, f"recálculo falló para {company.ticker}: sin estados suficientes")
+    return _intrinsic_out(fact)
 
 
 @router.get("/tactics/watched-companies", response=list[str])

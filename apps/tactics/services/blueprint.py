@@ -105,6 +105,51 @@ def heat_used() -> Decimal:
     )
 
 
+class BlueprintError(Exception):
+    """Fallo controlado del dossier táctico; mensaje seguro para UI."""
+
+
+def ensure_blueprint(ticker: str) -> TradeBlueprint | None:
+    """Póliza por-ticker del dossier: genera (o devuelve) la del veredicto BUY
+    vigente. Misma generate_blueprint (lock, heat, ATR congelado); los
+    abortos de la protección del capital devuelven None y quedan auditados.
+    """
+    symbol = ticker.strip().upper()
+    company = Company.objects.filter(ticker=symbol).first()
+    if company is None:
+        raise BlueprintError(f"ticker no ingerido: {symbol}")
+    outcome = (
+        VerdictOutcome.objects.filter(
+            verdict__company=company,
+            verdict__verdict__in=BUY_LEVELS,
+            thesis_state=VerdictOutcome.ThesisState.VIGENTE,
+        )
+        .select_related("verdict__company")
+        .order_by("-created_at")
+        .first()
+    )
+    if outcome is None:
+        raise BlueprintError(f"{symbol}: sin veredicto de compra vigente")
+    existing = TradeBlueprint.objects.filter(outcome=outcome).first()
+    if existing is not None:
+        return existing
+    return generate_blueprint(outcome)
+
+
+def last_abort_reason(ticker: str) -> str | None:
+    """Por qué NO hay póliza: el último aborto táctico auditado del ticker."""
+    return (
+        SystemEvent.objects.filter(
+            kind=SystemEvent.Kind.TACTICS,
+            company__ticker=ticker.strip().upper(),
+            dedup_key__contains=":ABORT:",
+        )
+        .order_by("-created_at")
+        .values_list("message", flat=True)
+        .first()
+    )
+
+
 def _fingerprint(parts: dict[str, Any]) -> str:
     """Huella causal coarsenada (±0.1): mismo mundo, mismo dedup_key."""
     canonical = json.dumps(parts, sort_keys=True, default=str)

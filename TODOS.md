@@ -203,6 +203,26 @@ diagnóstico en sec.py, coerción en atr()). El inventario condicional queda en 
   capturado.
 - Gates: 1137 tests (+2) · ty/ruff/format limpios.
 
+## 40. Dossier Táctico en el Admin (Fase T) — [COMPLETADA Y SELLADA]
+- Motivo: DT (veredicto BUY) sin póliza ni explicación — el aborto táctico era
+  silencioso para el operador. Ahora el porqué de NO comprar es contenido de
+  primera clase (banner ERROR/WARNING en el dossier, nunca silencio).
+- T-1 servicios: `ensure_blueprint(ticker)` (vía por-ticker del motor batch,
+  misma generate_blueprint: lock, heat, ATR congelado) + `last_abort_reason()`
+  + `recalc_anchor()` (recálculo FORZADO por ticker, fila congelada, review F59).
+- T-2 endpoints: `POST /companies/{ticker}/trade-blueprint` (409 con el motivo
+  del aborto) y `POST /companies/{ticker}/recalc-anchor`.
+- T-3 pantallas NERV: `/admin/polizas/` (libro de pólizas + barra de heat) y
+  `/admin/tactica/empresa/<ticker>/` (dossier completo: póliza con SL/TP/OCO
+  copiable, propuesta F40, ancla con upside, calor de cartera, libro de
+  eventos tácticos). Acciones POST nativas del admin: recalcular ancla y
+  generar póliza (con messages del framework).
+- T-4 botones: EVALUAR (celda veredicto → `📐 BLUEPRINT ↗` solo para niveles
+  de compra), Panorama (`📐 TÁCTICA ↗` siempre), Panel de mando (`Pólizas`).
+- Verificado en vivo: POST blueprint DT → 409 "sin veredicto de compra
+  vigente" (su outcome está CUMPLIDA — honestidad doctrinal, no silencio).
+- Gates: 1186 passed (+20, tests/test_tactics_dossier.py) · ty/ruff/format limpios.
+
 ## 39. Renombrado de Workflows n8n por Orden de Ejecución — [COMPLETADA Y SELLADA]
 - Los 12 workflows renombrados al esquema `NN · Horario · Nombre` (orden
   temporal real): 01 L-V 10:00 Ingesta · 02 L-V 10:30 Radar · 03 L-V 11:00

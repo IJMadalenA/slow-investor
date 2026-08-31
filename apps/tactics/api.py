@@ -78,6 +78,24 @@ def blueprints(request) -> list[BlueprintOut]:
     return [_to_out(bp, equity_source) for bp in rows]
 
 
+@router.post("/companies/{ticker}/trade-blueprint", response=BlueprintOut)
+def generate_trade_blueprint(request, ticker: str) -> BlueprintOut:
+    """Genera (o devuelve) la póliza del veredicto BUY vigente (dossier táctico).
+
+    409 con el motivo cuando la protección del capital aborta: sin margen de
+    seguridad, sin ancla, sin precios... jamás silencio.
+    """
+    try:
+        bp = blueprint_svc.ensure_blueprint(ticker)
+    except blueprint_svc.BlueprintError as exc:
+        raise HttpError(409, str(exc)) from None
+    if bp is None:
+        reason = blueprint_svc.last_abort_reason(ticker) or "generación abortada"
+        raise HttpError(409, reason)
+    _, equity_source = blueprint_svc.equity_base()
+    return _to_out(bp, equity_source)
+
+
 @router.get("/companies/{ticker}/trade-blueprint", response=BlueprintOut)
 def trade_blueprint(request, ticker: str) -> BlueprintOut:
     """El blueprint del veredicto vigente de un ticker, o 404 sin operación."""

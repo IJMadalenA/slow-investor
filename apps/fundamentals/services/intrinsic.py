@@ -321,6 +321,25 @@ def upsert_valuation_fact(company: Any, *, force: bool = False) -> ValuationFact
     return fact
 
 
+def recalc_anchor(ticker: str) -> ValuationFact | None:
+    """Recalcula FORZADO la ancla de un ticker (dossier táctico).
+
+    Vía por-ticker del batch: sin período común intenta una ingesta de
+    statements antes de rendirse. El recálculo parte de la fila congelada
+    (upsert force=True, review F59): None = sin estados suficientes.
+    """
+    from apps.filings.models import Company
+
+    symbol = ticker.strip().upper()
+    company = Company.objects.filter(ticker=symbol).first()
+    if company is None:
+        raise ValueError(f"ticker no ingerido: {symbol}")
+    if _latest_common_period(company) is None:
+        for statement_type in ("income", "balance", "cash"):
+            ingest_statements(company.ticker, statement_type, period="annual")
+    return upsert_valuation_fact(company, force=True)
+
+
 def watched_companies() -> Any:
     """Universo vigilado: veredictos, cola de descubrimiento y posiciones activas."""
     from apps.portfolio.models import Position

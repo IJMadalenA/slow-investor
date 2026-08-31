@@ -9,8 +9,12 @@ from config.admin_views import (
     evaluate_view,
     monitor_view,
     performance_view,
+    polizas_view,
     radar_view,
     supply_chain_view,
+    tactica_generate,
+    tactica_recalc,
+    tactica_view,
     whales_overview,
 )
 from config.api import api
@@ -35,6 +39,22 @@ urlpatterns = [
         "admin/panorama/empresa/<str:ticker>/",
         admin.site.admin_view(company_detail),
         name="panorama_company",
+    ),
+    path("admin/polizas/", admin.site.admin_view(polizas_view), name="admin_polizas"),
+    path(
+        "admin/tactica/empresa/<str:ticker>/",
+        admin.site.admin_view(tactica_view),
+        name="tactica_company",
+    ),
+    path(
+        "admin/tactica/empresa/<str:ticker>/recalcular/",
+        admin.site.admin_view(tactica_recalc),  # ty: ignore[invalid-argument-type]
+        name="tactica_recalc",
+    ),
+    path(
+        "admin/tactica/empresa/<str:ticker>/generar/",
+        admin.site.admin_view(tactica_generate),  # ty: ignore[invalid-argument-type]
+        name="tactica_generate",
     ),
     path("admin/", admin.site.urls),
     path("health", health),

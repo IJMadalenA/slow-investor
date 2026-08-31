@@ -1,0 +1,215 @@
+{% extends "admin/base_site.html" %}
+
+{% load i18n unfold %}
+
+{% block content %}
+    {% component "unfold/components/container.html" %}
+        <style>
+            .dossier-banner {
+                font-family: var(--font-mono);
+                font-size: 0.82rem;
+                letter-spacing: 0.08em;
+                text-transform: uppercase;
+                padding: 1rem 1.25rem;
+                margin-bottom: 1.25rem;
+                border-left: 5px solid;
+                background: rgba(0, 0, 0, 0.35);
+            }
+            .dossier-banner--error { border-color: var(--alert-red, #FF3030); color: var(--alert-red, #FF3030); }
+            .dossier-banner--warning { border-color: var(--nerv-orange, #FF9900); color: var(--nerv-orange, #FF9900); }
+            .dossier-banner--ok { border-color: var(--data-green, #50FF50); color: var(--data-green, #50FF50); }
+            .dossier-kv { font-family: var(--font-mono); font-size: 0.78rem; }
+            .dossier-kv b { color: var(--steel, #D8D8D0); }
+            .dossier-grid {
+                display: grid;
+                grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+                gap: 1rem;
+                margin-bottom: 1.5rem;
+            }
+            .dossier-price { font-family: var(--font-mono); font-size: 1.35rem; color: var(--data-green, #50FF50); }
+            .dossier-price--sl { color: var(--alert-red, #FF3030); }
+            .dossier-price--tp { color: var(--wire-cyan, #20F0FF); }
+            .dossier-oco {
+                font-family: var(--font-mono);
+                font-size: 0.72rem;
+                background: rgba(0, 0, 0, 0.4);
+                border: 1px solid var(--nerv-dark-gray, #1A1A1A);
+                padding: 0.75rem 1rem;
+                white-space: pre;
+                overflow-x: auto;
+                color: var(--steel, #D8D8D0);
+            }
+            .dossier-btn {
+                display: inline-block;
+                font-family: var(--font-mono);
+                font-size: 0.72rem;
+                letter-spacing: 0.12em;
+                text-transform: uppercase;
+                padding: 0.55rem 1.1rem;
+                border: 1px solid var(--nerv-orange, #FF9900);
+                color: var(--nerv-orange, #FF9900);
+                background: transparent;
+                cursor: pointer;
+            }
+            .dossier-btn:hover { background: var(--nerv-orange, #FF9900); color: #111; }
+            .dossier-btn--cyan { border-color: var(--wire-cyan, #20F0FF); color: var(--wire-cyan, #20F0FF); }
+            .dossier-btn--cyan:hover { background: var(--wire-cyan, #20F0FF); color: #111; }
+            .dossier-events li { font-family: var(--font-mono); font-size: 0.72rem; color: var(--steel, #D8D8D0); }
+        </style>
+
+        <article class="nerv-pilot mb-6">
+            <header class="nerv-pilot__head">
+                <div class="cam-plate {% if bp is None and verdict and 'SELL' in verdict.verdict %}cam-plate--red{% endif %}">
+                    <div class="cam-plate__body">
+                        <span class="cam-meta">TACTICAL DOSSIER // {{ company.exchange|default:"—" }}</span>
+                        <span class="cam-title">{{ ticker }}</span>
+                        <span class="cam-detail">{{ company.name|default:"empresa" }}</span>
+                    </div>
+                </div>
+                <div class="flex flex-col items-end gap-2">
+                    {% if verdict and verdict.verdict %}
+                        <span class="nerv-stamp nerv-stamp--sm {% if 'BUY' in verdict.verdict and 'SELL' not in verdict.verdict %}nerv-stamp--approved{% elif 'SELL' in verdict.verdict or 'TOXIC' in verdict.verdict %}nerv-stamp--refused{% else %}nerv-stamp--pending{% endif %}">{{ verdict.verdict }}</span>
+                    {% endif %}
+                    <a href="/admin/panorama/empresa/{{ ticker }}/" class="font-mono text-xs" style="color: var(--wire-cyan, #20F0FF);">PANORAMA ↗</a>
+                </div>
+            </header>
+            <div class="p-4 font-mono text-xs" style="color: var(--steel, #D8D8D0);">
+                TESIS {{ thesis_state }} · CIERRE {% if anchor_close %}${{ anchor_close|floatformat:"2" }}{% else %}—{% endif %}
+                {% if anchor_upside is not None %} · UPSIDE <b>{% if anchor_upside >= 0 %}+{{ anchor_upside|floatformat:"1" }}%{% else %}{{ anchor_upside|floatformat:"1" }}%{% endif %}</b>{% endif %}
+            </div>
+        </article>
+
+        {% if banner %}
+            <div class="dossier-banner dossier-banner--{{ banner.kind }}">
+                {% if banner.kind == 'error' %}⚠ ERROR // {% else %}△ WARNING // {% endif %}{{ banner.text }}
+            </div>
+        {% elif bp %}
+            <div class="dossier-banner dossier-banner--ok">✓ PÓLIZA OPERATIVA — RIESGO DEFINIDO ANTES DE ENTRAR</div>
+        {% endif %}
+
+        <div class="dossier-grid">
+            <section class="nerv-panel">
+                <header class="nerv-panel__header">
+                    <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                    <h2 class="nerv-panel__title">PÓLIZA DE RIESGO</h2>
+                    <span class="nerv-panel__meta">{% if bp %}{{ bp.status }}{% if bp.order_status %} · ORDEN {{ bp.order_status }}{% endif %}{% else %}SIN PÓLIZA{% endif %}</span>
+                </header>
+                <div class="p-4">
+                    {% if bp %}
+                        <div class="dossier-grid" style="margin-bottom: 0.75rem;">
+                            <div>
+                                <p class="text-xs text-font-subtle font-mono">ENTRADA (LIMIT · {{ bp.entry_tif }})</p>
+                                <p class="dossier-price">${{ bp.entry_price|floatformat:"2" }} <span class="text-xs text-font-subtle">× {{ bp.shares }} sh</span></p>
+                            </div>
+                            <div>
+                                <p class="text-xs text-font-subtle font-mono">STOP LOSS (STOP · {{ bp.oco_tif }})</p>
+                                <p class="dossier-price dossier-price--sl">${{ bp.sl_price|floatformat:"2" }}</p>
+                            </div>
+                            <div>
+                                <p class="text-xs text-font-subtle font-mono">TAKE PROFIT (LIMIT · techo fair value)</p>
+                                <p class="dossier-price dossier-price--tp">${{ bp.tp_price|floatformat:"2" }}</p>
+                            </div>
+                        </div>
+                        <ul class="dossier-kv space-y-1">
+                            <li><b>ATR{{ bp.atr_period }}</b>: {{ bp.atr_value|floatformat:"2" }} ({{ bp.atr_multiple }}×)</li>
+                            <li><b>Distancia al stop</b>: ${{ bp.stop_distance|floatformat:"2" }} · <b>Riesgo</b>: ${{ bp.capital_at_risk|floatformat:"2" }} ({{ bp.risk_pct }}%)</li>
+                            <li><b>Valor de posición</b>: ${{ bp.position_value|floatformat:"2" }}</li>
+                            <li><b>Ancla del techo</b>: ${{ bp.fair_value_price|floatformat:"2" }}</li>
+                            <li><b>Equity base</b>: ${{ bp.equity_value|floatformat:"2" }}</li>
+                        </ul>
+                        <p class="text-xs text-font-subtle font-mono mt-3 mb-1">ESPECIFICACIÓN OCO (copiable)</p>
+                        <pre class="dossier-oco">{{ oco_spec }}</pre>
+                    {% else %}
+                        <p class="text-font-subtle">
+                            No existe póliza para el veredicto vigente. El motivo, si lo hay,
+                            está en el banner superior y en el libro de eventos.
+                        </p>
+                        {% if verdict and 'BUY' in verdict.verdict and 'SELL' not in verdict.verdict %}
+                            <form method="post" action="{% url 'tactica_generate' ticker %}" class="mt-3">
+                                {% csrf_token %}
+                                <button type="submit" class="dossier-btn dossier-btn--cyan">📐 GENERAR PÓLIZA</button>
+                            </form>
+                        {% endif %}
+                    {% endif %}
+                </div>
+            </section>
+
+            <section class="nerv-panel">
+                <header class="nerv-panel__header">
+                    <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                    <h2 class="nerv-panel__title">ANCLA INTRÍNSECA</h2>
+                    <span class="nerv-panel__meta">{% if anchor %}{{ anchor.model_used|upper }} · {{ anchor.period_end }}{% else %}SIN ANCLA{% endif %}</span>
+                </header>
+                <div class="p-4">
+                    {% if anchor %}
+                        <ul class="dossier-kv space-y-1">
+                            <li><b>Fair value</b>: {% if anchor_fair %}${{ anchor_fair|floatformat:"2" }}{% else %}—{% endif %} {% if anchor_upside is not None %}(upside {{ anchor_upside|floatformat:"1" }}%){% endif %}</li>
+                            <li><b>DCF</b>: {% if anchor.dcf_value %}${{ anchor.dcf_value|floatformat:"2" }}{% else %}—{% endif %} · <b>Graham</b>: {% if anchor.graham_value %}${{ anchor.graham_value|floatformat:"2" }}{% else %}—{% endif %}</li>
+                            <li><b>FCF</b>: {{ anchor.fcf|default:"—" }} · <b>Deuda neta</b>: {{ anchor.net_debt|default:"—" }}</li>
+                        </ul>
+                        {% for w in anchor.warnings %}<p class="text-orange-700 text-xs mt-1">△ {{ w }}</p>{% endfor %}
+                    {% else %}
+                        <p class="text-font-subtle">Sin ancla computada (o obsoleta &gt; 540 días): el motor táctico aborta sin ella.</p>
+                    {% endif %}
+                    <form method="post" action="{% url 'tactica_recalc' ticker %}" class="mt-3">
+                        {% csrf_token %}
+                        <button type="submit" class="dossier-btn">⟳ RECALCULAR ANCLA</button>
+                    </form>
+                </div>
+            </section>
+
+            <section class="nerv-panel">
+                <header class="nerv-panel__header">
+                    <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                    <h2 class="nerv-panel__title">PROPUESTA DE SIZING</h2>
+                    <span class="nerv-panel__meta">{% if proposal %}{{ proposal.action }}{% else %}—{% endif %}</span>
+                </header>
+                <div class="p-4">
+                    {% if proposal %}
+                        <ul class="dossier-kv space-y-1">
+                            <li><b>Acción</b>: {{ proposal.action }}</li>
+                            <li><b>Peso actual</b>: {{ proposal.current_weight_pct }}% · <b>Cap del nivel</b>: {{ proposal.max_weight_pct }}%</li>
+                            <li><b>Sugerido</b>: {{ proposal.suggested_weight_pct }}%</li>
+                            <li><b>Hit-rate del nivel</b>: {% if proposal.hit_rate_level %}{{ proposal.hit_rate_level }}% ({{ proposal.level_samples }} muestras){% else %}sin muestras aún{% endif %}</li>
+                        </ul>
+                        {% for w in proposal.warnings %}<p class="text-orange-700 text-xs mt-1">△ {{ w }}</p>{% endfor %}
+                    {% else %}
+                        <p class="text-font-subtle">Sin veredictos registrados: sin propuesta.</p>
+                    {% endif %}
+                </div>
+            </section>
+
+            <section class="nerv-panel">
+                <header class="nerv-panel__header">
+                    <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                    <h2 class="nerv-panel__title">CALOR DE CARTERA</h2>
+                    <span class="nerv-panel__meta">{% if heat_pct > 6 %}SATURADO{% else %}NOMINAL{% endif %}</span>
+                </header>
+                <div class="p-4">
+                    <ul class="dossier-kv space-y-1">
+                        <li><b>Riesgo abierto</b>: ${{ heat|floatformat:"2" }} ({{ heat_pct }}% del equity)</li>
+                        <li><b>Techo de cartera</b>: {{ heat_max }}%</li>
+                        <li><b>Equity base</b>: ${{ equity|floatformat:"2" }} vía {{ equity_source }}</li>
+                    </ul>
+                </div>
+            </section>
+        </div>
+
+        <section class="nerv-panel mb-6">
+            <header class="nerv-panel__header">
+                <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                <h2 class="nerv-panel__title">LIBRO DE EVENTOS TÁCTICOS</h2>
+                <span class="nerv-panel__meta">{{ events|length }} RECIENTES</span>
+            </header>
+            <div class="p-4">
+                {% if events %}
+                    <ul class="dossier-events space-y-1">
+                        {% for e in events %}<li>[{{ e.created_at|date:"Y-m-d H:i" }}] {{ e.message }}</li>{% endfor %}
+                    </ul>
+                {% else %}
+                    <p class="text-font-subtle">Sin eventos tácticos aún para este ticker.</p>
+                {% endif %}
+            </div>
+        </section>
+    {% endcomponent %}
+{% endblock %}

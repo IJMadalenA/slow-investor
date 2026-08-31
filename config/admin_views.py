@@ -11,18 +11,22 @@ si la portada pesa, cachear el payload 5-15 min con django cache.
 
 from __future__ import annotations
 
+import json
 import logging
 import math
 from datetime import date
 from typing import Any
 
-from django.contrib import admin
+from django.contrib import admin, messages
 from django.db.models import Count, Exists, Max, OuterRef, Q
 from django.http import HttpRequest, HttpResponse
-from django.shortcuts import get_object_or_404, render
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import format_html
+from django.views.decorators.http import require_POST
 
+from apps.core.models import SystemEvent
 from apps.core.services.evaluation import EvaluationError, StructuralBlockError, evaluate_now
 from apps.core.services.weekly_report import build_weekly_report
 from apps.filings.models import Company, Filing
@@ -1352,3 +1356,209 @@ def whales_overview(request: HttpRequest) -> HttpResponse:
             relevant=relevant,
         ),
     )
+
+
+# --- Dossier táctico (Fase T): pólizas Risk-First visibles para el operador --
+
+
+def _fmt_money(value: Any) -> str:
+    return "—" if value is None else f"${float(value):,.2f}"
+
+
+def polizas_view(request: HttpRequest) -> HttpResponse:
+    """Índice de pólizas tácticas: el libro de órdenes del sistema."""
+
+    from apps.tactics.models import TradeBlueprint
+    from apps.tactics.services.blueprint import equity_base, heat_used
+    from apps.tactics.services.sizing import PORTFOLIO_HEAT_MAX_PCT
+
+    rows = []
+    for bp in TradeBlueprint.objects.select_related("outcome__verdict__company").order_by(
+        "-created_at"
+    )[:200]:
+        company = bp.outcome.verdict.company
+        rows.append(
+            {
+                "ticker": company.ticker,
+                "company_name": company.name or company.ticker,
+                "verdict": bp.outcome.verdict.verdict,
+                "status": bp.status,
+                "order_status": bp.order_status or "—",
+                "entry_price": bp.entry_price,
+                "sl_price": bp.sl_price,
+                "tp_price": bp.tp_price,
+                "capital_at_risk": bp.capital_at_risk,
+                "is_stale": bp.status == TradeBlueprint.Status.STALE,
+                "url": reverse("tactica_company", args=[company.ticker]),
+            }
+        )
+    equity, equity_source = equity_base()
+    heat = heat_used()
+    heat_pct = float(heat) / float(equity) * 100 if equity > 0 else 0.0
+    return render(
+        request,
+        "admin/polizas.html",
+        _ctx(
+            request,
+            title="Pólizas 戦術",
+            polizas=rows,
+            heat=heat,
+            equity=equity,
+            equity_source=equity_source,
+            heat_max=PORTFOLIO_HEAT_MAX_PCT,
+            heat_pct=round(heat_pct, 2),
+            heat_over=heat_pct > float(PORTFOLIO_HEAT_MAX_PCT),
+        ),
+    )
+
+
+def tactica_view(request: HttpRequest, ticker: str) -> HttpResponse:
+    """Dossier táctico completo de un ticker: póliza, propuesta, ancla, calor y
+    eventos. El porqué de NO comprar es contenido de primera clase (jamás silencio).
+    """
+    from apps.fundamentals.services.intrinsic import intrinsic_anchor
+    from apps.market.services.prices import latest_price
+    from apps.portfolio.services.proposal import position_proposal
+    from apps.supply_chain.models import VerdictOutcome
+    from apps.supply_chain.services.verdict_store import latest_verdict
+    from apps.tactics.models import TradeBlueprint
+    from apps.tactics.services.blueprint import equity_base, heat_used, last_abort_reason
+    from apps.tactics.services.sizing import PORTFOLIO_HEAT_MAX_PCT
+
+    symbol = ticker.strip().upper()
+    company = get_object_or_404(Company, ticker=symbol)
+    outcome = (
+        VerdictOutcome.objects.filter(verdict__company=company)
+        .select_related("verdict")
+        .order_by("-created_at")
+        .first()
+    )
+    bp = (
+        TradeBlueprint.objects.filter(outcome__verdict__company=company)
+        .select_related("outcome__verdict")
+        .order_by("-created_at")
+        .first()
+    )
+    anchor = intrinsic_anchor(company)
+    row = latest_price(symbol)
+    close = float(row.close) if row is not None and row.close else None
+    fair = float(anchor.fair_value) if anchor is not None and anchor.fair_value else None
+    upside = (fair - close) / close * 100 if fair is not None and close else None
+
+    try:
+        proposal = position_proposal(symbol)
+    except ValueError:
+        proposal = None
+
+    abort_reason = None if bp is not None else last_abort_reason(symbol)
+
+    banner = None
+    if bp is None and abort_reason:
+        banner = {"kind": "error", "text": abort_reason}
+    elif bp is None and outcome is None:
+        banner = {"kind": "error", "text": f"{symbol}: sin veredicto de compra vigente."}
+    elif bp is None and fair is not None and close is not None and fair < close:
+        banner = {
+            "kind": "warning",
+            "text": (
+                f"PRECIO SOBRE EL ANCLA — fair value ${fair:,.2f} < cierre ${close:,.2f} "
+                f"(upside {upside:+.1f}%). Sin margen de seguridad no hay póliza: "
+                "empresa correcta, precio incorrecto."
+            ),
+        }
+    elif bp is not None and bp.status == TradeBlueprint.Status.STALE:
+        banner = {
+            "kind": "warning",
+            "text": "Póliza STALE — la tesis dejó de estar vigente; no operar.",
+        }
+
+    events = list(
+        SystemEvent.objects.filter(kind=SystemEvent.Kind.TACTICS, company=company)
+        .order_by("-created_at")[:8]
+        .values("created_at", "message")
+    )
+
+    equity, equity_source = equity_base()
+    heat = heat_used()
+    heat_pct = float(heat) / float(equity) * 100 if equity > 0 else 0.0
+
+    oco_spec = None
+    if bp is not None:
+        oco_spec = json.dumps(bp.oco_spec, indent=2)
+
+    return render(
+        request,
+        "admin/tactica.html",
+        _ctx(
+            request,
+            title=f"Táctica {symbol}",
+            ticker=symbol,
+            company=company,
+            verdict=bp.outcome.verdict
+            if bp is not None
+            else (outcome.verdict if outcome else latest_verdict(symbol)),
+            thesis_state=outcome.thesis_state if outcome else "—",
+            bp=bp,
+            bp_stale=bp is not None and bp.status == TradeBlueprint.Status.STALE,
+            oco_spec=oco_spec,
+            proposal=proposal,
+            anchor=anchor,
+            anchor_fair=fair,
+            anchor_close=close,
+            anchor_upside=upside,
+            banner=banner,
+            abort_reason=abort_reason,
+            events=events,
+            equity=equity,
+            equity_source=equity_source,
+            heat=heat,
+            heat_pct=round(heat_pct, 2),
+            heat_max=PORTFOLIO_HEAT_MAX_PCT,
+            fmt_money=_fmt_money,
+        ),
+    )
+
+
+@require_POST  # ty: ignore[invalid-argument-type]
+def tactica_recalc(request: HttpRequest, ticker: str) -> HttpResponse:
+    """Recalcula FORZADO el ancla del ticker y vuelve al dossier."""
+    from apps.fundamentals.services.intrinsic import recalc_anchor
+
+    symbol = ticker.strip().upper()
+    try:
+        fact = recalc_anchor(symbol)
+    except ValueError as exc:
+        messages.error(request, f"ERR // {exc}")
+    else:
+        if fact is None or not fact.fair_value:
+            messages.error(
+                request, f"ERR // recálculo falló para {symbol}: sin estados suficientes"
+            )
+        else:
+            messages.success(
+                request,
+                f"ANCLA RECALCULADA // {symbol}: fair value ${fact.fair_value} ({fact.model_used})",
+            )
+    return redirect("tactica_company", ticker=symbol)
+
+
+@require_POST  # ty: ignore[invalid-argument-type]
+def tactica_generate(request: HttpRequest, ticker: str) -> HttpResponse:
+    """Genera (o devuelve) la póliza del ticker y vuelve al dossier."""
+    from apps.tactics.services import blueprint as bp_svc
+
+    symbol = ticker.strip().upper()
+    try:
+        bp = bp_svc.ensure_blueprint(symbol)
+    except bp_svc.BlueprintError as exc:
+        messages.error(request, f"ERR // {exc}")
+    else:
+        if bp is None:
+            reason = bp_svc.last_abort_reason(symbol) or "generación abortada"
+            messages.error(request, f"ERR // {reason}")
+        else:
+            messages.success(
+                request,
+                f"PÓLIZA GENERADA // {symbol}: SL {bp.sl_price} · TP {bp.tp_price}",
+            )
+    return redirect("tactica_company", ticker=symbol)

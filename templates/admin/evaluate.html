@@ -597,6 +597,9 @@
                         {% if not replay and result.duration_ms %}<span>DURACIÓN · {{ result.duration_ms }}ms</span>{% endif %}
                         <span>MODULES · {{ result.modules|length }}/3 REPORTED</span>
                         <a href="/admin/panorama/empresa/{{ result.ticker }}/" style="color: var(--nerv-cyan);">PANORAMA ↗</a>
+                        {% if verdict_theme != 'sell' %}
+                            <a href="/admin/tactica/empresa/{{ result.ticker }}/" style="color: var(--nerv-orange);">📐 BLUEPRINT ↗</a>
+                        {% endif %}
                     </div>
                     {% if replay %}
                         <p class="magi-verdict__rationale">{{ result.rationale }}</p>
