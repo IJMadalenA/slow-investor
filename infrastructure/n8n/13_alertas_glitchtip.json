@@ -1,0 +1,64 @@
+{
+  "name": "13 - Alertas GlitchTip",
+  "description": "Slow Investor · ver TODOS.md §35 y docs/manual-operador.md · relay GlitchTip → Telegram (autopsia de código), webhook interno",
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "4akp3N42xDOWxbS2"
+  },
+  "nodes": [
+    {
+      "name": "Webhook GlitchTip",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "glitchtip-alert",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "gPSHRwrp5Uh1ZJ1S-node-1"
+    },
+    {
+      "name": "Alerta Telegram",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.telegram.org/bot{{ $env.TELEGRAM_BOT_TOKEN }}/sendMessage",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ chat_id: String($env.TELEGRAM_CHAT_ID), text: '🩸 GLITCHTIP [' + ($json.project_name || 'django') + '] ' + ($json.event?.title || 'evento sin título') }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "onError": "continueRegularOutput",
+      "id": "gPSHRwrp5Uh1ZJ1S-node-2"
+    }
+  ],
+  "connections": {
+    "Webhook GlitchTip": {
+      "main": [
+        [
+          {
+            "node": "Alerta Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "meta": {
+    "slow-investor-id": "gPSHRwrp5Uh1ZJ1S"
+  }
+}

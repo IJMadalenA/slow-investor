@@ -63,7 +63,8 @@
     }
   },
   "settings": {
-    "executionOrder": "v1"
+    "executionOrder": "v1",
+    "errorWorkflow": "4akp3N42xDOWxbS2"
   },
   "active": false
 }

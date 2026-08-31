@@ -203,6 +203,28 @@ diagnóstico en sec.py, coerción en atr()). El inventario condicional queda en 
   capturado.
 - Gates: 1137 tests (+2) · ty/ruff/format limpios.
 
+## 37. Observabilidad — Fase 2: GlitchTip + Panel de Mando — [COMPLETADA Y SELLADA]
+- Stack GlitchTip (db/redis/web/worker) en `docker-compose.observability.yml`,
+  project name `slow-investor-observability`, volúmenes anclados por nombre real
+  (Kuma conserva su config). Puerto host **8604** (8080 ocupado por otro stack
+  del host). `SECRET_KEY` correcta para GlitchTip v6.
+- Django: `sentry-sdk` con doctrina DSN-opcional (`SENTRY_DSN` en `.env`;
+  sin DSN el sistema no reporta; `traces_sample_rate=0`).
+- Panel de Mando en el índice del admin (Kuma, GlitchTip, n8n, Teable) +
+  test de render.
+- **Workflow n8n 13 - Alertas GlitchTip**: webhook `POST /glitchtip-alert`
+  → Telegram vía `$env.TELEGRAM_BOT_TOKEN/CHAT_ID` del contenedor (sin
+  credencial n8n), `onError: continueRegularOutput` (el fallo del envío jamás
+  rompe la recepción). Webhook verificado en vivo: ejecución success.
+- **Auditoría de los 11 workflows n8n**: los 6 legacy (1/5/6/7/8/9) sin
+  Error Handler → `errorWorkflow` aplicado a TODOS (10/11/12/13/99 + 6 legacy);
+  y desalineación draft/activeVersion (crons refinados sin publicar: la lección
+  del activeVersion de nuevo) → drafts publicados. Horario escalonado final:
+  10:00 ingesta · 10:30 radar · 11:00 scoring · 14:00 daily · 14:30 recheck ·
+  lunes 16:00 weekly · miércoles 22:00 prudencia · domingo 19:30 discovery.
+- Exports sincronizados (11 JSONs) + tests estructurales (set, centinela
+  global, relay GlitchTip). Gates: 1142 tests (+1) · ty/ruff/format limpios.
+
 ## 3. Capa normalizada FMP/Polygon — [OPEN]
 
 - **What:** Métricas cross-company estandarizadas (normalización fuera de XBRL crudo).

@@ -42,8 +42,8 @@ def test_no_legacy_node_api_in_code_nodes(workflows) -> None:
 
 
 def test_committed_workflows(workflows) -> None:
-    """Entrega al orquestador (§35): 6 activos originales (n8n_workflows/) +
-    4 de orquestación (infrastructure/n8n/); los legacy viven en
+    """Fase 2 observabilidad: 6 legacy (n8n_workflows/) + 5 de orquestación
+    y observabilidad (infrastructure/n8n/); los legacy archivados viven en
     n8n_workflows/legacy/ y no pasan por estos guards."""
     names = {name for name, _ in workflows}
     assert names == {
@@ -56,17 +56,35 @@ def test_committed_workflows(workflows) -> None:
         "10_monitor_prudencia.json",
         "11_valor_tactica.json",
         "12_descubrimiento.json",
+        "13_alertas_glitchtip.json",
         "99_error_handler.json",
     }
 
 
-def test_orchestration_workflows_chain_error_handler() -> None:
-    """Los 3 operativos apuntan al Error Handler compartido (WF 99)."""
-    for name in ("10_monitor_prudencia.json", "11_valor_tactica.json", "12_descubrimiento.json"):
-        wf = json.loads((ORCHESTRATION_DIR / name).read_text())
-        assert wf["settings"].get("errorWorkflow") == "4akp3N42xDOWxbS2", (
+def test_all_orchestration_workflows_chain_error_handler(workflows) -> None:
+    """Los 10 workflows activos apuntan al Error Handler compartido (WF 99);
+    solo el propio 99 (es el handler) queda fuera."""
+    for name, data in workflows:
+        if name == "99_error_handler.json":
+            assert "errorWorkflow" not in data["settings"]
+            continue
+        assert data["settings"].get("errorWorkflow") == "4akp3N42xDOWxbS2", (
             f"{name}: sin Error Handler compartido"
         )
+
+
+def test_glitchtip_relay_uses_env_credentials_and_never_blocks_reception() -> None:
+    """Fase 2 observabilidad: el relay GlitchTip → Telegram usa las variables
+    de entorno del contenedor n8n (sin credencial Telegram montada) y el fallo
+    del envío jamás rompe la recepción del webhook (onError continue)."""
+    wf = json.loads((ORCHESTRATION_DIR / "13_alertas_glitchtip.json").read_text())
+    webhook = next(n for n in wf["nodes"] if n["type"] == "n8n-nodes-base.webhook")
+    assert webhook["parameters"]["httpMethod"] == "POST"
+    assert webhook["parameters"]["path"] == "glitchtip-alert"
+    telegram = next(n for n in wf["nodes"] if n["type"] == "n8n-nodes-base.httpRequest")
+    assert "$env.TELEGRAM_BOT_TOKEN" in telegram["parameters"]["url"]
+    assert "$env.TELEGRAM_CHAT_ID" in telegram["parameters"]["jsonBody"]
+    assert telegram.get("onError") == "continueRegularOutput"
 
 
 def test_valor_tactica_causal_chain() -> None:
