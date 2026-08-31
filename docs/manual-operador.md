@@ -200,6 +200,17 @@ GET /portfolio/stress                      # estrés de cartera
 POST /nlp/radar-scan                       # radar semántico V2 completo (2-4 min):
                                            # universo → RSS Yahoo → 48h → FinBERT.
                                            # El WF 5 de n8n solo dispara este POST.
+## MCP de GlitchTip (IA)
+
+GlitchTip expone su MCP en `http://localhost:8604/mcp` (17 herramientas:
+issues, eventos, performance, alertas, monitores). Instalado SOLO en este
+proyecto vía `opencode.json` (servidor `glitchtip`, tipo remote). Auth por
+OAuth 2.0: opencode abre el navegador en el primer uso (`opencode mcp auth
+glitchtip` para forzarlo); login con el usuario de GlitchTip. El compose
+publica `GLITCHTIP_ENABLE_MCP: "True"` y `GLITCHTIP_DOMAIN:
+"http://localhost:8604"` — sin el dominio, el discovery OAuth anuncia URLs
+internas del contenedor y el flujo desde el host no puede completarse.
+
 ## Nomenclatura de workflows n8n (orden de ejecución)
 
 | # | Workflow | Ejecución |

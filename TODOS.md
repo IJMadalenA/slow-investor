@@ -203,6 +203,17 @@ diagnóstico en sec.py, coerción en atr()). El inventario condicional queda en 
   capturado.
 - Gates: 1137 tests (+2) · ty/ruff/format limpios.
 
+## 42. MCP de GlitchTip (proyecto) — [COMPLETADA Y SELLADA]
+- `GLITCHTIP_ENABLE_MCP=True` + `GLITCHTIP_DOMAIN=http://localhost:8604` en el
+  compose (el dominio es imprescindible: sin él el discovery OAuth publica
+  localhost:8000 interno y el flujo desde el host muere).
+- Servidor `glitchtip` (remote, http://localhost:8604/mcp) en `opencode.json`
+  del PROYECTO (no global). Auth OAuth 2.0 sin token estático: opencode
+  detecta el 401, se registra dinámicamente (RFC 7591, verificado en vivo:
+  client_id emitido) y abre el navegador en el primer uso.
+- 17 herramientas: issues/eventos (resolver desde chat), performance,
+  alertas y monitores.
+
 ## 41. Sidebar del Admin Completa — [COMPLETADA Y SELLADA]
 - Pólizas 戦術 (icono shield) en la sección Dashboard + secciones nuevas:
   Tribunal 法廷 (veredictos, outcomes, transiciones, discovery), Táctica 戦術
