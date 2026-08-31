@@ -200,6 +200,27 @@ GET /portfolio/stress                      # estrés de cartera
 POST /nlp/radar-scan                       # radar semántico V2 completo (2-4 min):
                                            # universo → RSS Yahoo → 48h → FinBERT.
                                            # El WF 5 de n8n solo dispara este POST.
+## Nomenclatura de workflows n8n (orden de ejecución)
+
+| # | Workflow | Ejecución |
+|---|----------|-----------|
+| 01 | Ingesta del Universo | L-V 10:00 |
+| 02 | Radar Semántico V2 | L-V 10:30 |
+| 03 | Outcome Scoring del Tribunal | L-V 11:00 |
+| 04 | Alertas Diarias | L-V 14:00 |
+| 05 | Recheck de Buys Caducados | L-V 14:30 |
+| 06 | Reporte Semanal | Lun 16:00 |
+| 07 | Monitor de Prudencia (quincenal) | Mié 22:00 |
+| 08 | Ciclo de Valor y Táctica | Dom 18:00 |
+| 09 | Descubrimiento Proactivo | Dom 19:30 |
+| 10 | Relay GlitchTip (webhook) | 24/7 |
+| 11 | Relay Grafana (webhook) | 24/7 |
+| 99 | Error Handler (permanente) | 24/7 |
+
+Los exports en `n8n_workflows/` e `infrastructure/n8n/` comparten el
+numeración (`01_lv1000_universo.json` … `99_error_handler.json`); el campo
+`meta.slow-investor-id` es el ID estable del workflow en n8n.
+
 GET /radar/compare                         # joyas del sweep
 GET /radar/sectors                         # rotación sectorial
 GET /calendar/upcoming                     # eventos próximos

@@ -1,13 +1,13 @@
 {
-  "name": "14 - Alertas Grafana",
-  "description": "Slow Investor · ver TODOS.md §37-bis y docs/observabilidad-fase4.md · relay de alertas provisionadas de Grafana (patrones de logs) a Telegram vía webhook interno. Credenciales vía $env del compose de n8n; onError continue.",
+  "name": "10 · 24/7 · Relay GlitchTip",
+  "description": "Slow Investor · ver TODOS.md §35 y docs/manual-operador.md · relay GlitchTip → Telegram (autopsia de código), webhook interno",
   "settings": {
     "executionOrder": "v1",
     "errorWorkflow": "4akp3N42xDOWxbS2"
   },
   "nodes": [
     {
-      "name": "Webhook Grafana",
+      "name": "Webhook GlitchTip",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2.1,
       "position": [
@@ -16,11 +16,11 @@
       ],
       "parameters": {
         "httpMethod": "POST",
-        "path": "grafana-alert",
+        "path": "glitchtip-alert",
         "responseMode": "onReceived",
         "options": {}
       },
-      "id": "M1nL489eRzUcuHBU-node-1"
+      "id": "gPSHRwrp5Uh1ZJ1S-node-1"
     },
     {
       "name": "Alerta Telegram",
@@ -36,17 +36,17 @@
         "sendBody": true,
         "contentType": "json",
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ chat_id: String($env.TELEGRAM_CHAT_ID), text: '📉 GRAFANA [' + ($json.status || 'alerta') + '] ' + ($json.title || 'alerta de logs') }) }}",
+        "jsonBody": "={{ JSON.stringify({ chat_id: String($env.TELEGRAM_CHAT_ID), text: '🩸 GLITCHTIP [' + ($json.project_name || 'django') + '] ' + ($json.event?.title || 'evento sin título') }) }}",
         "options": {
           "timeout": 15000
         }
       },
       "onError": "continueRegularOutput",
-      "id": "M1nL489eRzUcuHBU-node-2"
+      "id": "gPSHRwrp5Uh1ZJ1S-node-2"
     }
   ],
   "connections": {
-    "Webhook Grafana": {
+    "Webhook GlitchTip": {
       "main": [
         [
           {
@@ -59,6 +59,6 @@
     }
   },
   "meta": {
-    "slow-investor-id": "M1nL489eRzUcuHBU"
+    "slow-investor-id": "gPSHRwrp5Uh1ZJ1S"
   }
 }

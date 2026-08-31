@@ -47,17 +47,17 @@ def test_committed_workflows(workflows) -> None:
     n8n_workflows/legacy/ y no pasan por estos guards."""
     names = {name for name, _ in workflows}
     assert names == {
-        "01_universe_ingestion.json",
-        "05_semantic_radar_v2.json",
-        "06_score_verdicts.json",
-        "07_weekly_report.json",
-        "08_daily_alerts.json",
-        "09_recheck_stale_buys.json",
-        "10_monitor_prudencia.json",
-        "11_valor_tactica.json",
-        "12_descubrimiento.json",
-        "13_alertas_glitchtip.json",
-        "14_alertas_grafana.json",
+        "01_lv1000_universo.json",
+        "02_lv1030_radar_semantico.json",
+        "03_lv1100_outcome_scoring.json",
+        "06_lun1600_reporte_semanal.json",
+        "04_lv1400_alertas_diarias.json",
+        "05_lv1430_recheck_buys.json",
+        "07_mie2200_monitor_prudencia.json",
+        "08_dom1800_valor_tactica.json",
+        "09_dom1930_descubrimiento.json",
+        "10_247_relay_glitchtip.json",
+        "11_247_relay_grafana.json",
         "99_error_handler.json",
     }
 
@@ -79,7 +79,7 @@ def test_semantic_radar_is_complete_in_django() -> None:
     cron + un POST. Los nodos stub del esqueleto antiguo (RSS que solo
     logueaba, filtros passthrough, POST con payload inválido) están
     prohibidos: el radar nunca funcionó con ellos."""
-    wf = json.loads((WORKFLOWS_DIR / "05_semantic_radar_v2.json").read_text())
+    wf = json.loads((WORKFLOWS_DIR / "02_lv1030_radar_semantico.json").read_text())
     names = [n["name"] for n in wf["nodes"]]
     assert len(wf["nodes"]) == 2
     assert any(n["type"].endswith("scheduleTrigger") for n in wf["nodes"])
@@ -111,7 +111,7 @@ def test_observability_provisioning_files_exist() -> None:
 def test_grafana_relay_uses_env_credentials_and_never_blocks_reception() -> None:
     """Fase 4: el relay Grafana → Telegram replica la doctrina del 13 (env
     credentials + onError continue) y el webhook es grafana-alert."""
-    wf = json.loads((ORCHESTRATION_DIR / "14_alertas_grafana.json").read_text())
+    wf = json.loads((ORCHESTRATION_DIR / "11_247_relay_grafana.json").read_text())
     webhook = next(n for n in wf["nodes"] if n["type"] == "n8n-nodes-base.webhook")
     assert webhook["parameters"]["path"] == "grafana-alert"
     telegram = next(n for n in wf["nodes"] if n["type"] == "n8n-nodes-base.httpRequest")
@@ -127,7 +127,7 @@ def test_glitchtip_relay_uses_env_credentials_and_never_blocks_reception() -> No
     """Fase 2 observabilidad: el relay GlitchTip → Telegram usa las variables
     de entorno del contenedor n8n (sin credencial Telegram montada) y el fallo
     del envío jamás rompe la recepción del webhook (onError continue)."""
-    wf = json.loads((ORCHESTRATION_DIR / "13_alertas_glitchtip.json").read_text())
+    wf = json.loads((ORCHESTRATION_DIR / "10_247_relay_glitchtip.json").read_text())
     webhook = next(n for n in wf["nodes"] if n["type"] == "n8n-nodes-base.webhook")
     assert webhook["parameters"]["httpMethod"] == "POST"
     assert webhook["parameters"]["path"] == "glitchtip-alert"
@@ -139,7 +139,7 @@ def test_glitchtip_relay_uses_env_credentials_and_never_blocks_reception() -> No
 
 def test_valor_tactica_causal_chain() -> None:
     """WF 11: anclas → blueprints en secuencia inquebrantable (doctrina §35)."""
-    wf = json.loads((ORCHESTRATION_DIR / "11_valor_tactica.json").read_text())
+    wf = json.loads((ORCHESTRATION_DIR / "08_dom1800_valor_tactica.json").read_text())
     connections = wf["connections"]
     chain = [node["node"] for node in connections["Domingo 18:00"]["main"][0]]
     assert chain == ["1 · Anclas intrínsecas (F59)"]
@@ -296,7 +296,7 @@ def test_tribunal_agents_carry_grounding_rule(workflows) -> None:
 
 def test_daily_alerts_syncs_teable_before_alerting(workflows) -> None:
     """F55.1: la cartera se sincroniza ANTES de construir las alertas."""
-    wf = next(data for name, data in workflows if name.startswith("08_"))
+    wf = next(data for name, data in workflows if name.startswith("04_"))
     nodes = {n["name"]: n for n in wf["nodes"]}
     sync = nodes.get("Sync Teable Positions")
     assert sync is not None, "falta el nodo de sync de Teable"
@@ -312,7 +312,7 @@ def test_daily_alerts_syncs_teable_before_alerting(workflows) -> None:
 def test_radar_v2_runs_every_3_days_with_universe(workflows) -> None:
     """Radar V2 (opción B): corre cada 3 días y el ciclo completo vive en
     Django (universo → RSS → 48h → FinBERT). Sin hardcode de tickers."""
-    wf = next((data for name, data in workflows if name.startswith("05_")), None)
+    wf = next((data for name, data in workflows if name.startswith("02_")), None)
     if wf is None:
         pytest.skip("radar v2 aún no commiteado")
     trigger = next(n for n in wf["nodes"] if "scheduleTrigger" in n["type"])
@@ -327,7 +327,7 @@ def test_recheck_workflow_runs_daily_with_budget_sentinel(workflows) -> None:
     """F55.3-bis: 09 corre DIARIO (el sábado ya no es punto único de fallo);
     el presupuesto semanal lo dicta el endpoint (429) y el Code node es la
     segunda barrera que detiene el ciclo al verlo."""
-    wf = next((data for name, data in workflows if name.startswith("09_")), None)
+    wf = next((data for name, data in workflows if name.startswith("05_")), None)
     if wf is None:
         pytest.skip("workflow 09 aún no commiteado")
     trigger = next(n for n in wf["nodes"] if "scheduleTrigger" in n["type"])
@@ -342,7 +342,7 @@ def test_prudence_gate_uses_canonical_iso_week() -> None:
     """Review entrega: el gate debe anclar en el JUEVES de la semana ISO con
     UTC y contar contra el primer jueves (fórmula round). La fórmula previa
     (miércoles + ceil) erraba la paridad en el 67% de los miércoles."""
-    wf = json.loads((ORCHESTRATION_DIR / "10_monitor_prudencia.json").read_text())
+    wf = json.loads((ORCHESTRATION_DIR / "07_mie2200_monitor_prudencia.json").read_text())
     gate = next(n for n in wf["nodes"] if "semanas ISO impares" in n["name"])
     js = gate["parameters"]["jsCode"]
     assert "- dayNr + 3" in js  # jueves de la semana ISO, no miércoles

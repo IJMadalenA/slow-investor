@@ -203,6 +203,18 @@ diagnóstico en sec.py, coerción en atr()). El inventario condicional queda en 
   capturado.
 - Gates: 1137 tests (+2) · ty/ruff/format limpios.
 
+## 39. Renombrado de Workflows n8n por Orden de Ejecución — [COMPLETADA Y SELLADA]
+- Los 12 workflows renombrados al esquema `NN · Horario · Nombre` (orden
+  temporal real): 01 L-V 10:00 Ingesta · 02 L-V 10:30 Radar · 03 L-V 11:00
+  Scoring · 04 L-V 14:00 Daily · 05 L-V 14:30 Recheck · 06 Lun 16:00 Weekly ·
+  07 Mié 22:00 Prudencia · 08 Dom 18:00 Valor · 09 Dom 19:30 Discovery ·
+  10 24/7 Relay GlitchTip · 11 24/7 Relay Grafana · 99 Permanente Error Handler.
+- El rename por metadata NO despublica (cotejado: versionId == activeVersionId
+  en 01/08/99) — IDs intactos, errorWorkflow intacto.
+- Exports renombrados en el repo con la misma numeración + campo name
+  sincronizado; tests estructurales actualizados (set + selectores por orden).
+- Gates: 1166 passed · ty/ruff/format limpios.
+
 ## 38. Radar Semántico V2 Completo (Opción B) — [COMPLETADA Y SELLADA · review aplicada]
 **Review de cierre (9 hallazgos → 8 corregidos in-situ, 1 INFO)**: H-1 telemetría
 best-effort (un fallo del epílogo jamás pierde la corrida ni viola 'nunca lanza');

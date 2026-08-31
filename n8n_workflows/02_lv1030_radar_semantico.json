@@ -1,13 +1,13 @@
 {
-  "name": "12 - Descubrimiento Proactivo",
-  "description": "Slow Investor · ver TODOS.md §35 y docs/manual-operador.md",
+  "name": "02 · L-V 10:30 · Radar Semántico V2",
+  "description": "Slow Investor · ver TODOS.md §38 · Radar Semántico V2 (opción B): cron L-M-V 10:30 → POST /nlp/radar-scan (ciclo completo en Django: universo → RSS Yahoo → filtro 48h → FinBERT → persistencia). n8n orquesta, Django ejecuta.",
   "settings": {
     "executionOrder": "v1",
     "errorWorkflow": "4akp3N42xDOWxbS2"
   },
   "nodes": [
     {
-      "name": "Domingo 19:30",
+      "name": "Radar Cron 10:30 L-V",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
       "position": [
@@ -19,19 +19,22 @@
           "interval": [
             {
               "field": "days",
+              "daysInterval": 3,
               "triggerAtDay": [
-                0
+                1,
+                3,
+                5
               ],
-              "triggerAtHour": 19,
+              "triggerAtHour": 10,
               "triggerAtMinute": 30
             }
           ]
         }
       },
-      "id": "pk4UtalQJE5bwwYE-node-1"
+      "id": "UNZEGNEjcIFTndxN-node-1"
     },
     {
-      "name": "1 · Cola de descubrimiento (F57-C)",
+      "name": "Radar Scan (ciclo completo en Django)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
@@ -40,21 +43,21 @@
       ],
       "parameters": {
         "method": "POST",
-        "url": "http://web:8000/api/v1/supply-chain/process-discovery",
+        "url": "http://web:8000/api/v1/nlp/radar-scan",
         "sendBody": false,
         "options": {
           "timeout": 900000
         }
       },
-      "id": "pk4UtalQJE5bwwYE-node-2"
+      "id": "UNZEGNEjcIFTndxN-node-2"
     }
   ],
   "connections": {
-    "Domingo 19:30": {
+    "Radar Cron 10:30 L-V": {
       "main": [
         [
           {
-            "node": "1 · Cola de descubrimiento (F57-C)",
+            "node": "Radar Scan (ciclo completo en Django)",
             "type": "main",
             "index": 0
           }
@@ -63,6 +66,6 @@
     }
   },
   "meta": {
-    "slow-investor-id": "pk4UtalQJE5bwwYE"
+    "slow-investor-id": "UNZEGNEjcIFTndxN"
   }
 }

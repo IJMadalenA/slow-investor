@@ -1,5 +1,5 @@
 {
-  "name": "Tribunal Outcome Scoring",
+  "name": "04 · L-V 14:00 · Alertas Diarias",
   "nodes": [
     {
       "parameters": {
@@ -14,14 +14,14 @@
                 4,
                 5
               ],
-              "triggerAtHour": 11,
+              "triggerAtHour": 14,
               "triggerAtMinute": 0
             }
           ]
         }
       },
-      "id": "a1b2c3d4-0006-4000-8000-000000000001",
-      "name": "Scoring Cron 11:00 L-V",
+      "id": "a1b2c3d4-0008-4000-8000-000000000001",
+      "name": "Alerts Cron 14:00 L-V",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
       "position": [
@@ -32,15 +32,15 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "http://web:8000/api/v1/tribunal/score",
+        "url": "http://web:8000/api/v1/portfolio/sync-teable",
         "sendBody": false,
         "options": {
-          "timeout": 300000
+          "timeout": 120000
         },
         "onError": "continueRegularOutput"
       },
-      "id": "a1b2c3d4-0006-4000-8000-000000000002",
-      "name": "Score outcomes",
+      "id": "a1b2c3d4-0008-4000-8000-000000000003",
+      "name": "Sync Teable Positions",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
@@ -51,15 +51,15 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "http://web:8000/api/v1/margin/check",
+        "url": "http://web:8000/api/v1/alerts/daily",
         "sendBody": false,
         "options": {
           "timeout": 300000
         },
         "onError": "continueRegularOutput"
       },
-      "id": "a1b2c3d4-0006-4000-8000-000000000003",
-      "name": "Check margins",
+      "id": "a1b2c3d4-0008-4000-8000-000000000002",
+      "name": "Build & send daily alerts",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
@@ -69,22 +69,22 @@
     }
   ],
   "connections": {
-    "Score outcomes": {
+    "Sync Teable Positions": {
       "main": [
         [
           {
-            "node": "Check margins",
+            "node": "Build & send daily alerts",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Scoring Cron 11:00 L-V": {
+    "Alerts Cron 14:00 L-V": {
       "main": [
         [
           {
-            "node": "Score outcomes",
+            "node": "Sync Teable Positions",
             "type": "main",
             "index": 0
           }
