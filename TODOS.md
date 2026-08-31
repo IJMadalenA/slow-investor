@@ -203,6 +203,16 @@ diagnóstico en sec.py, coerción en atr()). El inventario condicional queda en 
   capturado.
 - Gates: 1137 tests (+2) · ty/ruff/format limpios.
 
+## 41. Sidebar del Admin Completa — [COMPLETADA Y SELLADA]
+- Pólizas 戦術 (icono shield) en la sección Dashboard + secciones nuevas:
+  Tribunal 法廷 (veredictos, outcomes, transiciones, discovery), Táctica 戦術
+  (trade blueprints), Whales 鯨 (filers, transacciones, 13F), Sistema 機構
+  (eventos, alertas de margen, corridas de ingesta).
+- Accesos añadidos a secciones existentes: insiders y bloqueos (Filings),
+  anclas intrínsecas (Fundamentals), supervivientes del sweep (Market).
+- Los 15 changelists + 9 vistas custom de la sidebar verificados a 200.
+- Gates: 1187 passed · ty/ruff/format limpios.
+
 ## 40. Dossier Táctico en el Admin (Fase T) — [COMPLETADA Y SELLADA]
 - Motivo: DT (veredicto BUY) sin póliza ni explicación — el aborto táctico era
   silencioso para el operador. Ahora el porqué de NO comprar es contenido de

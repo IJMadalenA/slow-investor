@@ -221,6 +221,48 @@ UNFOLD = {
                         "icon": "hub",
                         "link": "/admin/supply-chain/",
                     },
+                    {
+                        "title": "Pólizas 戦術",
+                        "icon": "shield",
+                        "link": "/admin/polizas/",
+                    },
+                ],
+            },
+            {
+                "title": "Tribunal 法廷",
+                "separator": True,
+                "items": [
+                    {
+                        "title": "Veredictos",
+                        "icon": "gavel",
+                        "link": reverse_lazy("admin:supply_chain_tribunalverdict_changelist"),
+                    },
+                    {
+                        "title": "Outcomes",
+                        "icon": "fact_check",
+                        "link": reverse_lazy("admin:supply_chain_verdictoutcome_changelist"),
+                    },
+                    {
+                        "title": "Transiciones de tesis",
+                        "icon": "sync_alt",
+                        "link": reverse_lazy("admin:supply_chain_thesistransition_changelist"),
+                    },
+                    {
+                        "title": "Cola de descubrimiento",
+                        "icon": "travel_explore",
+                        "link": reverse_lazy("admin:supply_chain_discoveryqueue_changelist"),
+                    },
+                ],
+            },
+            {
+                "title": "Táctica 戦術",
+                "separator": True,
+                "items": [
+                    {
+                        "title": "Trade Blueprints",
+                        "icon": "receipt_long",
+                        "link": reverse_lazy("admin:tactics_tradeblueprint_changelist"),
+                    },
                 ],
             },
             {
@@ -242,6 +284,16 @@ UNFOLD = {
                         "icon": "folder_open",
                         "link": reverse_lazy("admin:filings_filingdocument_changelist"),
                     },
+                    {
+                        "title": "Insiders",
+                        "icon": "person_search",
+                        "link": reverse_lazy("admin:filings_insidertransaction_changelist"),
+                    },
+                    {
+                        "title": "Bloqueos de ingesta",
+                        "icon": "block",
+                        "link": reverse_lazy("admin:filings_ingestionblock_changelist"),
+                    },
                 ],
             },
             {
@@ -253,6 +305,11 @@ UNFOLD = {
                         "icon": "table_chart",
                         "link": reverse_lazy("admin:fundamentals_statement_changelist"),
                     },
+                    {
+                        "title": "Anclas intrínsecas",
+                        "icon": "anchor",
+                        "link": reverse_lazy("admin:fundamentals_valuationfact_changelist"),
+                    },
                 ],
             },
             {
@@ -263,6 +320,11 @@ UNFOLD = {
                         "title": "Precios diarios",
                         "icon": "bar_chart",
                         "link": reverse_lazy("admin:market_dailyprice_changelist"),
+                    },
+                    {
+                        "title": "Supervivientes del sweep",
+                        "icon": "filter_alt",
+                        "link": reverse_lazy("admin:market_sweepsurvivor_changelist"),
                     },
                 ],
             },
@@ -300,6 +362,48 @@ UNFOLD = {
                         "title": "Menciones riesgos",
                         "icon": "warning",
                         "link": reverse_lazy("admin:supply_chain_riskmention_changelist"),
+                    },
+                ],
+            },
+            {
+                "title": "Whales 鯨",
+                "separator": True,
+                "items": [
+                    {
+                        "title": "Filers vigilados",
+                        "icon": "visibility",
+                        "link": reverse_lazy("admin:whales_watchedfiler_changelist"),
+                    },
+                    {
+                        "title": "Transacciones",
+                        "icon": "swap_horiz",
+                        "link": reverse_lazy("admin:whales_filertransaction_changelist"),
+                    },
+                    {
+                        "title": "Holdings 13F",
+                        "icon": "inventory_2",
+                        "link": reverse_lazy("admin:whales_filer13fholding_changelist"),
+                    },
+                ],
+            },
+            {
+                "title": "Sistema 機構",
+                "separator": True,
+                "items": [
+                    {
+                        "title": "Eventos del sistema",
+                        "icon": "event_note",
+                        "link": reverse_lazy("admin:core_systemevent_changelist"),
+                    },
+                    {
+                        "title": "Alertas de margen",
+                        "icon": "notification_important",
+                        "link": reverse_lazy("admin:core_marginalert_changelist"),
+                    },
+                    {
+                        "title": "Corridas de ingesta",
+                        "icon": "downloading",
+                        "link": reverse_lazy("admin:core_ingestionrun_changelist"),
                     },
                 ],
             },

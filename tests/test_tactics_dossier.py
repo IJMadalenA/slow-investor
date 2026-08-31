@@ -294,6 +294,18 @@ def test_index_panel_links_polizas(admin_client: Client, db) -> None:
     assert "/admin/polizas/" in content
 
 
+def test_sidebar_links_resolve(admin_client: Client, db) -> None:
+    """Sidebar completa: pólizas y todos los changelists registrados responden 200."""
+    from django.conf import settings
+
+    sidebar = settings.UNFOLD["SIDEBAR"]["navigation"]
+    links = [item["link"] for section in sidebar for item in section["items"]]
+    assert "/admin/polizas/" in links
+    assert len([link for link in links if "changelist" not in link]) >= 9
+    for link in links:
+        assert admin_client.get(link).status_code == 200, link
+
+
 def test_blueprint_events_are_audited(outcome: VerdictOutcome, prices, fair_value_ok) -> None:
     mod.ensure_blueprint("TACT")
     assert SystemEvent.objects.filter(kind=SystemEvent.Kind.TACTICS).exists()
