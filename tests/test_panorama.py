@@ -22,9 +22,25 @@ def _event(kind: str = "discovery_cycle", message: str = "ciclo ok") -> SystemEv
 
 def test_panorama_keys() -> None:
     payload = build_panorama()
-    assert set(payload) == {"report", "calendar", "events", "anchors", "runs_7d"}
+    assert set(payload) == {"report", "calendar", "events", "anchors", "runs_7d", "blocks"}
     assert set(payload["calendar"]) == {"dividends", "filings"}
     assert len(payload["runs_7d"]) == 7
+
+
+def test_blocks_shape() -> None:
+    from apps.filings.models import IngestionBlock
+
+    IngestionBlock.objects.create(ticker="AAA", reason="SEC_VACIO")
+    IngestionBlock.objects.create(ticker="BBB", reason="SEC_VACIO")
+    IngestionBlock.objects.create(ticker="CCC", reason="NOT_FOUND")
+    blocks = build_panorama()["blocks"]
+    assert blocks["total"] == 3
+    assert blocks["rows"][0] == {"reason": "SEC_VACIO", "count": 2, "pct": 100.0}
+    assert blocks["rows"][1] == {"reason": "NOT_FOUND", "count": 1, "pct": 50.0}
+
+
+def test_blocks_empty_is_quiet() -> None:
+    assert build_panorama()["blocks"] == {"total": 0, "rows": []}
 
 
 def test_event_feed_shape_and_order() -> None:
@@ -96,3 +112,4 @@ def test_dashboard_renders_panorama_v2(client: Client, admin_user) -> None:
     assert "P/L // LATENTE" in content
     assert "pl-zero" in content
     assert "pl-fill" in content
+    assert "EMBUDO // BLOQUEOS" in content

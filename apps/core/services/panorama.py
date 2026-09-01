@@ -75,6 +75,27 @@ def _runs_by_day() -> list[dict[str, Any]]:
     return [{"day": day.isoformat(), **counts} for day, counts in sorted(buckets.items())]
 
 
+def _blocks() -> dict[str, Any]:
+    """Bloqueos estructurales de ingesta (Fase 37.2): salud del embudo.
+
+    Reusa el GROUP BY de build_report(); pct = barra relativa al máximo.
+    """
+    from apps.core.services.ingestion_telemetry import build_report
+
+    report = build_report()
+    rows_raw = sorted(report["blocks_by_reason"], key=lambda r: -r["count"])
+    max_count = max((r["count"] for r in rows_raw), default=0)
+    rows = [
+        {
+            "reason": r["reason"],
+            "count": r["count"],
+            "pct": round(r["count"] / max_count * 100, 1) if max_count else 0.0,
+        }
+        for r in rows_raw
+    ]
+    return {"total": report["blocks_total"], "rows": rows}
+
+
 def build_panorama() -> dict[str, Any]:
     """Payload completo del panel PANORAMA (v2): digest + eventos + salud."""
     return {
@@ -83,4 +104,5 @@ def build_panorama() -> dict[str, Any]:
         "events": _event_feed(),
         "anchors": _anchor_health(),
         "runs_7d": _runs_by_day(),
+        "blocks": _blocks(),
     }

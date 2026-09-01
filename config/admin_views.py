@@ -444,6 +444,7 @@ def dashboard(request: HttpRequest) -> HttpResponse:
             calendar=panorama["calendar"],
             joyas=report["joyas"],
             runs_osc=_oscilloscope(panorama["runs_7d"]),
+            blocks=panorama["blocks"],
             funnel_gauge=gauge_svg(
                 funnel["ok_pct"],
                 label="FUNNEL 7D OK",
