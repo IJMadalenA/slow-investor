@@ -315,6 +315,11 @@ def dashboard(request: HttpRequest) -> HttpResponse:
     # de las anomalías ya computadas) y enlaza al panel de detalle.
     tag_counts = Counter(a["tag"] for a in anomalies)
     state_reasons = " · ".join(f"{n}x{t}" for t, n in tag_counts.most_common(4))
+
+    # Barra de rango del P/L: misma escala -50..+100 del gauge SVG.
+    pl_bar_pct = None
+    if pl_pct is not None:
+        pl_bar_pct = round(min(max((pl_pct + 50) / 150, 0.0), 1.0) * 100, 1)
     magi_sources = [
         {
             "name": src,
@@ -343,6 +348,7 @@ def dashboard(request: HttpRequest) -> HttpResponse:
             totals=totals,
             has_positions=bool(stress["positions"]),
             positions=stress["positions"],
+            pl_bar_pct=pl_bar_pct,
             anomalies=anomalies,
             funnel=funnel,
             verdicts=verdicts,
