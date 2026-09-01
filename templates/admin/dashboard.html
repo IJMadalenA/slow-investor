@@ -185,15 +185,16 @@
         .pano-rangebar__fill { height: 100%; background: var(--data-green, #50FF50); }
         .pano-rangebar__fill--neg { background: var(--alert-red, #FF3030); }
 
+        /* Umbrales de salud (anclas y barras de rango) */
+        .pano-anchorbar__fill { height: 100%; background: var(--data-green, #50FF50); }
+        .pano-anchorbar__fill--warn { background: var(--nerv-orange, #FF9900); }
+        .pano-anchorbar__fill--bad { background: var(--alert-red, #FF3030); }
+
         /* Salud de anclas (Fase X) */
         .pano-anchorbar {
             height: 8px;
-            background: rgba(255, 48, 48, 0.25);
+            background: #2a2a28;
             border: 1px solid rgba(200, 200, 192, 0.18);
-        }
-        .pano-anchorbar__fill {
-            height: 100%;
-            background: var(--data-green, #50FF50);
         }
 
         /* Tabla cartera NERV (reemplaza la tabla genérica Unfold) */
@@ -268,8 +269,8 @@
                     </span>
                     <span class="pano-metric__sub">${{ totals.portfolio_value|floatformat:"0" }}</span>
                     {% if totals.unrealized_pl_pct is not None %}
-                        <div class="pano-rangebar">
-                            <div class="pano-rangebar__fill {% if totals.unrealized_pl_pct < 0 %}pano-rangebar__fill--neg{% endif %}" style="width: {{ totals.pl_bar_pct }}%"></div>
+                            <div class="pano-rangebar">
+                            <div class="pano-rangebar__fill {% if totals.unrealized_pl_pct < 0 %}pano-rangebar__fill--neg{% endif %}" style="width: {{ pl_bar_pct }}%"></div>
                         </div>
                     {% endif %}
                 </div>
@@ -282,12 +283,19 @@
                     <span class="pano-metric__label">Funnel 7d</span>
                     <span class="pano-metric__value {% if funnel.ok_pct is not None and funnel.ok_pct < 90 %}pano-metric__value--warn{% endif %}">{% if funnel.ok_pct is not None %}{{ funnel.ok_pct }}%{% else %}—{% endif %}</span>
                     <span class="pano-metric__sub">{{ funnel.runs }} runs · BUDA {{ funnel.buda_interceptions }}</span>
+                    {% if funnel.ok_pct is not None %}
+                        <div class="pano-rangebar">
+                            <div class="pano-rangebar__fill {% if funnel.ok_pct < 90 %}pano-rangebar__fill--neg{% endif %}" style="width: {{ funnel.ok_pct }}%"></div>
+                        </div>
+                    {% endif %}
                 </div>
                 <div class="pano-metric">
                     <span class="pano-metric__label">Salud de Anclas</span>
-                    <span class="pano-metric__value {% if anchors.healthy_pct is not None and anchors.healthy_pct < 95 %}pano-metric__value--warn{% endif %}">{% if anchors.healthy_pct is not None %}{{ anchors.healthy_pct }}%{% else %}—{% endif %}</span>
+                    <span class="pano-metric__value {% if anchors.healthy_pct is not None %}{% if anchors.healthy_pct >= 90 %}{% elif anchors.healthy_pct >= 70 %}pano-metric__value--warn{% else %}pano-metric__value--bad{% endif %}{% endif %}">{% if anchors.healthy_pct is not None %}{{ anchors.healthy_pct }}%{% else %}—{% endif %}</span>
                     <span class="pano-metric__sub">{{ anchors.healthy }}/{{ anchors.total }} · {{ anchors.corrupted }} purgadas</span>
-                    <div class="pano-anchorbar"><div class="pano-anchorbar__fill" style="width: {% widthratio anchors.healthy anchors.total 100 %}%"></div></div>
+                    {% if anchors.healthy_pct is not None %}
+                        <div class="pano-anchorbar"><div class="pano-anchorbar__fill {% if anchors.healthy_pct < 90 %}pano-anchorbar__fill--warn{% endif %} {% if anchors.healthy_pct < 70 %}pano-anchorbar__fill--bad{% endif %}" style="width: {{ anchors.healthy_pct }}%"></div></div>
+                    {% endif %}
                 </div>
                 <div class="pano-metric">
                     <span class="pano-metric__label">Anomalías</span>
