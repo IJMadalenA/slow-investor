@@ -146,7 +146,10 @@
         }
         .pl-axis .pl-scale { position: relative; height: 0.8rem; }
         .pl-axis .pl-scale span { position: absolute; transform: translateX(-50%); }
-        .pl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; align-items: start; }
+        .pl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; align-items: stretch; }
+        /* Paneles gemelos de la misma altura: el cuerpo estira hasta igualar */
+        .pl-grid .nerv-panel { display: flex; flex-direction: column; height: 100%; }
+        .pl-grid .nerv-panel__body { flex: 1; }
         @media (max-width: 1280px) { .pl-grid { grid-template-columns: 1fr; } }
 
         /* Terminal de eventos del sistema */
@@ -273,6 +276,7 @@
 
         /* Barra de rango para métricas (P/L: escala -50..+100 del gauge) */
         .pano-rangebar {
+            position: relative; /* ancla el marcador de cero */
             height: 6px;
             background: #2a2a28;
             border: 1px solid rgba(200, 200, 192, 0.12);
