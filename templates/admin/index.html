@@ -60,8 +60,10 @@ CSS global del admin también lo usa.
             padding: 6px;
         }
         @media (min-width: 1024px) {
-            /* 7 centinelas: 4 vivos + 3 internos/pendientes, filas simétricas */
-            .cmd-grid { grid-template-columns: repeat(4, 1fr); }
+            /* 7 centinelas: fila 1 = 4 vivos, fila 2 = 3 a ancho completo */
+            .cmd-grid { grid-template-columns: repeat(12, 1fr); }
+            .cmd-grid > :nth-child(-n+4) { grid-column: span 3; }
+            .cmd-grid > :nth-child(n+5) { grid-column: span 4; }
         }
         .cmd-btn {
             display: flex;
