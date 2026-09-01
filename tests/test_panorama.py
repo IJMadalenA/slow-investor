@@ -73,6 +73,15 @@ def test_runs_by_day_buckets() -> None:
 
 
 def test_dashboard_renders_panorama_v2(client: Client, admin_user) -> None:
+    from apps.portfolio.models import Position
+
+    company = Company.objects.create(ticker="PNLCO")
+    Position.objects.create(
+        company=company,
+        average_buy_price="100",
+        shares="10",
+        entry_date="2026-01-15",
+    )
     _event("discovery_cycle", "ciclo de descubrimiento drill")
     client.force_login(admin_user)
     content = client.get("/admin/dashboard/").content.decode()
@@ -81,3 +90,6 @@ def test_dashboard_renders_panorama_v2(client: Client, admin_user) -> None:
     assert "Salud de Anclas" in content
     assert "JOYAS DEL SWEEP" in content
     assert "CALENDARIO // 14D" in content
+    assert "CARTERA // DISTRIBUCIÓN" in content
+    assert "pano-stack" in content
+    assert "PNLCO" in content

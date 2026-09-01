@@ -58,50 +58,48 @@
             .pano-metrics { grid-template-columns: repeat(3, 1fr); }
         }
 
-        /* HERO 2D: topología de cartera — peso vs P/L por ticker */
-        .pano-hero { display: flex; flex-direction: column; gap: 4px; }
-        .pano-hero__row {
+        /* Distribución de cartera: 1 track, segmentos de color, leyenda.
+           Detalle por acción (P/L, cap, veredicto) → CARTERA // STRESS. */
+        .pano-stack {
+            display: flex;
+            height: 22px;
+            border: 1px solid rgba(200, 200, 192, 0.2);
+            background: #2a2a28;
+        }
+        .pano-seg { position: relative; border-right: 1px solid #000; }
+        .pano-seg--breach { box-shadow: inset 0 3px 0 var(--alert-red, #FF3030); }
+        .pano-seg--0 { background: #50FF50; }
+        .pano-seg--1 { background: #20F0FF; }
+        .pano-seg--2 { background: #FF9900; }
+        .pano-seg--3 { background: #C060FF; }
+        .pano-seg--4 { background: #FFE820; }
+        .pano-seg--5 { background: #F030C0; }
+        .pano-seg--6 { background: #3060F0; }
+        .pano-seg--7 { background: #D8D8D0; }
+        .pano-dist {
+            margin-top: 0.6rem;
+            display: flex;
+            flex-direction: column;
+        }
+        .pano-dist-row {
             display: grid;
-            grid-template-columns: 5.5rem 1fr 5rem;
+            grid-template-columns: auto 1fr 4.5rem;
+            gap: 0.5rem;
             align-items: center;
-            gap: 0.6rem;
             font-family: var(--font-mono);
             font-size: 0.66rem;
+            padding: 0.2rem 0;
+            border-bottom: 1px solid rgba(200, 200, 192, 0.08);
         }
-        .pano-hero__ticker {
+        .pano-dist-row:last-child { border-bottom: none; }
+        .pano-dist-chip { width: 10px; height: 10px; }
+        .pano-dist-ticker { color: var(--steel, #D8D8D0); letter-spacing: 0.08em; }
+        .pano-dist-breach { color: var(--alert-red, #FF3030); font-size: 0.54rem; }
+        .pano-dist-w {
+            text-align: right;
             color: var(--steel, #D8D8D0);
-            letter-spacing: 0.08em;
-            line-height: 1.35;
-            word-break: break-word;
+            font-variant-numeric: tabular-nums;
         }
-        .pano-hero__track {
-            height: 8px;
-            background: #2a2a28;
-            border: 1px solid rgba(200, 200, 192, 0.12);
-            position: relative;
-        }
-        /* Escala absoluta: 100% del track = cartera completa.
-           La marca roja = cap del veredicto (la brecha se ve). */
-        .pano-hero__cap {
-            position: absolute;
-            top: -3px;
-            bottom: -3px;
-            width: 2px;
-            background: var(--alert-red, #FF3030);
-            box-shadow: 0 0 4px rgba(255, 48, 48, 0.6);
-        }
-        .pano-hero__bar {
-            position: absolute;
-            top: 0;
-            bottom: 0;
-            left: 0;
-            background: var(--data-green, #50FF50);
-            opacity: 0.75;
-        }
-        .pano-hero__bar--pl-neg { background: var(--alert-red, #FF3030); }
-        .pano-hero__pl { text-align: right; font-variant-numeric: tabular-nums; }
-        .pano-hero__pl--pos { color: var(--data-green, #50FF50); }
-        .pano-hero__pl--neg { color: var(--alert-red, #FF3030); }
 
         /* Terminal de eventos del sistema */
         .pano-eventlog {
@@ -358,32 +356,33 @@
                 </div>
             </div>
 
-            <!-- ROW 2: hero 2D cartera + top holding -->
+            <!-- ROW 2: distribución de cartera por empresa -->
             {% if has_positions %}
             <section class="nerv-panel">
                 <header class="nerv-panel__header">
                     <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
-                    <h2 class="nerv-panel__title">CARTERA // TOPOLOGÍA</h2>
-                    <span class="nerv-panel__meta">${{ totals.portfolio_value|floatformat:"0" }} · 100% = CARTERA · ▮ = CAP</span>
+                    <h2 class="nerv-panel__title">CARTERA // DISTRIBUCIÓN</h2>
+                    <span class="nerv-panel__meta">${{ totals.portfolio_value|floatformat:"0" }}</span>
                 </header>
                 <div class="nerv-panel__body">
-                    <div class="pano-hero">
+                    <div class="pano-stack">
                         {% for p in positions %}
-                            <div class="pano-hero__row">
-                                <span class="pano-hero__ticker">{{ p.ticker }} · {{ p.current_weight_pct }}%</span>
-                                <span class="pano-hero__track">
-                                    <span class="pano-hero__bar {% if p.unrealized_pl_pct is not None and p.unrealized_pl_pct < 0 %}pano-hero__bar--pl-neg{% endif %}" style="width: {{ p.current_weight_pct }}%"></span>
-                                    {% if p.max_weight_pct %}<span class="pano-hero__cap" style="left: {{ p.max_weight_pct }}%"></span>{% endif %}
-                                </span>
-                                <span class="pano-hero__pl {% if p.unrealized_pl_pct is not None and p.unrealized_pl_pct < 0 %}pano-hero__pl--neg{% else %}pano-hero__pl--pos{% endif %}">
-                                    {% if p.unrealized_pl_pct is not None %}{{ p.unrealized_pl_pct|floatformat:"+1" }}%{% else %}—{% endif %}
-                                </span>
+                            <div class="pano-seg pano-seg--{{ forloop.counter0 }}{% if p.max_weight_pct and p.current_weight_pct > p.max_weight_pct %} pano-seg--breach{% endif %}" style="width: {{ p.current_weight_pct }}%" title="{{ p.ticker }} · {{ p.current_weight_pct }}% de la cartera{% if p.max_weight_pct %} · cap {{ p.max_weight_pct }}%{% endif %}"></div>
+                        {% endfor %}
+                    </div>
+                    <div class="pano-dist">
+                        {% for p in positions %}
+                            <div class="pano-dist-row">
+                                <span class="pano-dist-chip pano-seg--{{ forloop.counter0 }}"></span>
+                                <span class="pano-dist-ticker">{{ p.ticker }}{% if p.max_weight_pct and p.current_weight_pct > p.max_weight_pct %} <span class="pano-dist-breach">⚠ sobre cap</span>{% endif %}</span>
+                                <span class="pano-dist-w">{{ p.current_weight_pct }}%</span>
                             </div>
                         {% endfor %}
                     </div>
                 </div>
             </section>
             {% endif %}
+
 
             <!-- ROW 3: cartera detallada + osciloscopio -->
             <div class="grid grid-cols-1 gap-4 xl:grid-cols-[2fr_1fr]">
