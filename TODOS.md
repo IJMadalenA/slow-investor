@@ -203,6 +203,37 @@ diagnóstico en sec.py, coerción en atr()). El inventario condicional queda en 
   capturado.
 - Gates: 1137 tests (+2) · ty/ruff/format limpios.
 
+## 46. Drill de Estrés y Densidad + Diagnóstico de Carnicería — [COMPLETADA · HALLAZGO MAYOR ABIERTO]
+- **Micro-fix telemetría confirmado en producción** (commit 2b4746a previo):
+  Kind.DISCOVERY_CYCLE + try/finally en run_discovery_cycle; server reiniciado.
+- **Drill de densidad (empírico)**: las 5 megacaps (AAPL/MSFT/GOOGL/NVDA/INTC)
+  NO generan intersección — sus 10-K deliberadamente no nombran proveedores
+  (AAPL genéricos, MSFT/GOOGL vacíos, INTC sin Item-1 suppliers). NVDA ya era
+  estrella (21 menciones reales). Con AMD (8 proveedores nombrados) la
+  intersección apareció: **TSMC in_degree=2 (NVDA+AMD) y Samsung in_degree=2**
+  → resueltas y clasificadas por el scanner con motivo real: TSM 'veredicto
+  reciente' (protección de re-evaluación ✓) y sustancia 'market cap fuera de
+  rango ($10.8T)' — el filtro doctrinal ≤$50B funciona. Samsung sin identidad
+  US (correcto: sin ADR SEC). El motor NO es un callejón: captura presas
+  cuando el corpus nombra.
+- **Diagnóstico de carnicería (veredicto: NO es burbuja — es el código/datos)**:
+  universo masivo = 1.679 empresas con ancla (sweep/discovery corpus). Las
+  anclas del corpus masivo son basura dimensional por DOS enfermedades:
+  (a) shares corruptos por unidad en statements (WMG 1.069 vs 125M reales,
+  BRK-B 941K, SWBI 44.933 vs 44M, HUBG 61K vs 33M — 'miles' sin escalar) y
+  (b) moneda local tratada como USD (KT: FCF en KRW → fv $52K/acción; 97
+  facts con currency≠USD). Los descuentos 'cheap' del ranking (>700% upside)
+  son físicamente imposibles como oportunidades: 100% bugs de escala.
+  El min(DCF,Graham) NO es el culpable en datos bien escalados (DT, TSM, MO,
+  GM, VLO, STLD, CVS — anclas sanas); la enfermedad es la INGESTA a escala.
+- **Fase X propuesta (disparador firmado, pendiente de aprobación)**:
+  validación de shares vs dei_shares (SEC) en upsert_valuation_fact
+  (mismatch >10× → sin ancla inventada), normalización de moneda del 20-F
+  (statements KRW/TWD/EUR → USD antes del DCF/Graham), y re-auditoría del
+  corpus masivo con restatement doctrine. Ruido añorneo: dei_shares 404 en
+  CIKs no-SEC (fallback M1 existente, tolerable).
+- Gates: 41 tests discovery verdes tras drill · árbol limpio.
+
 ## 45-bis. Drill W-5 y Fix del Matcher Fuzzy — [COMPLETADA Y SELLADA]
 - **Bug cazado por el drill**: el fuzzy matching por SUBSTRING crudo de F57
   casaba identidades falsas — 'wistron' ⊃ 'tron' → Tron Inc. y
