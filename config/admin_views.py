@@ -29,15 +29,14 @@ from django.views.decorators.http import require_POST
 
 from apps.core.models import SystemEvent
 from apps.core.services.evaluation import EvaluationError, StructuralBlockError, evaluate_now
-from apps.core.services.weekly_report import build_weekly_report
+from apps.core.services.panorama import build_panorama
 from apps.filings.models import Company, Filing
-from apps.fundamentals.models import Statement
 from apps.fundamentals.services.trends import quality_trends
 from apps.market.models import DailyPrice
 from apps.market.services.calendar import upcoming_events
 from apps.market.services.radar import sector_rotation, sweep_compare
 from apps.portfolio.models import Position
-from apps.supply_chain.models import CustomerMention, Extraction, SupplierMention
+from apps.supply_chain.models import CustomerMention, SupplierMention
 from apps.whales.models import Filer13FHolding, WatchedFiler
 
 logger = logging.getLogger(__name__)
@@ -234,17 +233,30 @@ def _portfolio_table(stress: dict[str, Any]) -> dict[str, Any]:
     return {"headers": headers, "rows": rows}
 
 
-def dashboard(request: HttpRequest) -> HttpResponse:
-    report = build_weekly_report()
-    stress = report["stress"]
+def _sparkline_path(values: list[int]) -> str:
+    """Path SVG para una track del osciloscopio (runs 7d)."""
+    max_v = max(values) if values else 0
+    if not values or max_v == 0:
+        return ""
+    step = 800 / max(len(values) - 1, 1)
+    points = [f"{i * step:.0f},{110 - (v / max_v) * 100:.0f}" for i, v in enumerate(values)]
+    return "M" + " L".join(points)
 
-    stats = {
-        "companies": Company.objects.count(),
-        "filings": Filing.objects.count(),
-        "statements": Statement.objects.count(),
-        "prices": DailyPrice.objects.count(),
-        "extractions": Extraction.objects.count(),
+
+def _runs_oscilloscope(runs_7d: list[dict[str, int]]) -> dict[str, Any]:
+    return {
+        "ok": _sparkline_path([r["ok"] for r in runs_7d]),
+        "failed": _sparkline_path([r["failed"] for r in runs_7d]),
+        "corrupt": _sparkline_path([r["corrupt"] for r in runs_7d]),
+        "last_day": runs_7d[-1]["day"] if runs_7d else "",
+        "total_runs": sum(r["ok"] + r["failed"] for r in runs_7d),
     }
+
+
+def dashboard(request: HttpRequest) -> HttpResponse:
+    panorama = build_panorama()
+    report = panorama["report"]
+    stress = report["stress"]
 
     anomalies: list[dict[str, str]] = (
         [
@@ -327,14 +339,19 @@ def dashboard(request: HttpRequest) -> HttpResponse:
         _ctx(
             request,
             title="Panorama",
-            stats=stats,
             portfolio_table=_portfolio_table(stress),
             totals=totals,
             has_positions=bool(stress["positions"]),
+            positions=stress["positions"],
             anomalies=anomalies,
             funnel=funnel,
             verdicts=verdicts,
             outcomes=outcomes,
+            events=panorama["events"],
+            anchors=panorama["anchors"],
+            calendar=panorama["calendar"],
+            joyas=report["joyas"],
+            runs_osc=_runs_oscilloscope(panorama["runs_7d"]),
             funnel_gauge=gauge_svg(
                 funnel["ok_pct"],
                 label="FUNNEL 7D OK",
@@ -770,7 +787,7 @@ def _monitor_payload() -> dict[str, Any]:
     """
     from datetime import timedelta
 
-    from apps.filings.models import Company, Filing, IngestionBlock
+    from apps.filings.models import Company, IngestionBlock
     from apps.market.models import DailyPrice
     from apps.nlp.models import CompanySentiment
 
