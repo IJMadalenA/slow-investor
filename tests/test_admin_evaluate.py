@@ -452,3 +452,56 @@ def test_replay_stamp_class_by_level(client: Client, admin_user) -> None:
         found = _re.search(r'class="magi-verdict__stamp ([\w-]+)"', content)
         rendered = found.group(1) if found else "NO STAMP"
         assert rendered == expected, (level, rendered)
+
+
+@pytest.mark.django_db
+def test_evaluate_memory_dedupes_and_sorts(client: Client, db, admin_user) -> None:
+    """F61: un solo row por ticker (el último) + orden toggle por columna."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from apps.filings.models import Company
+    from apps.supply_chain.models import TribunalVerdict
+
+    company = Company.objects.create(ticker="DUP1")
+    old = TribunalVerdict.objects.create(
+        company=company, verdict="SELL", rationale="r", conclusion="c", source="evaluate"
+    )
+    TribunalVerdict.objects.create(
+        company=company, verdict="BUY", rationale="r", conclusion="c", source="evaluate"
+    )
+    TribunalVerdict.objects.filter(pk=old.pk).update(created_at=timezone.now() - timedelta(days=5))
+    other = Company.objects.create(ticker="AAA1")
+    TribunalVerdict.objects.create(
+        company=other, verdict="HOLDX", rationale="r", conclusion="c", source="hunt"
+    )
+
+    client.force_login(admin_user)
+    # default (fecha desc): DUP1 nuevo y AAA1 presentes, DUP1 viejo fuera
+    content = client.get("/admin/evaluate/").content.decode()
+    tbody = content.split("<tbody>")[1].split("</tbody>")[0]
+    has_holdx = "HOLDX" in content
+    has_buy = "BUY" in tbody
+    assert has_holdx and has_buy
+    assert ">SELL<" not in tbody  # el último de DUP1 es BUY
+    # ticker asc: AAA1 primero
+    content = client.get("/admin/evaluate/?sort=ticker&dir=asc").content.decode()
+    rows = content.split("<tbody>")[1].split("</tbody>")[0]
+    first_ticker = rows.index("AAA1") < rows.index("DUP1")
+    assert first_ticker, "ticker asc"
+    # ticker desc: invertido
+    content = client.get("/admin/evaluate/?sort=ticker&dir=desc").content.decode()
+    rows = content.split("<tbody>")[1].split("</tbody>")[0]
+    dup1_first = rows.index("DUP1") < rows.index("AAA1")
+    assert dup1_first, "ticker desc"
+
+
+def test_trib_colors_have_td_specificity() -> None:
+    """F61: las clases de color llevan prefijo .trib-table td — sin él, la
+    regla td genérica pisa el color y el texto sale blanco."""
+    from pathlib import Path
+
+    css = Path("templates/admin/evaluate.html").read_text(encoding="utf-8")
+    for cls in ("trib-buy", "trib-wsell", "age-ok", "trib-hit"):
+        assert f".trib-table td.{cls}" in css

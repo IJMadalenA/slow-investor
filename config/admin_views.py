@@ -1218,34 +1218,89 @@ def performance_view(request: HttpRequest) -> HttpResponse:
     return render(request, "admin/performance.html", _ctx(request, **context))
 
 
-def _recent_verdicts_table(limit: int = 20) -> dict[str, Any]:
-    """Memoria v2 (Fase 61): tabla NERV con edad y desenlace (outcome).
+def _age_cell(age_days: int) -> dict[str, str]:
+    """Frescura de la deliberación (F61): ≤7d fresca, 8-14d envejeciendo,
+    >14d caducada para decisiones — el outcome formal madura a 6 meses, pero
+    como señal de trading un análisis de >2 semanas habla de otro mercado."""
+    cls = "age-ok" if age_days <= 7 else "age-warn" if age_days <= 14 else "age-stale"
+    en = "hoy" if age_days == 0 else f"{age_days}d"
+    return {"content": en, "class": f"age {cls}"}
 
-    OUTCOME es la medida de calidad de la memoria: PENDING (aún en horizonte),
-    HIT/MISS (MATURED con alpha), UNMEASURABLE, o — sin outcome registrado.
+
+def _recent_verdicts_table(
+    limit: int = 20, sort: str = "fecha", direction: str = "desc"
+) -> dict[str, Any]:
+    """Memoria v2 (F61): tabla NERV con edad, desenlace y orden por columna.
+
+    Duplicados fuera: solo el ÚLTIMO veredicto de cada ticker (la memoria
+    completa está en el admin de TribunalVerdict). Sorting server-side con
+    toggle asc/desc por columna (?sort=<key>&dir=asc|desc).
     """
     from apps.supply_chain.models import TribunalVerdict, VerdictOutcome
     from apps.supply_chain.services.outcomes import is_hit
 
-    rows = list(TribunalVerdict.objects.select_related("company").order_by("-created_at")[:limit])
-    outcomes: dict[Any, VerdictOutcome] = {}
-    for o in VerdictOutcome.objects.filter(verdict__in=[v.pk for v in rows]):
-        outcomes[o.verdict.pk] = o
-    today = timezone.localdate()
-    headers = ["EN", "Ticker", "Empresa", "Veredicto", "OUTCOME", "Fuente", "Fecha"]
-    body: list[list[dict[str, str] | str]] = []
-
-    def _age_cell(age_days: int) -> dict[str, str]:
-        # Frescura de la deliberación (F61): ≤7d fresca, 8-14d envejeciendo,
-        # >14d caducada para decisiones — el outcome formal madura a 6 meses,
-        # pero como señal de trading un análisis de >2 semanas habla de otro
-        # mercado.
-        cls = "age-ok" if age_days <= 7 else "age-warn" if age_days <= 14 else "age-stale"
-        en = "hoy" if age_days == 0 else f"{age_days}d"
-        return {"content": en, "class": f"age {cls}"}
-
+    rows = TribunalVerdict.objects.select_related("company").order_by("-created_at")
+    seen_tickers: set[str] = set()
+    selected: list[tuple[Any, int]] = []
     for v in rows:
-        age_days = (today - timezone.localtime(v.created_at).date()).days
+        ticker = v.company.ticker
+        if ticker in seen_tickers:
+            continue
+        seen_tickers.add(ticker)
+        age_days = (timezone.localdate() - timezone.localtime(v.created_at).date()).days
+        selected.append((v, age_days))
+        if len(selected) >= limit:
+            break
+    outcome_map: dict[Any, VerdictOutcome] = {}
+    for o in VerdictOutcome.objects.filter(verdict__in=[v.pk for v, _ in selected]):
+        outcome_map[o.verdict.pk] = o
+    items: list[tuple[Any, VerdictOutcome | None, int]] = [
+        (v, outcome_map.get(v.pk), age) for v, age in selected
+    ]
+
+    def _outcome_rank(v: Any, o: VerdictOutcome | None) -> tuple[int, float]:
+        # Orden de OUTCOME asc: best first — HIT, MISS, PENDING, UNMEAS/—.
+        if o is None or o.status == VerdictOutcome.Status.UNMEASURABLE:
+            return (3, 0.0)
+        if o.status == VerdictOutcome.Status.PENDING:
+            return (2, 0.0)
+        alpha = float(o.alpha_pct) if o.alpha_pct is not None else 0.0
+        return (0 if is_hit(v.verdict, alpha) else 1, -alpha)
+
+    sorters = {
+        "en": lambda item: item[2],
+        "ticker": lambda item: item[0].company.ticker,
+        "empresa": lambda item: (item[0].company.name or "").lower(),
+        "veredicto": lambda item: item[0].verdict,
+        "outcome": lambda item: _outcome_rank(item[0], item[1]),
+        "fuente": lambda item: item[0].source,
+        "fecha": lambda item: item[0].created_at,
+    }
+    items.sort(key=sorters.get(sort, sorters["fecha"]), reverse=direction == "desc")
+
+    headers: list[dict[str, str]] = []
+    for key, label in (
+        ("en", "EN"),
+        ("ticker", "Ticker"),
+        ("empresa", "Empresa"),
+        ("veredicto", "Veredicto"),
+        ("outcome", "OUTCOME"),
+        ("fuente", "Fuente"),
+        ("fecha", "Fecha"),
+    ):
+        active = key == sort
+        next_dir = "desc" if (active and direction == "asc") else "asc"
+        arrow = " ▲" if active and direction == "asc" else " ▼" if active else ""
+        headers.append(
+            {
+                "label": f"{label}{arrow}",
+                "url": f"?sort={key}&dir={next_dir}",
+                "active": "1" if active else "",
+            }
+        )
+
+    body: list[list[dict[str, str] | str]] = []
+    for v, outcome, age_days in items:
         en_cell = _age_cell(age_days)
         panorama_url = reverse("panorama_company", args=[v.company.ticker])
         company_name = v.company.name or "—"
@@ -1272,7 +1327,6 @@ def _recent_verdicts_table(limit: int = 20) -> dict[str, Any]:
             if v.verdict == "TOXIC"
             else "dim",
         }
-        outcome = outcomes.get(v.pk)
         if outcome is None:
             outcome_cell: dict[str, str] | str = {"content": "—", "class": "dim"}
         elif outcome.status == VerdictOutcome.Status.PENDING:
@@ -1282,8 +1336,8 @@ def _recent_verdicts_table(limit: int = 20) -> dict[str, Any]:
         elif outcome.alpha_pct is None:
             outcome_cell = {"content": "MATURED", "class": "dim"}
         else:
-            hit = is_hit(v.verdict, float(outcome.alpha_pct))
             alpha = float(outcome.alpha_pct)
+            hit = is_hit(v.verdict, alpha)
             outcome_cell = {
                 "content": f"{'HIT' if hit else 'MISS'} {alpha:+.1f}%",
                 "class": "trib-hit" if hit else "trib-miss",
@@ -1375,12 +1429,17 @@ def evaluate_view(request: HttpRequest) -> HttpResponse:
     append-only del Tribunal (coste 2x, sin corrupción).
     """
 
+    sort_param = request.GET.get("sort") or "fecha"
+    dir_param = request.GET.get("dir")
     context: dict[str, Any] = {
         "title": "Evaluar",
         "result": None,
         "replay": False,
         "error_line": None,
-        "recent_table": _recent_verdicts_table(),
+        "recent_table": _recent_verdicts_table(
+            sort=sort_param,
+            direction=dir_param if dir_param in ("asc", "desc") else "desc",
+        ),
         "eval_cost_hint": "~$0.004-0.008 · Tribunal 5 roles LLM · espera 1-5 min",
     }
 
