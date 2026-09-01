@@ -380,3 +380,45 @@ def test_evaluate_memory_shows_hit_and_miss(client: Client, db, admin_user) -> N
     client.force_login(admin_user)
     content = client.get("/admin/evaluate/").content.decode()
     assert "HIT -2.5%" in content
+
+
+@pytest.mark.django_db
+def test_evaluate_memory_age_freshness_tiers(client: Client, db, admin_user) -> None:
+    """F61: ≤7d verde fresco · 8-14d naranja envejeciendo · >14d rojo caducado."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from apps.filings.models import Company
+    from apps.supply_chain.models import TribunalVerdict
+
+    for ticker, age in (("FRESH", 2), ("AGING", 10), ("STALE", 20)):
+        company = Company.objects.create(ticker=ticker)
+        verdict = TribunalVerdict.objects.create(
+            company=company, verdict="BUY", rationale="r", conclusion="c", source="evaluate"
+        )
+        TribunalVerdict.objects.filter(pk=verdict.pk).update(
+            created_at=timezone.now() - timedelta(days=age)
+        )
+    client.force_login(admin_user)
+    content = client.get("/admin/evaluate/").content.decode()
+    assert "age-ok" in content
+    assert "age-warn" in content
+    assert "age-stale" in content
+
+
+@pytest.mark.django_db
+def test_evaluate_memory_extreme_verdicts_glow(client: Client, db, admin_user) -> None:
+    """F61: STRONG_BUY y TOXIC llevan glow (trib-sbuy/trib-toxic)."""
+    from apps.filings.models import Company
+    from apps.supply_chain.models import TribunalVerdict
+
+    for ticker, level in (("GLWS", "STRONG_BUY"), ("TOXA", "TOXIC")):
+        company = Company.objects.create(ticker=ticker)
+        TribunalVerdict.objects.create(
+            company=company, verdict=level, rationale="r", conclusion="c", source="evaluate"
+        )
+    client.force_login(admin_user)
+    content = client.get("/admin/evaluate/").content.decode()
+    assert "trib-sbuy" in content
+    assert "trib-toxic" in content

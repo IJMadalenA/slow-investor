@@ -475,12 +475,31 @@
         .trib-table a { color: var(--nerv-cyan, #20F0FF); text-decoration: underline; text-underline-offset: 3px; }
         .trib-table a:hover { text-decoration: none; }
         .trib-buy { color: var(--nerv-lcd-green, #39FF14); font-weight: 700; }
+        /* Los extremos brillan: S.BUY es la máxima convicción alcista, TOXIC
+           la máxima alerta — el glow comunica intensidad, no decoración. */
+        .trib-sbuy { color: var(--nerv-lcd-green, #39FF14); font-weight: 700; text-shadow: 0 0 9px rgba(57, 255, 20, 0.65); }
+        .trib-toxic { color: var(--alert-red, #FF3030); font-weight: 700; text-shadow: 0 0 9px rgba(255, 48, 48, 0.65); }
         .trib-cond { color: #52e691; font-weight: 700; }
         .trib-wsell { color: var(--nerv-orange, #FF9900); font-weight: 700; }
         .trib-sell { color: var(--nerv-accent-red, #FF3030); font-weight: 700; }
         .trib-pending { color: var(--nerv-orange, #FF9900); }
         .trib-hit { color: var(--nerv-lcd-green, #39FF14); }
         .trib-miss { color: var(--alert-red, #FF3030); }
+        /* Frescura de la deliberación: cuadrado + edad coloreada */
+        .trib-table .age::before {
+            content: '';
+            display: inline-block;
+            width: 7px;
+            height: 7px;
+            margin-right: 0.4rem;
+            vertical-align: baseline;
+        }
+        .trib-table .age-ok { color: var(--nerv-lcd-green, #39FF14); }
+        .trib-table .age-ok::before { background: var(--nerv-lcd-green, #39FF14); }
+        .trib-table .age-warn { color: var(--nerv-orange, #FF9900); }
+        .trib-table .age-warn::before { background: var(--nerv-orange, #FF9900); }
+        .trib-table .age-stale { color: var(--alert-red, #FF3030); }
+        .trib-table .age-stale::before { background: var(--alert-red, #FF3030); }
         .nerv-panel__header { position: relative; }
         .nerv-led {
             width: 7px;

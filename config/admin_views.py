@@ -1234,9 +1234,19 @@ def _recent_verdicts_table(limit: int = 20) -> dict[str, Any]:
     today = timezone.localdate()
     headers = ["EN", "Ticker", "Empresa", "Veredicto", "OUTCOME", "Fuente", "Fecha"]
     body: list[list[dict[str, str] | str]] = []
+
+    def _age_cell(age_days: int) -> dict[str, str]:
+        # Frescura de la deliberación (F61): ≤7d fresca, 8-14d envejeciendo,
+        # >14d caducada para decisiones — el outcome formal madura a 6 meses,
+        # pero como señal de trading un análisis de >2 semanas habla de otro
+        # mercado.
+        cls = "age-ok" if age_days <= 7 else "age-warn" if age_days <= 14 else "age-stale"
+        en = "hoy" if age_days == 0 else f"{age_days}d"
+        return {"content": en, "class": f"age {cls}"}
+
     for v in rows:
         age_days = (today - timezone.localtime(v.created_at).date()).days
-        en_cell = "hoy" if age_days == 0 else f"{age_days}d"
+        en_cell = _age_cell(age_days)
         panorama_url = reverse("panorama_company", args=[v.company.ticker])
         company_name = v.company.name or "—"
         ticker_link = format_html(
@@ -1248,14 +1258,18 @@ def _recent_verdicts_table(limit: int = 20) -> dict[str, Any]:
         )
         verdict_cell = {
             "content": v.verdict,
-            "class": "trib-buy"
-            if v.verdict in ("STRONG_BUY", "BUY")
+            "class": "trib-sbuy"
+            if v.verdict == "STRONG_BUY"
+            else "trib-buy"
+            if v.verdict == "BUY"
             else "trib-cond"
             if v.verdict == "SPECULATIVE_BUY"
             else "trib-wsell"
             if v.verdict == "WEAK_SELL"
             else "trib-sell"
-            if v.verdict in ("SELL", "TOXIC")
+            if v.verdict == "SELL"
+            else "trib-toxic"
+            if v.verdict == "TOXIC"
             else "dim",
         }
         outcome = outcomes.get(v.pk)
