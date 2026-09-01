@@ -187,24 +187,68 @@ def radar_view(request: HttpRequest) -> HttpResponse:
 
 
 def calendar_view(request: HttpRequest) -> HttpResponse:
-    """Calendario (F52): ex-dividendos proyectados y ventanas de filing."""
-    events = upcoming_events(days_ahead=CALENDAR_DAYS_AHEAD)
+    """Calendario v2 (F61): ex-dividendos proyectados y ventanas de filing.
 
+    El héroe prioriza la ventana ABIERTA (start <= hoy <= end) sobre el
+    próximo filing: una ventana en curso es más accionable que una futura.
+    Cada evento lleva days_until; los filings marcan posición activa.
+    """
+    events = upcoming_events(days_ahead=CALENDAR_DAYS_AHEAD)
     today = date.today()
-    next_filing = None
+    active_tickers = set(
+        Position.objects.filter(status=Position.Status.ACTIVE).values_list(
+            "company__ticker", flat=True
+        )
+    )
+
+    def _as_date(value: Any) -> date:
+        return date.fromisoformat(value) if isinstance(value, str) else value
+
+    filings: list[dict[str, Any]] = []
     for f in events["filings"]:
-        start = f["expected_window_start"]
-        if isinstance(start, str):
-            start = date.fromisoformat(start)
-        if start >= today:
-            next_filing = {**f, "days_until": (start - today).days}
-            break
+        start = _as_date(f["expected_window_start"])
+        end = _as_date(f["expected_window_end"])
+        filings.append(
+            {
+                **f,
+                "start": start,
+                "end": end,
+                "days_until": (start - today).days,
+                "in_window": start <= today <= end,
+                "has_position": f["ticker"] in active_tickers,
+            }
+        )
+
+    in_window = [f for f in filings if f["in_window"]]
+
+    def _order_key(f: dict[str, Any]) -> tuple[bool, Any]:
+        # Abiertas primero (la que antes cierra), luego por proximidad —
+        # el orden del calendario es el orden de accionabilidad.
+        return (not f["in_window"], f["end"] if f["in_window"] else f["days_until"])
+
+    filings.sort(key=_order_key)
+    next_filing = None
+    if in_window:
+        # la que antes cierra — el reloj que corre más rápido
+        first = min(in_window, key=lambda f: f["end"])
+        next_filing = {**first, "days_until": 0}
+    else:
+        upcoming = [f for f in filings if f["days_until"] >= 0]
+        if upcoming:
+            next_filing = min(upcoming, key=lambda f: f["days_until"])
+    if next_filing is not None:
+        next_filing["in_window"] = bool(in_window)
 
     dividends_table = {
-        "headers": ["Ticker", "Ex-div estimado", "Gap anual", "Último real", "Posición"],
+        "headers": ["EN", "Ticker", "Ex-div estimado", "Gap anual", "Último real", "Posición"],
         "rows": [
             [
-                e["ticker"],
+                f"{(date.fromisoformat(e['estimated_ex_date']) - today).days}d",
+                {
+                    "content": e["ticker"],
+                    "href": reverse("panorama_company", args=[e["ticker"]]),
+                    "class": "font-semibold" if e["has_position"] else "",
+                },
                 e["estimated_ex_date"],
                 _fmt(e["median_annual_gap_days"], "d"),
                 e["last_actual_ex_date"],
@@ -214,17 +258,24 @@ def calendar_view(request: HttpRequest) -> HttpResponse:
         ],
     }
     filings_table = {
-        "headers": ["Ticker", "Form", "Ventana estimada", "Último filing"],
+        "headers": ["EN", "Ticker", "Form", "Ventana estimada", "Último filing"],
         "rows": [
             [
-                f["ticker"],
+                "ABIERTA" if f["in_window"] else f"{f['days_until']}d",
+                {
+                    "content": f["ticker"],
+                    "href": reverse("panorama_company", args=[f["ticker"]]),
+                    "class": "font-semibold" if f["has_position"] else "",
+                },
                 f["form_type"],
                 f"{f['expected_window_start']} → {f['expected_window_end']}",
                 _fmt(f["last_filing_date"]),
             ]
-            for f in events["filings"]
+            for f in filings
         ],
     }
+    div_active = [e for e in events["dividends"] if e.get("has_position")]
+    filing_active = [f for f in filings if f["has_position"]]
 
     return render(
         request,
@@ -236,8 +287,19 @@ def calendar_view(request: HttpRequest) -> HttpResponse:
             next_filing=next_filing,
             dividends_table=dividends_table,
             has_dividends=bool(events["dividends"]),
+            div_state="ok" if events["dividends"] else "warn",
             filings_table=filings_table,
             has_filings=bool(events["filings"]),
+            filing_state=(
+                "bad"
+                if in_window
+                else "warn"
+                if next_filing is not None and next_filing["days_until"] <= 7
+                else "ok"
+                if events["filings"]
+                else "warn"
+            ),
+            has_active=(bool(div_active) or bool(filing_active)),
         ),
     )
 

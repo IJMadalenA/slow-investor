@@ -233,6 +233,24 @@ diagnóstico en sec.py, coerción en atr()). El inventario condicional queda en 
   frontera 11x, mcap, P/S self-consistent, comando, caps.
 - Gates: 1217 passed · ty/ruff/format limpios · makemigrations --check OK.
 
+## 50. CALENDARIO v2 (Fase 61) — [COMPLETADA]
+- **Bug corregido:** la vista ignoraba las ventanas ABIERTAS (`start >= today`
+  excluía las en curso). Ahora el héroe prioriza la ventana abierta
+  (`start <= hoy <= end`, T-MINUS 0 + badge EN VENTANA // 進行中 + LED rojo);
+  sin abiertas, el próximo filing como antes. En prod: WMT 10-Q abierta
+  (08-18 → 09-15) protagoniza, antes la tapaba NFLX a 35 días.
+- **Orden de accionabilidad:** tabla filings ordenada abiertas-primero
+  (la que antes cierra), luego por días.
+- **Días-hasta por evento** (columna EN) en ambas tablas.
+- **has_position en filings** (antes solo en dividends): posición activa con
+  filing próximo = riesgo de refresh de tesis, marcada en naranja.
+- **Estética v2:** tablas cal-table (muere el doble header "CALENDARIO" de
+  las tablas Unfold), título comprimido, jerarquía de cabeceras (cuadros
+  solo en el héroe de cuenta atrás, LED ok/warn/bad en los paneles de
+  dato), tickers enlazados a Panorama, filas activas resaltadas.
+- Tests: test_admin_views.py +2 (héroe en ventana, flag posición) +1
+  actualizado. 1233 passed · gates limpios.
+
 ## 49. [BACKLOG] Campaña Caza Total real (Opción C de RADAR v2)
 - **Cuándo:** cuando la cuota diaria FMP renueve (estaba 429 durante Fase X).
 - **Qué:** ejecutar `manage.py sweep_sec` completo (campaña por lotes

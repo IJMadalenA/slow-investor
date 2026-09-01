@@ -266,11 +266,90 @@ class TestCalendarView:
         assert response.status_code == 200
         next_filing = response.context["next_filing"]
         assert next_filing["days_until"] == 5
+        assert next_filing["in_window"] is False
         # posición activa → "sí" destacado, no watchlist
-        assert response.context["dividends_table"]["rows"][0][4] == {
+        assert response.context["dividends_table"]["rows"][0][5] == {
             "content": "sí",
             "class": "font-semibold",
         }
+
+    @pytest.mark.django_db
+    def test_open_window_wins_hero(self, client: Client, admin_user, monkeypatch) -> None:
+        """F61: una ventana ABIERTA (start <= hoy <= end) protagoniza el héroe
+        sobre un filing futuro — lo accionable va primero."""
+        from datetime import timedelta as td
+
+        today = date.today()
+        abierta_start, abierta_end = today - td(days=14), today + td(days=14)
+        futuro_start = today + td(days=35)
+        monkeypatch.setattr(
+            admin_views,
+            "upcoming_events",
+            lambda days_ahead: {
+                "dividends": [],
+                "filings": [
+                    {
+                        "ticker": "FUT",
+                        "form_type": "10-K",
+                        "expected_window_start": str(futuro_start),
+                        "expected_window_end": str(futuro_start + td(days=28)),
+                        "last_filing_date": None,
+                    },
+                    {
+                        "ticker": "WMT",
+                        "form_type": "10-Q",
+                        "expected_window_start": str(abierta_start),
+                        "expected_window_end": str(abierta_end),
+                        "last_filing_date": "2026-05-29",
+                    },
+                ],
+            },
+        )
+        client.force_login(admin_user)
+        response = client.get("/admin/calendar/")
+        next_filing = response.context["next_filing"]
+        assert next_filing["ticker"] == "WMT"
+        assert next_filing["in_window"] is True
+        assert next_filing["days_until"] == 0
+        assert response.context["filing_state"] == "bad"
+        # la fila abierta se marca
+        assert response.context["filings_table"]["rows"][0][0] == "ABIERTA"
+
+    @pytest.mark.django_db
+    def test_filings_flag_active_position(self, client: Client, admin_user, monkeypatch) -> None:
+        """F61: los filings marcan posición activa (riesgo de refresh)."""
+        from apps.filings.models import Company
+        from apps.portfolio.models import Position
+
+        company = Company.objects.create(ticker="POSC")
+        Position.objects.create(
+            company=company,
+            average_buy_price="100",
+            shares="10",
+            entry_date="2026-01-15",
+        )
+        start = date.today() + timedelta(days=3)
+        monkeypatch.setattr(
+            admin_views,
+            "upcoming_events",
+            lambda days_ahead: {
+                "dividends": [],
+                "filings": [
+                    {
+                        "ticker": "POSC",
+                        "form_type": "10-Q",
+                        "expected_window_start": str(start),
+                        "expected_window_end": str(start + timedelta(days=28)),
+                        "last_filing_date": None,
+                    }
+                ],
+            },
+        )
+        client.force_login(admin_user)
+        response = client.get("/admin/calendar/")
+        filings_table = response.context["filings_table"]
+        assert filings_table["rows"][0][1]["class"] == "font-semibold"
+        assert response.context["has_active"] is True
 
 
 class TestMonitorView:

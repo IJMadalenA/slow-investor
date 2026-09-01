@@ -1,23 +1,85 @@
 {% extends "admin/base_site.html" %}
 
-{% load i18n unfold %}
+{% load i18n static unfold %}
+
+{% block extrastyle %}
+    {{ block.super }}
+    <style>
+        /* ---- CALENDARIO v2 (Fase 61) — familia PANORAMA/RADAR v2 ---- */
+        .cal-compress {
+            font-weight: 900;
+            letter-spacing: 0.2em;
+            transform: scaleX(0.85);
+            transform-origin: left center;
+        }
+        .cal-table { width: 100%; border-collapse: collapse; font-family: var(--font-mono); font-size: 0.64rem; }
+        .cal-table th {
+            text-align: left;
+            font-size: 0.54rem;
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+            color: var(--nerv-orange);
+            border-bottom: 1px solid var(--nerv-orange-dim, #C87020);
+            padding: 0.35rem 0.5rem;
+            white-space: nowrap;
+        }
+        .cal-table td {
+            padding: 0.35rem 0.5rem;
+            border-bottom: 1px solid rgba(200, 200, 192, 0.08);
+            color: var(--steel, #D8D8D0);
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+        }
+        .cal-table tr:hover td { background: rgba(255, 152, 48, 0.05); }
+        .cal-table .pos { color: var(--data-green, #50FF50); }
+        .cal-table .dim { color: var(--nerv-mid-gray); }
+        .cal-table td:first-child { color: var(--nerv-orange-hot, #FFCC50); }
+        .cal-table a { color: var(--wire-cyan, #20F0FF); text-decoration: none; }
+        .cal-table a:hover { text-decoration: underline; }
+        .cal-table tr.row-active td { background: rgba(255, 152, 48, 0.07); }
+        .cal-table tr.row-active td:first-child { box-shadow: inset 2px 0 0 var(--nerv-orange); }
+        .cal-open-badge {
+            font-family: var(--font-mono);
+            font-size: 0.56rem;
+            letter-spacing: 0.16em;
+            color: var(--alert-red, #FF3030);
+            border: 1px solid var(--alert-red, #FF3030);
+            padding: 0.15rem 0.5rem;
+            animation: cal-blink 1.2s step-end infinite;
+        }
+        @keyframes cal-blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+        @media (prefers-reduced-motion: reduce) { .cal-open-badge { animation: none !important; } }
+        .nerv-panel__header { position: relative; }
+        .nerv-led {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            display: inline-block;
+        }
+        .nerv-led[data-state="ok"] { background: var(--data-green, #50FF50); box-shadow: 0 0 5px rgba(80, 255, 80, 0.55); animation: led-pulse 2.4s ease-in-out infinite; }
+        .nerv-led[data-state="warn"] { background: var(--nerv-orange, #FF9900); box-shadow: 0 0 5px rgba(255, 153, 0, 0.55); }
+        .nerv-led[data-state="bad"] { background: var(--alert-red, #FF3030); box-shadow: 0 0 5px rgba(255, 48, 48, 0.6); animation: cal-blink 1.2s step-end infinite; }
+        @keyframes led-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
+        @media (prefers-reduced-motion: reduce) { .nerv-led { animation: none !important; } }
+    </style>
+{% endblock %}
 
 {% block content %}
     {% component "unfold/components/container.html" %}
-        <div class="mb-6">
-            <h1 class="text-xl font-semibold">{{ title }}</h1>
-            <p class="text-font-subtle">Próximos {{ days_ahead }} días · proyección determinista desde historial local — todo estimado (F52)</p>
-        </div>
+        <h1 class="text-xl font-semibold cal-compress mb-6">{{ title }}</h1>
+        <p class="text-font-subtle font-mono text-xs mb-6">Próximos {{ days_ahead }} días · proyección determinista desde historial local — todo estimado (F52)</p>
 
         {% if next_filing %}
             <section class="nerv-panel mb-6">
                 <header class="nerv-panel__header">
                     <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
                     <h2 class="nerv-panel__title">NEXT FILING WINDOW</h2>
+                    {% if next_filing.in_window %}<span class="cal-open-badge">EN VENTANA // 進行中</span>{% endif %}
+                    <span class="nerv-led" data-state="{{ filing_state }}" title="ventana de filing"></span>
                     <span class="nerv-panel__meta">{{ next_filing.ticker }} · {{ next_filing.form_type }}</span>
                 </header>
                 <div class="nerv-panel__body flex items-center flex-wrap gap-6">
-                    <div class="nerv-segment {% if next_filing.days_until <= 7 %}nerv-segment--red{% endif %}">
+                    <div class="nerv-segment {% if next_filing.in_window or next_filing.days_until <= 7 %}nerv-segment--red{% endif %}">
                         <span class="nerv-segment__label">T-MINUS</span>
                         <span class="nerv-segment__box">{{ next_filing.days_until }}</span>
                         <span class="nerv-segment__sub">días</span>
@@ -26,36 +88,71 @@
                         VENTANA ESTIMADA<br>
                         <span class="text-[#39FF14]">{{ next_filing.expected_window_start }} → {{ next_filing.expected_window_end }}</span>
                     </p>
+                    {% if next_filing.has_position %}<p class="font-mono text-xs" style="color: var(--nerv-orange-hot, #FFCC50)">POSICIÓN ACTIVA — refresh de tesis en juego</p>{% endif %}
                 </div>
             </section>
         {% endif %}
 
         <section class="nerv-panel mb-6">
             <header class="nerv-panel__header">
-                <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
                 <h2 class="nerv-panel__title">EX-DIVIDENDS // PROJECTED</h2>
+                <span class="nerv-led" data-state="{{ div_state }}" title="ex-dividendos en la ventana"></span>
                 <span class="nerv-panel__meta">{{ days_ahead }}D</span>
             </header>
-            <div class="nerv-panel__body">
+            <div class="nerv-panel__body" style="overflow-x:auto">
                 {% if has_dividends %}
-                    {% include "unfold/components/table.html" with table=dividends_table %}
+                    <table class="cal-table">
+                        <thead><tr>{% for h in dividends_table.headers %}<th>{{ h }}</th>{% endfor %}</tr></thead>
+                        <tbody>
+                            {% for row in dividends_table.rows %}
+                                <tr class="{% if row.5.content == 'sí' %}row-active{% endif %}">
+                                    {% for cell in row %}
+                                        {% if cell.href %}
+                                            <td><a href="{{ cell.href }}">{{ cell.content }}</a></td>
+                                        {% elif cell.class %}
+                                            <td class="{{ cell.class }}">{{ cell.content }}</td>
+                                        {% else %}
+                                            <td>{{ cell }}</td>
+                                        {% endif %}
+                                    {% endfor %}
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
                 {% else %}
-                    <p class="text-font-subtle">Ningún ex-dividendo estimado cae en la ventana.</p>
+                    <p class="text-font-subtle font-mono text-xs">Ningún ex-dividendo estimado cae en la ventana.</p>
                 {% endif %}
             </div>
         </section>
 
         <section class="nerv-panel">
             <header class="nerv-panel__header">
-                <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
                 <h2 class="nerv-panel__title">FILING WINDOWS</h2>
+                <span class="nerv-led" data-state="{{ filing_state }}" title="ventanas de filing"></span>
                 <span class="nerv-panel__meta">ESTIMADAS</span>
             </header>
-            <div class="nerv-panel__body">
+            <div class="nerv-panel__body" style="overflow-x:auto">
                 {% if has_filings %}
-                    {% include "unfold/components/table.html" with table=filings_table %}
+                    <table class="cal-table">
+                        <thead><tr>{% for h in filings_table.headers %}<th>{{ h }}</th>{% endfor %}</tr></thead>
+                        <tbody>
+                            {% for row in filings_table.rows %}
+                                <tr class="{% if row.0 == 'ABIERTA' %}row-active{% endif %}">
+                                    {% for cell in row %}
+                                        {% if cell.href %}
+                                            <td><a href="{{ cell.href }}">{{ cell.content }}</a></td>
+                                        {% elif cell.class %}
+                                            <td class="{{ cell.class }}">{{ cell.content }}</td>
+                                        {% else %}
+                                            <td>{{ cell }}</td>
+                                        {% endif %}
+                                    {% endfor %}
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
                 {% else %}
-                    <p class="text-font-subtle">Ninguna ventana de filing dentro de la ventana.</p>
+                    <p class="text-font-subtle font-mono text-xs">Ninguna ventana de filing dentro de la ventana.</p>
                 {% endif %}
             </div>
         </section>
