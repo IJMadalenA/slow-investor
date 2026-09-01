@@ -68,8 +68,12 @@
             text-transform: uppercase;
             color: var(--nerv-orange);
         }
-        .wh-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; align-items: start; }
+        .wh-grid2 { display: grid; grid-template-columns: minmax(0, 2fr) 3fr; gap: 1rem; align-items: start; }
         @media (max-width: 1280px) { .wh-grid2 { grid-template-columns: 1fr; } }
+        /* Los partidos son 2-3 bloques cortos: en fila, no apilados — la
+           columna izquierda no debe sobrar ancho que nadie usa. */
+        .wh-party-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 0.6rem; }
+        .wh-party { margin-bottom: 0 !important; }
         .wh-party { border: 1px solid rgba(200, 200, 192, 0.2); background: var(--void-panel, #0C0C0A); padding: 0.7rem 0.9rem; font-family: var(--font-mono); }
         .wh-party__name { font-size: 0.8rem; font-weight: 700; color: var(--nerv-orange); letter-spacing: 0.14em; }
         .wh-party__stats { margin-top: 0.35rem; font-size: 0.66rem; color: var(--steel, #D8D8D0); }
@@ -171,18 +175,20 @@
                 </header>
                 <div class="nerv-panel__body">
                     {% if party_flow %}
-                        {% for flow in party_flow %}
-                            <div class="wh-party" style="margin-bottom: 0.6rem;">
-                                <div class="wh-party__name" {% if flow.party == 'S/P' %}title="filers sin partido declarado"{% endif %}>
-                                    {% if flow.party == 'D' %}DEMÓCRATAS{% elif flow.party == 'R' %}REPUBLICANOS{% elif flow.party == 'S/P' %}SIN PARTIDO{% else %}{{ flow.party }}{% endif %}
+                        <div class="wh-party-row">
+                            {% for flow in party_flow %}
+                                <div class="wh-party" {% if flow.party == 'S/P' %}title="filers sin partido declarado"{% endif %}>
+                                    <div class="wh-party__name">
+                                        {% if flow.party == 'D' %}DEMÓCRATAS{% elif flow.party == 'R' %}REPUBLICANOS{% elif flow.party == 'S/P' %}SIN PARTIDO{% else %}{{ flow.party }}{% endif %}
+                                    </div>
+                                    <div class="wh-party__stats">
+                                        <span class="b">{{ flow.buys }} compras</span>
+                                        · <span class="s">{{ flow.sells }} ventas</span>
+                                        · {{ flow.tickers }} tickers
+                                    </div>
                                 </div>
-                                <div class="wh-party__stats">
-                                    <span class="b">{{ flow.buys }} compras</span>
-                                    · <span class="s">{{ flow.sells }} ventas</span>
-                                    · {{ flow.tickers }} tickers distintos
-                                </div>
-                            </div>
-                        {% endfor %}
+                            {% endfor %}
+                        </div>
                     {% else %}
                         <p class="wh-empty">Sin transacciones STOCK Act en la ventana.</p>
                     {% endif %}
