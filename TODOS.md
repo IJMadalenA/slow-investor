@@ -288,6 +288,21 @@ diagnóstico en sec.py, coerción en atr()). El inventario condicional queda en 
   S/P para filers sin partido, estructura v2 sin tarjetas redondeadas) y
   2 actualizados a los títulos nuevos. 1243 passed · gates limpios.
 
+## 52-bis. Viewport del operador + WHALES ajuste final (Fase 61) — [COMPLETADA]
+- **Dato clave de diseño:** el operador navega a MEDIA PANTALLA con zoom
+  125% → viewport efectivo ≈ 768px CSS (≈614px de contenido tras el
+  sidebar del admin). TODAS las verificaciones visuales de ahora en
+  adelante se hacen a 768×820 emulados (chrome-devtools emulate), no a
+  1700px — era por esto que "yo veía" layouts que el operador no.
+- Rosters: celdas a UNA línea con nombre corto (`_short_name`: nombre +
+  un apellido; segundo apellido → inicial; "David J. Taylor" intacta) y
+  contador al extremo derecho. Badge de partido mínimo (1.35rem).
+- Héroe Top Convicción: minmax 21rem → 16.5rem = 2 columnas REALES a
+  768px (antes caía a 1 por el auto-fill).
+- Rosters a dicts en la vista (`_short_name` precomputado, ty: ignore en
+  annotates). Tests: +1 (short names), context test a claves de dict.
+- 1244 passed · gates limpios.
+
 ## 49. [BACKLOG] Campaña Caza Total real (Opción C de RADAR v2)
 - **Cuándo:** cuando la cuota diaria FMP renueve (estaba 429 durante Fase X).
 - **Qué:** ejecutar `manage.py sweep_sec` completo (campaña por lotes

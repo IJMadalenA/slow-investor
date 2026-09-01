@@ -1218,6 +1218,18 @@ def performance_view(request: HttpRequest) -> HttpResponse:
     return render(request, "admin/performance.html", _ctx(request, **context))
 
 
+def _short_name(name: str) -> str:
+    """Nombre + un apellido (F61): 'April McClain Delaney' → 'April McClain D.'.
+
+    Dos tokens → intactos. Inicial media ya compacta ('David J. Taylor') →
+    intacta. Tres+ tokens → segundo token completo + inicial del último.
+    """
+    parts = (name or "").strip().split()
+    if len(parts) <= 2 or (len(parts) == 3 and parts[1].endswith(".")):
+        return name
+    return f"{parts[0]} {parts[1]} {parts[-1][0]}."
+
+
 def _age_cell(age_days: int) -> dict[str, str]:
     """Frescura de la deliberación (F61): ≤7d fresca, 8-14d envejeciendo,
     >14d caducada para decisiones — el outcome formal madura a 6 meses, pero
@@ -1656,16 +1668,31 @@ def whales_overview(request: HttpRequest) -> HttpResponse:
     from apps.filings.models import Company
 
     ticker_links = set(Company.objects.filter(ticker__in=tickers).values_list("ticker", flat=True))
-    roster_politicians = list(
-        WatchedFiler.objects.filter(kind=WatchedFiler.KIND_POLITICIAN, active=True)
+    roster_politicians = [
+        {
+            "pk": p.pk,
+            "party": p.party,
+            "chamber": p.chamber,
+            "state": p.state,
+            "name": p.name,
+            "short": _short_name(p.name),
+            "notes": p.notes,
+            "tx_count": p.tx_count,  # ty: ignore[unresolved-attribute]
+        }
+        for p in WatchedFiler.objects.filter(kind=WatchedFiler.KIND_POLITICIAN, active=True)
         .annotate(tx_count=Count("transactions"))
         .order_by("-tx_count", "name")
-    )
-    roster_superinvestors = list(
-        WatchedFiler.objects.filter(kind=WatchedFiler.KIND_SUPERINVESTOR, active=True)
+    ]
+    roster_superinvestors = [
+        {
+            "pk": s.pk,
+            "name": s.name,
+            "holding_count": s.holding_count,  # ty: ignore[unresolved-attribute]
+        }
+        for s in WatchedFiler.objects.filter(kind=WatchedFiler.KIND_SUPERINVESTOR, active=True)
         .annotate(holding_count=Count("holdings_13f"))
         .order_by("-holding_count", "name")
-    )
+    ]
 
     since = timezone.now().date() - timedelta(days=90)
     flows = FilerTransaction.objects.filter(tx_date__gte=since).select_related("filer")

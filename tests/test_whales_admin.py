@@ -244,13 +244,13 @@ def test_overview_context_rosters_and_ticker_links(whale_data, admin_user, clien
     assert "ZZZZ" not in response.context["ticker_links"]
 
     roster_pol = response.context["roster_politicians"]
-    pelosi = next(p for p in roster_pol if p.name == "Nancy Pelosi")
-    assert pelosi.party == "D"
-    assert pelosi.tx_count >= 1  # annotate del conteo de señales
+    pelosi = next(p for p in roster_pol if p["name"] == "Nancy Pelosi")
+    assert pelosi["party"] == "D"
+    assert pelosi["tx_count"] >= 1  # annotate del conteo de señales
 
     roster_sup = response.context["roster_superinvestors"]
-    burry = next(s for s in roster_sup if s.name == "Scion Asset Management")
-    assert burry.holding_count >= 1
+    burry = next(s for s in roster_sup if s["name"] == "Scion Asset Management")
+    assert burry["holding_count"] >= 1
 
 
 def test_overview_renders_panorama_links_and_roster_chips(whale_data, admin_user, client) -> None:
@@ -386,4 +386,17 @@ def test_overview_v2_nerv_structure(whale_data, admin_user, client: Client) -> N
     assert "nerv-panel__title" in content
     assert "wh-hero" in content
     assert "border-basis-300" not in content  # tarjetas Unfold redondeadas fuera
+
+
+@pytest.mark.django_db
+def test_roster_short_names(client: Client, admin_user, whale_data) -> None:
+    """F61: nombre + un apellido; segundo apellido → inicial."""
+    from config.admin_views import _short_name
+
+    assert _short_name("Nancy Pelosi") == "Nancy Pelosi"
+    assert _short_name("April McClain Delaney") == "April McClain D."
+    assert _short_name("David J. Taylor") == "David J. Taylor"
+    client.force_login(admin_user)
+    content = client.get("/admin/whales/").content.decode()
+    assert "Nancy Pelosi" in content
     assert "#a855f7" not in content  # púrpura Tailwind fuera; tokens NERV
