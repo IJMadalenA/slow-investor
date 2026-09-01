@@ -150,6 +150,12 @@
         /* Paneles gemelos de la misma altura: el cuerpo estira hasta igualar */
         .pl-grid .nerv-panel { display: flex; flex-direction: column; height: 100%; }
         .pl-grid .nerv-panel__body { flex: 1; }
+        /* DISTRIBUCIÓN siempre tendrá menos contenido que P/L: centrado vertical */
+        .pl-grid .nerv-panel:first-child .nerv-panel__body {
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+        }
         @media (max-width: 1280px) { .pl-grid { grid-template-columns: 1fr; } }
 
         /* Terminal de eventos del sistema */
