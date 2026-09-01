@@ -59,6 +59,10 @@ CSS global del admin también lo usa.
             gap: 6px;
             padding: 6px;
         }
+        @media (min-width: 1024px) {
+            /* 7 centinelas: 4 vivos + 3 internos/pendientes, filas simétricas */
+            .cmd-grid { grid-template-columns: repeat(4, 1fr); }
+        }
         .cmd-btn {
             display: flex;
             flex-direction: column;
