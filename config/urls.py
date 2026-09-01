@@ -1,6 +1,7 @@
 from django.contrib import admin
 from django.http import HttpRequest, JsonResponse
 from django.urls import path
+from django.views.generic import RedirectView
 
 from config.admin_views import (
     calendar_view,
@@ -56,6 +57,7 @@ urlpatterns = [
         admin.site.admin_view(tactica_generate),  # ty: ignore[invalid-argument-type]
         name="tactica_generate",
     ),
+    path("", RedirectView.as_view(url="/admin/", permanent=False)),
     path("admin/", admin.site.urls),
     path("health", health),
     path("api/v1/", api.urls),

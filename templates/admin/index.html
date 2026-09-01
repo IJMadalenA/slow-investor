@@ -77,6 +77,7 @@ CSS global del admin también lo usa.
             outline: none;
         }
         .cmd-btn .cmd-name {
+            display: block;
             font-family: var(--font-mono);
             font-size: 0.82rem;
             font-weight: 700;
@@ -129,7 +130,30 @@ CSS global del admin también lo usa.
         .cmd-btn.accent-red    { --cmd-accent: var(--alert-red, #FF3030); }
         .cmd-btn.accent-cyan   { --cmd-accent: var(--wire-cyan, #20F0FF); }
         .cmd-btn.accent-orange { --cmd-accent: var(--nerv-orange, #FF9900); }
+        .cmd-btn.accent-purple { --cmd-accent: var(--nerv-purple, #C060FF); }
+        .cmd-btn.accent-purple:hover .cmd-dot,
+        .cmd-btn.accent-purple .cmd-dot { box-shadow: 0 0 7px rgba(192, 96, 255, 0.55); }
         .cmd-btn.accent-steel  { --cmd-accent: var(--steel, #D8D8D0); }
+
+        /* Centinelas aún sin desplegar (recordatorio de integración futura) */
+        .cmd-btn.is-disabled {
+            border-style: dashed;
+            border-left-style: dashed;
+            background: transparent;
+            opacity: 0.55;
+            cursor: default;
+        }
+        .cmd-btn.is-disabled:hover, .cmd-btn.is-disabled:focus-visible {
+            background: transparent;
+            border-color: rgba(200, 200, 192, 0.18);
+        }
+        .cmd-btn.is-disabled:hover .cmd-name { color: var(--steel, #D8D8D0) !important; }
+        .cmd-btn.is-disabled .cmd-dot {
+            background: var(--nerv-mid-gray);
+            box-shadow: none;
+        }
+        .cmd-btn.is-disabled .cmd-status,
+        .cmd-btn.is-disabled .cmd-name { color: var(--nerv-mid-gray) !important; }
     </style>
 {% endblock %}
 
@@ -175,7 +199,7 @@ CSS global del admin también lo usa.
               <span class="cmd-port">:3002</span>
             </span>
           </a>
-          <a href="http://localhost:5681" target="_blank" rel="noopener" class="cmd-btn accent-orange">
+          <a href="http://localhost:5681" target="_blank" rel="noopener" class="cmd-btn accent-purple">
             <span>
               <span class="cmd-name">Orquestador n8n</span>
               <span class="cmd-desc">Workflows: valor, prudencia, discovery</span>
@@ -195,16 +219,26 @@ CSS global del admin también lo usa.
               <span class="cmd-port">:8603</span>
             </span>
           </a>
-          <a href="/admin/polizas/" class="cmd-btn accent-steel">
+          <div class="cmd-btn accent-steel is-disabled" title="Sin desplegar — integración futura">
             <span>
-              <span class="cmd-name">Pólizas 戦術</span>
-              <span class="cmd-desc">Dossier táctico Risk-First</span>
+              <span class="cmd-name">Prometheus</span>
+              <span class="cmd-desc">Métricas del ecosistema (pendiente)</span>
             </span>
             <span class="cmd-foot">
-              <span class="cmd-status"><span class="cmd-dot"></span>local</span>
-              <span class="cmd-port">/admin</span>
+              <span class="cmd-status"><span class="cmd-dot"></span>offline</span>
+              <span class="cmd-port">:9090</span>
             </span>
-          </a>
+          </div>
+          <div class="cmd-btn accent-steel is-disabled" title="Sin desplegar — integración futura">
+            <span>
+              <span class="cmd-name">cAdvisor</span>
+              <span class="cmd-desc">Contenedores: CPU, RAM, red (pendiente)</span>
+            </span>
+            <span class="cmd-foot">
+              <span class="cmd-status"><span class="cmd-dot"></span>offline</span>
+              <span class="cmd-port">:8081</span>
+            </span>
+          </div>
         </div>
       </div>
 
