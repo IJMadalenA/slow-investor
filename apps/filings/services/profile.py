@@ -23,7 +23,7 @@ SEC_TICKERS_URL = "https://www.sec.gov/files/company_tickers.json"
 PROFILE_TTL = 60 * 60 * 24 * 7  # 7 días
 
 
-def _fetch_fmp_profile(symbol: str) -> dict[str, str] | None:
+def _fetch_fmp_profile(symbol: str) -> dict[str, Any] | None:
     """Profile vía openbb FMP. None si el provider falla o no hay resultados."""
     from openbb import obb
 
@@ -42,12 +42,16 @@ def _fetch_fmp_profile(symbol: str) -> dict[str, str] | None:
     if not items:
         return None
     item = dict(items[0])
+    market_cap = item.get("marketCap")
     return {
         "name": str(item.get("name") or ""),
         "cik": str(item.get("cik") or ""),
         "exchange": str(item.get("stock_exchange") or ""),
         "sic": str(item.get("sic") or ""),
         "sector": str(item.get("sector") or ""),
+        # Fase X: marketCap del perfil como referencia individual del guardián
+        # de escala (el modo batch usa dei x precio y jamás toca FMP xN).
+        "market_cap": float(market_cap) if market_cap else "",
     }
 
 

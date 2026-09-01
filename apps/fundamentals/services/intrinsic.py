@@ -201,6 +201,155 @@ def extract_facts_from_statements(
 # --- capa ORM: extracción idempotente y universo vigilado --------------------
 
 
+_USD_LABELS = ("USD", "US$", "$")
+MISMATCH_FACTOR = 10.0  # >10x o <0.1x = escala imposible (Fase X)
+
+
+def _profile_market_cap(ticker: str) -> float | None:
+    """MarketCap del perfil FMP (Fase X): fallback INDIVIDUAL del guardián —
+    el modo batch usa dei x precio y jamás toca FMP xN (rate limit)."""
+    from apps.filings.services.profile import fetch_company_profile
+
+    try:
+        raw = float(fetch_company_profile(ticker).get("market_cap") or 0)
+    except Exception:
+        logger.warning("marketCap del perfil no disponible para %s", ticker)
+        return None
+    return raw or None
+
+
+def _anchor_scale_guard(
+    company: Any,
+    facts: dict[str, Any],
+    currency: str,
+    *,
+    allow_profile_reference: bool = True,
+) -> str | None:
+    """Fase X: nadie cobra un ancla con escala imposible. None = escala sana.
+
+    1. DIVISA_NO_USD_SIN_CONVERSION: sin ratio ADR/FX verificado, una moneda
+       local jamás produce un fair value comparable contra un precio USD
+       (caso KT: FCF en KRW → fv $52K/acción). Política firmada: se inhabilita
+       con motivo explícito, jamás se inventa una conversión.
+    2. SHARES_CORRUPTED: statement vs dei:EntityCommonStockSharesOutstanding
+       discrepando >10x o <0.1x — 'miles' sin escalar, el bug BUDA a escala.
+    3. MKT_CAP_CORRUPTED: shares x precio vs market cap de referencia
+       (dei x precio primario; perfil FMP fallback individual) discrepando.
+    """
+    if currency and currency.upper() not in _USD_LABELS:
+        return "DIVISA_NO_USD_SIN_CONVERSION"
+    shares = facts.get("shares_outstanding_diluted")
+    if shares is None or float(shares) <= 0:
+        return None
+    shares = float(shares)
+    dei = dei_shares_outstanding(getattr(company, "cik", None))
+    if dei and dei > 0:
+        ratio = shares / float(dei)
+        if ratio > MISMATCH_FACTOR or ratio < 1 / MISMATCH_FACTOR:
+            return f"SHARES_CORRUPTED (statement {shares:.0f} vs dei {float(dei):.0f})"
+    from apps.market.services.prices import latest_price
+
+    row = latest_price(company.ticker)
+    price = float(row.close) if row is not None and row.close else None
+    if price and price > 0:
+        implied_mcap = shares * price
+        if dei and dei > 0:
+            reference = float(dei) * price
+        elif allow_profile_reference:
+            reference = _profile_market_cap(company.ticker)
+        else:
+            reference = None
+        if reference and reference > 0:
+            mcap_ratio = implied_mcap / reference
+            if mcap_ratio > MISMATCH_FACTOR or mcap_ratio < 1 / MISMATCH_FACTOR:
+                return f"MKT_CAP_CORRUPTED (implícito {implied_mcap:.0f} vs ref {reference:.0f})"
+        # Referencia sin red (X-bis, cuota FMP agotada): P/S físico. Una
+        # empresa pública con $29K de mcap implícito y $6.4B de ingresos es
+        # matemáticamente imposible — los filers que etiquetan 'miles'
+        # coinciden consigo mismos (statement Y portada dei corrompidos por
+        # igual) y solo se delatan contra su propio revenue.
+        from apps.market.services.valuation import latest_statement_data
+
+        revenue = (latest_statement_data(company.id, "income") or {}).get("total_revenue")
+        if revenue and float(revenue) > 0:
+            ps = implied_mcap / float(revenue)
+            if ps < 0.05 or ps > 200:
+                return (
+                    f"MKT_CAP_CORRUPTED (P/S imposible {ps:.7f}, mcap implícito {implied_mcap:.0f})"
+                )
+    return None
+
+
+def _purge_anchor(fact: ValuationFact, reason: str) -> None:
+    """Purga Fase X: derivación a NULL con motivo — los facts congelados se
+    conservan (doctrina F59: la historia no se reescribe, se inhabilita)."""
+    fact.dcf_value = None
+    fact.graham_value = None
+    fact.fair_value = None
+    fact.model_used = "DATA_CORRUPTED"
+    fact.warnings = [*list(fact.warnings or []), reason]
+    fact.save(
+        update_fields=[
+            "dcf_value",
+            "graham_value",
+            "fair_value",
+            "model_used",
+            "warnings",
+            "updated_at",
+        ]
+    )
+
+
+def sanitize_valuation_facts(*, allow_profile_reference: bool = False) -> dict[str, Any]:
+    """Re-auditoría del corpus (Fase X): purga anclas con escala/divisa
+    imposible de TODAS las filas con fair_value computado.
+
+    Fase A sin red (divisa ≠ USD); Fase B con dei (shares y mcap). Un solo
+    SystemEvent de resumen (1.6k eventos individuales sería spam auditable).
+    """
+    from apps.core.models import SystemEvent
+    from apps.core.services.json import to_json_safe
+
+    stats: dict[str, Any] = {"checked": 0, "currency_purged": 0, "scale_purged": 0, "sane": 0}
+    purged_tickers: list[str] = []
+    facts_to_check: list[ValuationFact] = []
+    for fact in ValuationFact.objects.filter(fair_value__isnull=False).select_related("company"):
+        stats["checked"] += 1
+        currency = (fact.currency or "").upper()
+        if currency and currency not in _USD_LABELS:
+            _purge_anchor(fact, "DIVISA_NO_USD_SIN_CONVERSION")
+            stats["currency_purged"] += 1
+            purged_tickers.append(fact.company.ticker)
+            continue
+        facts_to_check.append(fact)
+    for fact in facts_to_check:
+        frozen = {"shares_outstanding_diluted": fact.shares_outstanding_diluted}
+        reason = _anchor_scale_guard(
+            fact.company,
+            frozen,
+            fact.currency or "",
+            allow_profile_reference=allow_profile_reference,
+        )
+        if reason is not None:
+            _purge_anchor(fact, reason)
+            stats["scale_purged"] += 1
+            purged_tickers.append(fact.company.ticker)
+        else:
+            stats["sane"] += 1
+    try:
+        SystemEvent.objects.create(
+            kind=SystemEvent.Kind.RESTATEMENT,
+            message=(
+                f"saneamiento Fase X: {stats['currency_purged']} anclas de divisa + "
+                f"{stats['scale_purged']} de escala purgadas de {stats['checked']} fact"
+            ),
+            payload={"stats": to_json_safe(stats), "purged_tickers": purged_tickers[:200]},
+        )
+    except Exception:
+        logger.exception("evento resumen de saneamiento no registrado (purga preservada)")
+    return stats
+
+
 def _latest_common_period(company: Any) -> Any:
     from apps.fundamentals.models import Statement
     from apps.fundamentals.services.statements import common_periods
@@ -257,6 +406,7 @@ def upsert_valuation_fact(company: Any, *, force: bool = False) -> ValuationFact
     if payload is None:  # pragma: no cover - el período se verificó antes de llegar aquí
         return None
     facts = payload["facts"]
+    corrupt_reason = _anchor_scale_guard(company, facts, payload["currency"])
     fact, _created = ValuationFact.objects.get_or_create(
         company=company,
         period_end=payload["period_end"],
@@ -272,6 +422,11 @@ def upsert_valuation_fact(company: Any, *, force: bool = False) -> ValuationFact
             "fcf": facts.get("fcf"),
         },
     )
+    if corrupt_reason is not None:
+        # Fase X: los facts congelados se conservan (historia), pero la
+        # derivación JAMÁS cobra un fair value con escala/divisa imposible.
+        _purge_anchor(fact, corrupt_reason)
+        return fact
     # La derivación SIEMPRE desde los facts congelados de la fila: si los
     # statements fueron re-expresados, la fila conserva su historia y su
     # ancla sigue siendo reproducible desde lo que declara.

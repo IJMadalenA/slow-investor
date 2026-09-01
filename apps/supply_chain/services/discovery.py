@@ -36,13 +36,18 @@ VERDICT_FRESH_DAYS = 180
 
 # Protección por CORRIDA (anti-quiebra de OpenRouter), NO techo semanal: el
 # descubrimiento semanal no tiene límite duro — lo ordena la puntuación.
-DISCOVERY_RUN_CAP = 5
+# Fase X: ampliado de 5 a 10 evaluaciones MAGI por corrida.
+DISCOVERY_RUN_CAP = 10
 WEEKLY_TOP_N = 5
 
 # Cerraduras del ciclo (Fase W, firmadas): cap semanal de análisis LLM y
 # deadline interno del FEED para acotar la latencia del ciclo síncrono.
-DISCOVERY_FEED_CAP = 10
-DISCOVERY_CYCLE_DEADLINE_S = 720
+# Fase X (ampliación firmada): 20 análisis/22 min; DRAIN 10 MAGI (el timeout
+# de n8n se mantiene en 30 min — 22 < 30, margen intacto).
+DISCOVERY_FEED_CAP = 20
+DISCOVERY_CYCLE_DEADLINE_S = 1320
+
+# Puntuación determinista (jerarquía, jamás veredicto): centralidad hasta 100,
 
 # Puntuación determinista (jerarquía, jamás veredicto): centralidad hasta 100,
 # exceso de FCF hasta 30, colchón de apalancamiento hasta 20, silencio hasta 12.

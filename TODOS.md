@@ -203,6 +203,36 @@ diagnóstico en sec.py, coerción en atr()). El inventario condicional queda en 
   capturado.
 - Gates: 1137 tests (+2) · ty/ruff/format limpios.
 
+## 47. Fase X: Saneamiento de Escala y Divisas + Capacidad Ampliada — [COMPLETADA Y SELLADA]
+- **Guardián de parto** `_anchor_scale_guard` (en `upsert_valuation_fact`,
+  antes de derivar cualquier modelo): (1) moneda ≠ USD → ancla inhabilitada
+  DIVISA_NO_USD_SIN_CONVERSION (política firmada: sin ratio ADR/FX verificado
+  no hay comparabilidad; conversión = upgrade documentado); (2) shares del
+  statement vs dei SEC >10x/<0.1x → SHARES_CORRUPTED; (3) mcap implícito
+  (shares×precio) vs referencia (dei×precio primario; FMP fallback
+  individual) → MKT_CAP_CORRUPTED; (4) **X-bis sin red**: P/S físico —
+  los filers que etiquetan 'miles' coinciden consigo mismos (statement Y
+  portada dei corruptos por igual: WMG 1.069 en ambos) y solo se delatan
+  contra su propio revenue (P/S <0.05 o >200 → imposible). Purga: derivación
+  a NULL + DATA_CORRUPTED + motivo (facts congelados se conservan, F59).
+- **Ejecutado en producción**: 3 pases del comando `sanitize_valuation_facts`
+  → 97 divisa + 22 escala (dei-mismatch) + 15 P/S-imposible = **134 anclas
+  purgadas de 1685**. Certificados: WMG, BRK-B, SWBI, HUBG, KT, NTNX →
+  DATA_CORRUPTED. DT/TSM/MO/AAPL (universo vigilado) intactos ✓.
+- **Certificación del ranking**: post-saneamiento, apto=1495; **cero
+  Ratio<0.01 y cero fair values >$1M** (antes: WMG $3.8M por acción, ratios
+  0.00). 48 filas con descuentos >95% quedan EXCLUIDAS del ranking por
+  prudencia (pasaron los 4 guardianes — micro-caps sospechosas o deep value
+  real: NIVF/SKIN/SOHU a revisar en próximas semanas).
+- **Capacidad ampliada firmada**: FEED 20 análisis · deadline 22 min ·
+  DRAIN 10 MAGI (timeout n8n 30 min intacto). WF09 descripción actualizada.
+- Lección FMP: cuota diaria agotada (429) durante el saneamiento → el P/S
+  guard (X-bis) cubrió la clase self-consistent sin red; re-run del comando
+  con --with-fmp-reference cuando la cuota renueve (idempotente).
+- Tests: tests/test_intrinsic_sanitation.py (8): divisa, shares-mismatch,
+  frontera 11x, mcap, P/S self-consistent, comando, caps.
+- Gates: 1217 passed · ty/ruff/format limpios · makemigrations --check OK.
+
 ## 46. Drill de Estrés y Densidad + Diagnóstico de Carnicería — [COMPLETADA · HALLAZGO MAYOR ABIERTO]
 - **Micro-fix telemetría confirmado en producción** (commit 2b4746a previo):
   Kind.DISCOVERY_CYCLE + try/finally en run_discovery_cycle; server reiniciado.

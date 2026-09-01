@@ -298,8 +298,9 @@ def _enqueued(count: int, prefix: str = "DISC") -> list[DiscoveryQueue]:
 
 
 @pytest.mark.django_db
-def test_process_respects_hard_cap_of_five(monkeypatch, silence_alerts) -> None:
-    """8 PENDING y --limit 10: solo 5 evaluaciones (protección anti-quiebra)."""
+def test_process_respects_hard_cap_of_ten(monkeypatch, silence_alerts) -> None:
+    """Fase X: cap 10 — 8 PENDING y --limit 10: se evalúan los 8."""
+
     _enqueued(8)
     calls: list[str] = []
 
@@ -315,11 +316,11 @@ def test_process_respects_hard_cap_of_five(monkeypatch, silence_alerts) -> None:
 
     monkeypatch.setattr("apps.supply_chain.services.tribunal.evaluate_and_record", fake_evaluate)
     result = process_discovery_queue(limit=10)
-    assert len(calls) == 5
-    assert len(result["evaluated"]) == 5
+    assert len(calls) == 8
+    assert len(result["evaluated"]) == 8
     # Orden -centrality_score: DISC0 tiene score 8 (count - i) → evalúa primero
-    assert calls == [f"DISC{i}" for i in range(5)]
-    assert DiscoveryQueue.objects.filter(status=DiscoveryQueue.Status.PENDING).count() == 3
+    assert calls == [f"DISC{i}" for i in range(8)]
+    assert DiscoveryQueue.objects.filter(status=DiscoveryQueue.Status.PENDING).count() == 0
 
 
 @pytest.mark.django_db

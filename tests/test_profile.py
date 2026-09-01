@@ -52,6 +52,7 @@ def test_fetch_fmp_profile_maps_fields(monkeypatch):
         "exchange": "NASDAQ",
         "sic": "3571",
         "sector": "",
+        "market_cap": "",
     }
 
 

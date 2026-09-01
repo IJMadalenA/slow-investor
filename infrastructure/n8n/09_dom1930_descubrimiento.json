@@ -1,6 +1,6 @@
 {
   "name": "09 · Dom 19:30 · Descubrimiento Proactivo",
-  "description": "Ciclo maestro de descubrimiento (Fase W): EXPAND (auto-ingesta SEC) → FEED (≤10 10-K con LLM, cap semanal + deadline) → SCAN (centralidad → sustancia → ruido → cola) → DRAIN (≤5 MAGI). Telegram solo cuando hay presas evaluadas.",
+  "description": "Ciclo maestro de descubrimiento (Fase W, ampliada Fase X): EXPAND (auto-ingesta SEC) → FEED (≤20 10-K con LLM, cap semanal + deadline 22 min) → SCAN (centralidad → sustancia → ruido → cola) → DRAIN (≤10 MAGI). Telegram solo cuando hay presas evaluadas.",
   "settings": {
     "executionOrder": "v1",
     "errorWorkflow": "4akp3N42xDOWxbS2"
