@@ -80,19 +80,19 @@
         .wh-party__stats .b { color: var(--data-green, #50FF50); }
         .wh-party__stats .s { color: var(--alert-red, #FF3030); }
         .wh-chips {
-            /* Estándar (F61): celdas de igual ancho/altura — la parrilla alinea
-               badge · cargo · nombre · contador en columnas verticales. */
+            /* Estándar compacto (F61): 3 columnas de celdas a 2 líneas —
+               línea 1 = cargo + contador, línea 2 = nombre. */
             display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr));
+            grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr));
             gap: 5px;
         }
         .wh-chip {
             display: grid;
-            grid-template-columns: 2.6rem 8.6rem 1fr auto;
-            gap: 0.45rem;
+            grid-template-columns: 2.3rem 1fr auto;
+            grid-template-rows: auto auto;
+            gap: 0.1rem 0.45rem;
             align-items: center;
-            height: 1.75rem;
-            padding: 0 0.5rem;
+            padding: 0.3rem 0.5rem;
             border: 1px solid rgba(200, 200, 192, 0.2);
             background: var(--void-panel, #0C0C0A);
             font-family: var(--font-mono);
@@ -102,24 +102,31 @@
         .wh-chip:hover { background: rgba(255, 152, 48, 0.06); }
         .wh-chip > * { min-width: 0; }
         .wh-chip__party {
+            grid-row: 1 / 3;
+            align-self: center;
+            justify-self: center;
             font-weight: 700;
             text-align: center;
-            padding: 0.05rem 0;
+            min-width: 1.7rem;
+            padding: 0.12rem 0.25rem;
             color: #fff;
         }
         .wh-chip__post {
+            grid-column: 2;
             color: var(--nerv-mid-gray);
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
         }
         .wh-chip__name {
+            grid-column: 2 / 4;
             color: var(--steel, #D8D8D0);
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
         }
         .wh-chip__count {
+            grid-column: 3;
             color: var(--nerv-purple, #C060FF);
             text-align: right;
             white-space: nowrap;
@@ -263,7 +270,11 @@
                     <div class="wh-chips" style="margin-bottom: 0.8rem;">
                         {% for p in roster_politicians %}
                             <a href="{% url 'admin:whales_watchedfiler_change' p.pk %}" class="wh-chip" title="{{ p.name }} · {{ p.chamber|default:'—' }} {{ p.state|default:'—' }} · {{ p.notes|default:'sin notas' }}">
-                                <span class="wh-chip__party" style="background:{% if p.party == 'D' %}#1d4ed8{% elif p.party == 'R' %}#7f1d1d{% elif p.party %}#6b7280{% else %}transparent{% endif %};{% if not p.party %}border:1px solid rgba(200,200,192,0.25);color:var(--nerv-mid-gray);{% endif %}">{{ p.party|default:"—" }}</span>
+                                {% if p.party %}
+                                    <span class="wh-chip__party" style="background:{% if p.party == 'D' %}#1d4ed8{% elif p.party == 'R' %}#7f1d1d{% else %}#6b7280{% endif %}">{{ p.party }}</span>
+                                {% else %}
+                                    <span class="wh-chip__party" style="color:var(--nerv-mid-gray);border:none;">—</span>
+                                {% endif %}
                                 <span class="wh-chip__post">{{ p.chamber|default:"—" }} · {{ p.state|default:"—" }}</span>
                                 <span class="wh-chip__name">{{ p.name }}</span>
                                 <span class="wh-chip__count">{% if p.tx_count %}{{ p.tx_count }}📊{% else %}—{% endif %}</span>
