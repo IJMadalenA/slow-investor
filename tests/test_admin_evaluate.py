@@ -422,3 +422,33 @@ def test_evaluate_memory_extreme_verdicts_glow(client: Client, db, admin_user) -
     content = client.get("/admin/evaluate/").content.decode()
     assert "trib-sbuy" in content
     assert "trib-toxic" in content
+
+
+@pytest.mark.django_db
+def test_replay_stamp_class_by_level(client: Client, admin_user) -> None:
+    """F61: sello por NIVEL — radicales brillan, moderados tintados sin coreografía."""
+    from apps.filings.models import Company
+    from apps.supply_chain.models import TribunalVerdict
+
+    company = Company.objects.create(ticker="LVLS", cik="0000000600")
+    rows = {}
+    for level in ("STRONG_BUY", "BUY", "WEAK_SELL", "SELL", "TOXIC", "SPECULATIVE_BUY"):
+        rows[level] = TribunalVerdict.objects.create(
+            company=company, source="evaluate", verdict=level, rationale="r", conclusion="c"
+        ).pk
+    client.force_login(admin_user)
+    for level, pk in rows.items():
+        content = client.get(f"/admin/evaluate/?verdict={pk}").content.decode()
+        expected = {
+            "STRONG_BUY": "is-sbuy",
+            "BUY": "is-buy",
+            "SPECULATIVE_BUY": "is-cond",
+            "WEAK_SELL": "is-wsell",
+            "SELL": "is-sell",
+            "TOXIC": "is-toxic",
+        }[level]
+        import re as _re
+
+        found = _re.search(r'class="magi-verdict__stamp ([\w-]+)"', content)
+        rendered = found.group(1) if found else "NO STAMP"
+        assert rendered == expected, (level, rendered)

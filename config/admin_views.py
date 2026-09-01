@@ -1416,6 +1416,16 @@ def evaluate_view(request: HttpRequest) -> HttpResponse:
             context["verdict_theme"], context["verdict_kanji"] = "cond", "状態"
         else:
             context["verdict_theme"], context["verdict_kanji"] = "buy", "合意"
+        # F61: sello por NIVEL — tintado para todos, brillo solo para los
+        # radicales (S.BUY y TOXIC son los extremos de convicción).
+        context["stamp_class"] = {
+            "STRONG_BUY": "is-sbuy",
+            "BUY": "is-buy",
+            "SPECULATIVE_BUY": "is-cond",
+            "WEAK_SELL": "is-wsell",
+            "SELL": "is-sell",
+            "TOXIC": "is-toxic",
+        }.get(verdict_text, "is-buy")
 
     return render(request, "admin/evaluate.html", _ctx(request, **context))
 

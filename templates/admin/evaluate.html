@@ -222,6 +222,16 @@
         }
         .magi-verdict__stamp.is-buy { color: var(--nerv-lcd-green); }
         .magi-verdict__stamp.is-sell { color: var(--nerv-accent-red); }
+        /* F61: sello por NIVEL — los extremos brillan, los moderados no. */
+        .magi-verdict__stamp.is-sbuy {
+            color: var(--nerv-lcd-green);
+            text-shadow: 0 0 16px rgba(57, 255, 20, 0.6);
+        }
+        .magi-verdict__stamp.is-wsell { color: var(--nerv-orange); }
+        .magi-verdict__stamp.is-toxic {
+            color: var(--alert-red, #FF3030);
+            text-shadow: 0 0 16px rgba(255, 48, 48, 0.65);
+        }
         .magi-verdict__stamp.is-cond {
             color: #000;
             background: repeating-linear-gradient(56deg, #52e691 0 18px, #82cd68 18px 36px);
@@ -232,7 +242,8 @@
             text-shadow: 0 0 14px rgba(57, 255, 20, 0.55);
         }
         @keyframes sell-flash { 0%, 60%, 100% { opacity: 1; } 70% { opacity: 0.35; } }
-        [data-verdict="sell"] .magi-verdict__stamp.is-sell {
+        /* El flash de rechazo es del extremo (TOXIC); SELL/WS tintados sin coreografía. */
+        [data-verdict="sell"] .magi-verdict__stamp.is-toxic {
             animation: sell-flash 1.6s ease-in-out 2;
         }
         .magi-verdict__rationale {
@@ -652,7 +663,7 @@
 
                 <div class="magi-verdict" id="magi-verdict" data-kanji="{{ verdict_kanji|default:'情報' }}">
                     <p class="magi-verdict__label">VEREDICTO FINAL DEL CIO — {{ verdict_kanji|default:'情報' }}</p>
-                    <p class="magi-verdict__stamp {% if verdict_theme == 'sell' %}is-sell{% elif verdict_theme == 'cond' %}is-cond{% else %}is-buy{% endif %}" data-kanji="{{ verdict_kanji|default:'情報' }}">{{ result.verdict }}</p>
+                    <p class="magi-verdict__stamp {{ stamp_class|default:'is-buy' }}" data-kanji="{{ verdict_kanji|default:'情報' }}">{{ result.verdict }}</p>
                     <p class="magi-verdict__meta">
                         {{ result.ticker }} · {{ result.model }}
                         {% if result.estimated_cost is not None %} · coste estimado ${{ result.estimated_cost }}{% endif %}
