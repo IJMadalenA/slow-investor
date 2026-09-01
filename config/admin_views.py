@@ -47,17 +47,6 @@ TEABLE_URL = "http://localhost:8603"
 SPARK_DAYS = 180
 CALENDAR_DAYS_AHEAD = 45
 
-VERDICT_BADGE_CLASS = {
-    "STRONG_BUY": "bg-green-700",
-    "BUY": "bg-green-700",
-    "SPECULATIVE_BUY": "bg-cyan-700",
-    "WEAK_SELL": "bg-orange-700",
-    "SELL": "bg-red-600",
-    "TOXIC": "bg-red-800",
-    # D3: sin veredicto interpretable — neutro, no rojo.
-    "UNPARSEABLE": "bg-gray-600",
-}
-
 
 def _ctx(request: HttpRequest, **extra: Any) -> dict[str, Any]:
     """Contexto unfold (theme, sidebar, branding, permisos) para páginas custom."""
@@ -1230,20 +1219,24 @@ def performance_view(request: HttpRequest) -> HttpResponse:
 
 
 def _recent_verdicts_table(limit: int = 20) -> dict[str, Any]:
-    from django.urls import reverse
+    """Memoria v2 (Fase 61): tabla NERV con edad y desenlace (outcome).
 
-    from apps.supply_chain.models import TribunalVerdict
+    OUTCOME es la medida de calidad de la memoria: PENDING (aún en horizonte),
+    HIT/MISS (MATURED con alpha), UNMEASURABLE, o — sin outcome registrado.
+    """
+    from apps.supply_chain.models import TribunalVerdict, VerdictOutcome
+    from apps.supply_chain.services.outcomes import is_hit
 
-    rows = TribunalVerdict.objects.select_related("company").order_by("-created_at")[:limit]
-    headers = ["Ticker", "Empresa", "Veredicto", "Fuente", "Fecha"]
+    rows = list(TribunalVerdict.objects.select_related("company").order_by("-created_at")[:limit])
+    outcomes: dict[Any, VerdictOutcome] = {}
+    for o in VerdictOutcome.objects.filter(verdict__in=[v.pk for v in rows]):
+        outcomes[o.verdict.pk] = o
+    today = timezone.localdate()
+    headers = ["EN", "Ticker", "Empresa", "Veredicto", "OUTCOME", "Fuente", "Fecha"]
     body: list[list[dict[str, str] | str]] = []
     for v in rows:
-        verdict_cell = {
-            "content": v.verdict,
-            "class": "font-semibold text-green-700"
-            if "BUY" in v.verdict and "SELL" not in v.verdict
-            else "font-semibold text-red-600",
-        }
+        age_days = (today - timezone.localtime(v.created_at).date()).days
+        en_cell = "hoy" if age_days == 0 else f"{age_days}d"
         panorama_url = reverse("panorama_company", args=[v.company.ticker])
         company_name = v.company.name or "—"
         ticker_link = format_html(
@@ -1253,11 +1246,41 @@ def _recent_verdicts_table(limit: int = 20) -> dict[str, Any]:
             panorama_url,
             v.company.ticker,
         )
+        verdict_cell = {
+            "content": v.verdict,
+            "class": "trib-buy"
+            if v.verdict in ("STRONG_BUY", "BUY")
+            else "trib-cond"
+            if v.verdict == "SPECULATIVE_BUY"
+            else "trib-wsell"
+            if v.verdict == "WEAK_SELL"
+            else "trib-sell"
+            if v.verdict in ("SELL", "TOXIC")
+            else "dim",
+        }
+        outcome = outcomes.get(v.pk)
+        if outcome is None:
+            outcome_cell: dict[str, str] | str = {"content": "—", "class": "dim"}
+        elif outcome.status == VerdictOutcome.Status.PENDING:
+            outcome_cell = {"content": "PENDING", "class": "trib-pending"}
+        elif outcome.status == VerdictOutcome.Status.UNMEASURABLE:
+            outcome_cell = {"content": "UNMEAS", "class": "dim"}
+        elif outcome.alpha_pct is None:
+            outcome_cell = {"content": "MATURED", "class": "dim"}
+        else:
+            hit = is_hit(v.verdict, float(outcome.alpha_pct))
+            alpha = float(outcome.alpha_pct)
+            outcome_cell = {
+                "content": f"{'HIT' if hit else 'MISS'} {alpha:+.1f}%",
+                "class": "trib-hit" if hit else "trib-miss",
+            }
         body.append(
             [
+                en_cell,
                 ticker_link,
                 {"content": company_name, "class": "text-white"},
                 verdict_cell,
+                outcome_cell,
                 v.source,
                 timezone.localtime(v.created_at).strftime("%Y-%m-%d %H:%M"),
                 format_html('<a href="/admin/evaluate/?verdict={}">REPLAY ▶</a>', v.pk),
@@ -1367,7 +1390,6 @@ def evaluate_view(request: HttpRequest) -> HttpResponse:
             context["error_line"] = "ERR // FALLO INESPERADO DEL SISTEMA — revisa logs del servidor"
         if context["result"]:
             result = context["result"]
-            result["verdict_class"] = VERDICT_BADGE_CLASS.get(result["verdict"], "bg-orange-700")
             # F5.AC: sesión = UUID corto persistido (pk del veredicto)
             result["session_id"] = result.get("verdict_pk", "")[:8]
 

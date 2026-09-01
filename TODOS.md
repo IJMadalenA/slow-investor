@@ -251,6 +251,24 @@ diagnóstico en sec.py, coerción en atr()). El inventario condicional queda en 
 - Tests: test_admin_views.py +2 (héroe en ventana, flag posición) +1
   actualizado. 1233 passed · gates limpios.
 
+## 51. EVALUAR v2 — Memoria del Tribunal (Fase 61) — [COMPLETADA]
+- **Memoria NERV:** tabla trib-table (muere el doble header "EVALUAR" de
+  Unfold), columnas EN (edad relativa hoy/Nd) · Ticker (link Panorama) ·
+  Veredicto con paleta NERV (verde/cian/naranja/rojo por nivel) ·
+  **OUTCOME** (nuevo): PENDING ámbar, HIT/MISS con alpha coloreado
+  (is_hit ya existente: BUY alpha>0, SELL alpha<0), UNMEASURABLE/— dim.
+  Una query extra sobre las 20 filas.
+- **Doctrina cabeceras:** MEMORIA sin cuadros + LED ok/warn. MAGI TRI y
+  ERROR conservan lo suyo (ceremonia intacta).
+- **Honestidad:** standby muestra 待機 (en espera), no 審議中 (deliberando).
+- **Reloj 7-seg estático:** dígitos de ancho FIJO 0.58em — el "1" estrecho
+  del DS-Digital hacía bailar el reloj.
+- **Limpieza muerta:** `badContent` JS sin uso; `VERDICT_BADGE_CLASS` dict +
+  `result.verdict_class` computados pero jamás leídos → eliminados.
+- Tests: test_admin_evaluate.py +2 (memoria v2, HIT/MISS con alpha real).
+  Lección: auto_now_add ignora created_at en create — update por queryset.
+- 1235 passed · gates limpios.
+
 ## 49. [BACKLOG] Campaña Caza Total real (Opción C de RADAR v2)
 - **Cuándo:** cuando la cuota diaria FMP renueve (estaba 429 durante Fase X).
 - **Qué:** ejecutar `manage.py sweep_sec` completo (campaña por lotes

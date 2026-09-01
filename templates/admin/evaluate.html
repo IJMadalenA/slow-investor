@@ -41,7 +41,9 @@
         .eva-clock.eva-state-red    { color: #FF2B1D; text-shadow: 0 0 8px rgba(255, 43, 29, 0.5); }
         .eva-clock .eva-digit {
             display: inline-block;
-            min-width: 0.52em;
+            /* F61: ancho FIJO por dígito — el "1" del DS-Digital es más
+               estrecho y sin esto el reloj entero baila al pasar por él. */
+            width: 0.58em;
             text-align: center;
         }
         .eva-clock .eva-colon {
@@ -447,13 +449,56 @@
             #magi-tri-panel[data-tri-state="voting"] .magi-shape__inner::after { content: "審議中"; color: var(--nerv-orange); font-size: 1.4rem; }
             [data-verdict="sell"] .magi-verdict__stamp.is-sell { animation: none; }
         }
+        /* ---- MEMORIA DEL TRIBUNAL v2 (Fase 61) — familia radar/cal ---- */
+        .trib-table { width: 100%; border-collapse: collapse; font-family: var(--font-mono); font-size: 0.64rem; }
+        .trib-table th {
+            text-align: left;
+            font-size: 0.54rem;
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+            color: var(--nerv-orange);
+            border-bottom: 1px solid var(--nerv-orange-dim, #C87020);
+            padding: 0.35rem 0.5rem;
+            white-space: nowrap;
+        }
+        .trib-table td {
+            padding: 0.35rem 0.5rem;
+            border-bottom: 1px solid rgba(200, 200, 192, 0.08);
+            color: var(--steel, #D8D8D0);
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+        }
+        .trib-table tr:hover td { background: rgba(255, 152, 48, 0.05); }
+        .trib-table td:first-child { color: var(--nerv-orange-hot, #FFCC50); }
+        .trib-table .dim { color: var(--nerv-mid-gray); }
+        .trib-table .text-white { color: var(--nerv-white); }
+        .trib-table a { color: var(--nerv-cyan, #20F0FF); text-decoration: underline; text-underline-offset: 3px; }
+        .trib-table a:hover { text-decoration: none; }
+        .trib-buy { color: var(--nerv-lcd-green, #39FF14); font-weight: 700; }
+        .trib-cond { color: #52e691; font-weight: 700; }
+        .trib-wsell { color: var(--nerv-orange, #FF9900); font-weight: 700; }
+        .trib-sell { color: var(--nerv-accent-red, #FF3030); font-weight: 700; }
+        .trib-pending { color: var(--nerv-orange, #FF9900); }
+        .trib-hit { color: var(--nerv-lcd-green, #39FF14); }
+        .trib-miss { color: var(--alert-red, #FF3030); }
+        .nerv-panel__header { position: relative; }
+        .nerv-led {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            display: inline-block;
+        }
+        .nerv-led[data-state="ok"] { background: var(--nerv-lcd-green, #39FF14); box-shadow: 0 0 5px rgba(57, 255, 20, 0.55); animation: led-pulse 2.4s ease-in-out infinite; }
+        .nerv-led[data-state="warn"] { background: var(--nerv-orange, #FF9900); box-shadow: 0 0 5px rgba(255, 153, 0, 0.55); }
+        @keyframes led-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
+        @media (prefers-reduced-motion: reduce) { .nerv-led { animation: none !important; } }
     </style>
 {% endblock %}
 
 {% block content %}
     {% component "unfold/components/container.html" %}
         <div class="mb-6">
-            <h1 class="text-xl font-semibold">{{ title }}</h1>
+            <h1 class="text-xl font-semibold" style="font-weight: 900; letter-spacing: 0.2em; transform: scaleX(0.85); transform-origin: left center;">{{ title }}</h1>
             <p class="text-font-subtle">{{ eval_cost_hint }}</p>
         </div>
 
@@ -528,7 +573,7 @@
                     </div>
                 </div>
                 <div class="magi-tri-status">
-                    <span class="magi-shichuu" id="magi-tri-kanji">{% if result %}{{ verdict_kanji|default:'情報' }}{% else %}審議中{% endif %}</span>
+                    <span class="magi-shichuu" id="magi-tri-kanji">{% if result %}{{ verdict_kanji|default:'情報' }}{% else %}待機{% endif %}</span>
                     <span class="magi-voting__desc" id="magi-tri-desc">{% if result %}{{ result.verdict }}{% else %}INSERTA TICKER{% endif %}</span>
                 </div>
             </div>
@@ -616,15 +661,34 @@
 
         <section class="nerv-panel mb-6">
             <header class="nerv-panel__header">
-                <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
                 <h2 class="nerv-panel__title">MEMORIA DEL TRIBUNAL</h2>
+                <span class="nerv-led" data-state="{% if recent_table.rows %}ok{% else %}warn{% endif %}" title="veredictos en memoria"></span>
                 <span class="nerv-panel__meta">
                     ÚLTIMOS VEREDICTOS ·
                     <a href="/admin/supply_chain/tribunalverdict/" style="color: var(--nerv-cyan); text-decoration: underline; text-underline-offset: 3px;">MEMORIA COMPLETA ↗</a>
                 </span>
             </header>
-            <div class="p-4">
-                {% include "unfold/components/table.html" with table=recent_table %}
+            <div class="p-4" style="overflow-x:auto">
+                {% if recent_table.rows %}
+                    <table class="trib-table">
+                        <thead><tr>{% for h in recent_table.headers %}<th>{{ h }}</th>{% endfor %}</tr></thead>
+                        <tbody>
+                            {% for row in recent_table.rows %}
+                                <tr>
+                                    {% for cell in row %}
+                                        {% if cell.class %}
+                                            <td class="{{ cell.class }}">{{ cell.content }}</td>
+                                        {% else %}
+                                            <td>{{ cell }}</td>
+                                        {% endif %}
+                                    {% endfor %}
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                {% else %}
+                    <p class="text-font-subtle font-mono text-xs">Memoria vacía — el Tribunal aún no ha deliberado.</p>
+                {% endif %}
             </div>
         </section>
     {% endcomponent %}
@@ -646,7 +710,6 @@
             var modulePause = parseInt(runtime.getAttribute("data-module-pause"), 10) || 250;
             var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
             var verdictTheme = runtime.getAttribute("data-verdict") || "info";
-            var badContent = /WARN|\[SYSTEM FLAG/.test;
 
             var targets = reveal ? reveal.split(",") : [];
             var hidden = [];

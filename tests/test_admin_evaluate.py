@@ -319,3 +319,64 @@ def test_split_report_strips_markdown_noise() -> None:
     assert "**negrita**" not in lines[1]
     assert "`código`" not in lines[1]
     assert lines[-1] == "limpia"
+
+
+@pytest.mark.django_db
+def test_evaluate_memory_table_v2(client: Client, db, admin_user) -> None:
+    """Fase 61: memoria NERV con edad, outcome y doctrina de cabeceras."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from apps.filings.models import Company
+    from apps.supply_chain.models import TribunalVerdict, VerdictOutcome
+
+    company = Company.objects.create(ticker="MEMT", name="Memory Test Corp")
+    old = timezone.now() - timedelta(days=3)
+    verdict = TribunalVerdict.objects.create(
+        company=company,
+        verdict="BUY",
+        rationale="r",
+        conclusion="c",
+        model="m",
+        source="evaluate",
+        estimated_cost=0.004,
+        duration_ms=120000,
+    )
+    TribunalVerdict.objects.filter(pk=verdict.pk).update(
+        created_at=old
+    )  # auto_now_add ignora el create
+    verdict.refresh_from_db()
+    VerdictOutcome.objects.create(verdict=verdict, status=VerdictOutcome.Status.PENDING)
+    client.force_login(admin_user)
+    content = client.get("/admin/evaluate/").content.decode()
+    assert "trib-table" in content
+    assert "OUTCOME" in content
+    assert "PENDING" in content
+    assert "3d" in content  # edad relativa
+    # doctrina: panel de dato sin cuadros decorativos, con LED
+    memory_section = content.split(">MEMORIA DEL TRIBUNAL<")[1][:600]
+    assert "nerv-panel__dots" not in memory_section
+    assert 'data-state="ok"' in memory_section
+    # honestidad: standby dice 待機 (en espera), no 審議中 (deliberando)
+    assert "待機" in content
+
+
+@pytest.mark.django_db
+def test_evaluate_memory_shows_hit_and_miss(client: Client, db, admin_user) -> None:
+    from apps.filings.models import Company
+    from apps.supply_chain.models import TribunalVerdict, VerdictOutcome
+
+    company = Company.objects.create(ticker="HMIS")
+    verdict = TribunalVerdict.objects.create(
+        company=company, verdict="SELL", rationale="r", conclusion="c", source="evaluate"
+    )
+    # SELL con alpha negativo = HIT (el comité evitó underperformance)
+    VerdictOutcome.objects.create(
+        verdict=verdict,
+        status=VerdictOutcome.Status.MATURED,
+        alpha_pct=-2.5,
+    )
+    client.force_login(admin_user)
+    content = client.get("/admin/evaluate/").content.decode()
+    assert "HIT -2.5%" in content
