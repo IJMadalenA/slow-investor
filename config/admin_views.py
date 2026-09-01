@@ -25,6 +25,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.html import format_html
+from django.utils.safestring import mark_safe
 from django.views.decorators.http import require_POST
 
 from apps.core.models import SystemEvent
@@ -233,23 +234,53 @@ def _portfolio_table(stress: dict[str, Any]) -> dict[str, Any]:
     return {"headers": headers, "rows": rows}
 
 
-def _sparkline_path(values: list[int]) -> str:
-    """Path SVG para una track del osciloscopio (runs 7d)."""
-    max_v = max(values) if values else 0
-    if not values or max_v == 0:
-        return ""
-    step = 800 / max(len(values) - 1, 1)
-    points = [f"{i * step:.0f},{110 - (v / max_v) * 100:.0f}" for i, v in enumerate(values)]
-    return "M" + " L".join(points)
+def _oscilloscope(runs_7d: list[dict[str, Any]]) -> dict[str, Any]:
+    """OSC-01 (Fase 61): osciloscopio de ingesta con ejes honestos.
 
+    Y = nº de runs por día en ESCALA COMPARTIDA (las tres tracks son
+    comparables entre sí, cada una no se normaliza a su propio máximo).
+    X = los 7 días reales de la ventana. Texto fuera del SVG
+    (preserveAspectRatio=none estira el texto).
+    """
+    max_v = max((max(r["ok"], r["failed"], r["corrupt"]) for r in runs_7d), default=0)
+    if max_v == 0:
+        max_v = 1
+    mid_v = round(max_v / 2)
+    x0, x1, y0, y1 = 0, 800, 4, 116
+    n = len(runs_7d)
 
-def _runs_oscilloscope(runs_7d: list[dict[str, int]]) -> dict[str, Any]:
+    def x_at(i: int) -> float:
+        return x0 + (x1 - x0) * i / max(n - 1, 1)
+
+    def y_at(v: int) -> float:
+        return y1 - (y1 - y0) * (v / max_v)
+
+    parts: list[str] = []
+    for v in (0, mid_v, max_v):
+        y = y_at(v)
+        parts.append(f'<line x1="0" y1="{y:.0f}" x2="800" y2="{y:.0f}" class="osc-grid"/>')
+    for i in range(n):
+        x = x_at(i)
+        parts.append(f'<line x1="{x:.0f}" y1="{y0}" x2="{x:.0f}" y2="{y1}" class="osc-tick"/>')
+    for key, cls in (
+        ("ok", "osc-line--ok"),
+        ("failed", "osc-line--fail"),
+        ("corrupt", "osc-line--corrupt"),
+    ):
+        pts = " ".join(f"{x_at(i):.0f},{y_at(r[key]):.0f}" for i, r in enumerate(runs_7d))
+        parts.append(f'<polyline points="{pts}" class="osc-line {cls}"/>')
+    last_day = runs_7d[-1]["day"] if runs_7d else ""
     return {
-        "ok": _sparkline_path([r["ok"] for r in runs_7d]),
-        "failed": _sparkline_path([r["failed"] for r in runs_7d]),
-        "corrupt": _sparkline_path([r["corrupt"] for r in runs_7d]),
-        "last_day": runs_7d[-1]["day"] if runs_7d else "",
+        "svg": mark_safe(
+            f'<svg viewBox="0 0 800 120" preserveAspectRatio="none">{"".join(parts)}</svg>'
+        ),
+        "y_max": max_v,
+        "y_mid": mid_v,
+        "range_left": runs_7d[0]["day"][5:] if runs_7d else "",
+        "range_right": last_day[5:] if runs_7d else "",
+        "range_full": f"{runs_7d[0]['day']} → {last_day}" if runs_7d else "",
         "total_runs": sum(r["ok"] + r["failed"] for r in runs_7d),
+        "total_corrupt": sum(r["corrupt"] for r in runs_7d),
     }
 
 
@@ -357,7 +388,7 @@ def dashboard(request: HttpRequest) -> HttpResponse:
             anchors=panorama["anchors"],
             calendar=panorama["calendar"],
             joyas=report["joyas"],
-            runs_osc=_runs_oscilloscope(panorama["runs_7d"]),
+            runs_osc=_oscilloscope(panorama["runs_7d"]),
             funnel_gauge=gauge_svg(
                 funnel["ok_pct"],
                 label="FUNNEL 7D OK",

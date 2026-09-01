@@ -170,10 +170,59 @@
         .pano-joya__ticker { color: var(--nerv-orange-hot, #FFCC50); letter-spacing: 0.06em; }
         .pano-joya__val { color: var(--data-green, #50FF50); font-variant-numeric: tabular-nums; }
 
-        /* Osciloscopio data-driven: líneas estáticas (el slide dual-path
-           del CSS global es para la viñeta antigua de dos copias; con datos
-           reales la animación reinicia la línea y miente). */
-        .waveform-container .wave-track { animation: none; }
+        /* Osciloscopio data-driven (Fase 61): ejes honestos.
+           Y = nº de runs/día escala compartida; X = 7 días. */
+        .osc {
+            display: grid;
+            grid-template-columns: 2.2rem 1fr;
+            grid-template-rows: 7.5rem auto;
+            gap: 0 0.4rem;
+            font-family: var(--font-mono);
+        }
+        .osc-y {
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            align-items: flex-end;
+            font-size: 0.54rem;
+            color: var(--nerv-mid-gray);
+            padding: 0 0.1rem 0 0;
+        }
+        .osc-plot {
+            position: relative;
+            border-left: 1px solid rgba(200, 200, 192, 0.25);
+            border-bottom: 1px solid rgba(200, 200, 192, 0.25);
+        }
+        .osc-plot svg { width: 100%; height: 100%; display: block; }
+        .osc-grid { stroke: rgba(200, 200, 192, 0.10); stroke-width: 1; }
+        .osc-gridline { stroke: rgba(200, 200, 192, 0.10); stroke-width: 1; }
+        .osc-tick { stroke: rgba(200, 200, 192, 0.06); stroke-width: 1; }
+        .osc-line { fill: none; stroke-width: 2; }
+        .osc-line--ok { stroke: var(--data-green, #50FF50); }
+        .osc-line--fail { stroke: var(--alert-red, #FF3030); }
+        .osc-line--corrupt { stroke: var(--nerv-orange, #FF9900); }
+        .osc-x {
+            grid-column: 2;
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            font-size: 0.54rem;
+            color: var(--nerv-mid-gray);
+            padding-top: 0.25rem;
+        }
+        .osc-x .osc-range { color: var(--nerv-orange); letter-spacing: 0.12em; }
+        .osc-legend {
+            display: flex;
+            gap: 1rem;
+            font-size: 0.56rem;
+            color: var(--nerv-mid-gray);
+            margin-top: 0.4rem;
+        }
+        .osc-legend i { display: inline-block; width: 10px; height: 2px; vertical-align: middle; margin-right: 0.3rem; }
+        .osc-legend .lg-ok i { background: var(--data-green, #50FF50); }
+        .osc-legend .lg-fail i { background: var(--alert-red, #FF3030); }
+        .osc-legend .lg-corrupt i { background: var(--nerv-orange, #FF9900); }
+
         .wave-track--red { stroke: var(--alert-red, #FF3030); }
 
         /* Barra de rango para métricas (P/L: escala -50..+100 del gauge) */
@@ -381,21 +430,26 @@
                     <header class="nerv-panel__header">
                         <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
                         <h2 class="nerv-panel__title">INGESTA // OSC-01</h2>
-                        <span class="nerv-panel__meta">{{ runs_osc.total_runs }} RUNS · 7D</span>
+                        <span class="nerv-panel__meta">{{ runs_osc.total_runs }} RUNS · {{ runs_osc.range_full }}</span>
                     </header>
                     <div class="nerv-panel__body">
-                        <div class="waveform-container" data-canvas>
-                            <svg viewBox="0 0 800 120" preserveAspectRatio="none">
-                                <g class="wave-track wave-track--green"><path d="{{ runs_osc.ok }}"/></g>
-                                <g class="wave-track wave-track--red"><path d="{{ runs_osc.failed }}"/></g>
-                                <g class="wave-track wave-track--amber"><path d="{{ runs_osc.corrupt }}"/></g>
-                            </svg>
-                            <span class="timecode">{{ runs_osc.last_day }}</span>
+                        <div class="osc">
+                            <div class="osc-y" aria-hidden="true">
+                                <span>{{ runs_osc.y_max }}</span>
+                                <span>{{ runs_osc.y_mid }}</span>
+                                <span>0</span>
+                            </div>
+                            <div class="osc-plot">{{ runs_osc.svg }}</div>
+                            <div class="osc-x" aria-hidden="true">
+                                <span>{{ runs_osc.range_left }}</span>
+                                <span class="osc-range">7 DÍAS</span>
+                                <span>{{ runs_osc.range_right }}</span>
+                            </div>
                         </div>
-                        <div class="font-mono text-[0.6rem] text-font-subtle mt-2 flex gap-4">
-                            <span style="color:var(--data-green,#50FF50)">■ OK</span>
-                            <span style="color:var(--alert-red,#FF3030)">■ FALLOS</span>
-                            <span style="color:var(--nerv-orange,#FF9900)">■ BUDA</span>
+                        <div class="osc-legend">
+                            <span class="lg-ok"><i></i>OK</span>
+                            <span class="lg-fail"><i></i>FALLOS</span>
+                            <span class="lg-corrupt"><i></i>BUDA ({{ runs_osc.total_corrupt }})</span>
                         </div>
                     </div>
                 </section>
