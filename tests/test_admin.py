@@ -123,6 +123,17 @@ def test_dashboard_flags_cap_breach(client: Client, db, admin_user: User) -> Non
     content = client.get("/admin/dashboard/").content.decode()
     assert "sobre cap" in content
     assert "100.0%" in content
+    # La barra de estado es alarma real: nombra la causa y enlaza al detalle
+    assert 'href="#anomalies"' in content
+    assert "1xCAP" in content
+
+
+def test_dashboard_nominal_strip_has_no_link(client: Client, db, admin_user: User) -> None:
+    """Estado nominal: strip plana, sin alarma ni enlace."""
+    client.force_login(admin_user)
+    content = client.get("/admin/dashboard/").content.decode()
+    assert "平常" in content
+    assert "state-strip__link" not in content
 
 
 def test_dashboard_survives_null_close(client: Client, db, admin_user: User) -> None:

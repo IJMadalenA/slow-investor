@@ -1138,6 +1138,22 @@ body.login #page {
     border-color: var(--nerv-accent-red);
     background: var(--nerv-accent-red);
 }
+.state-strip__link {
+    color: inherit;
+    text-decoration: none;
+}
+.state-strip__link:hover,
+.state-strip__link:focus-visible {
+    text-decoration: underline;
+    text-underline-offset: 0.25em;
+    outline: none;
+}
+#anomalies {
+    scroll-margin-top: 1rem;
+}
+html {
+    scroll-behavior: smooth;
+}
 
 .state-caution .nerv-panel { border-color: var(--nerv-orange); }
 .state-alert .nerv-panel,

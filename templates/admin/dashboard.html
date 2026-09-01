@@ -9,7 +9,13 @@
 {% block content %}
     {% component "unfold/components/container.html" %}
         <div class="state-{{ ui_state }}">
-        <div class="state-strip">SYSTEM STATE : {{ ui_state|upper }} {% if ui_state == 'critical' %}緊急{% elif ui_state == 'alert' %}警告{% elif ui_state == 'caution' %}注意{% else %}平常{% endif %}</div>
+        <div class="state-strip">
+            {% if ui_state != 'nominal' and state_reasons %}
+                <a href="#anomalies" class="state-strip__link">SYSTEM STATE : {{ ui_state|upper }} {% if ui_state == 'critical' %}緊急{% elif ui_state == 'alert' %}警告{% else %}注意{% endif %} — {{ state_reasons }} ↧</a>
+            {% else %}
+                SYSTEM STATE : {{ ui_state|upper }} {% if ui_state == 'critical' %}緊急{% elif ui_state == 'alert' %}警告{% elif ui_state == 'caution' %}注意{% else %}平常{% endif %}
+            {% endif %}
+        </div>
         {% if ui_state == 'critical' %}
             <div class="hazard-stripe mb-4"><span class="hazard-stripe__label">CRITICAL // 緊急 — MAGI INTERVENTION REQUIRED</span></div>
         {% endif %}
@@ -132,7 +138,7 @@
         {% endif %}
 
         {% if anomalies %}
-            <section class="nerv-alert mb-6">
+            <section id="anomalies" class="nerv-alert mb-6">
                 <div class="nerv-alert__body">
                     {% for a in anomalies %}
                         <p class="nerv-alert__line"><span class="nerv-alert__tag">[{{ a.tag }}]</span>{{ a.text }}</p>

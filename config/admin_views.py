@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+from collections import Counter
 from datetime import date
 from typing import Any
 
@@ -297,6 +298,11 @@ def dashboard(request: HttpRequest) -> HttpResponse:
         ((src, d) for src, d in by_source.items() if d.get("n")),
         key=lambda kv: -kv[1]["n"],
     )[:3]
+
+    # La barra de estado es una alarma real: nombra la causa (conteo por tag
+    # de las anomalías ya computadas) y enlaza al panel de detalle.
+    tag_counts = Counter(a["tag"] for a in anomalies)
+    state_reasons = " · ".join(f"{n}x{t}" for t, n in tag_counts.most_common(4))
     magi_sources = [
         {
             "name": src,
@@ -356,6 +362,7 @@ def dashboard(request: HttpRequest) -> HttpResponse:
             verdict_bars=verdict_bars,
             top_holding=top_holding,
             ui_state=ui_state,
+            state_reasons=state_reasons,
             magi_sources=magi_sources,
             has_magi=bool(magi_sources),
             teable_url=TEABLE_URL,
