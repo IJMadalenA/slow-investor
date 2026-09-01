@@ -1607,6 +1607,10 @@ def whales_overview(request: HttpRequest) -> HttpResponse:
     # get_whale_consensus por ticker (~52.000 queries de N+1).
     # Fase A (A-4): insiders y políticos también en batch — una query por
     # fuente para TODO el universo de tickers, no una query por ticker.
+    # F61-bis: nombre de empresa junto al ticker en las tarjetas de convicción.
+    from apps.filings.models import Company as _Company
+
+    company_names = dict(_Company.objects.filter(ticker__in=tickers).values_list("ticker", "name"))
     since = timezone.now().date() - timedelta(days=90)
     ticker_set = set(tickers)
     supers_batch = _superinvestor_signals_batch(ticker_set)
@@ -1635,6 +1639,7 @@ def whales_overview(request: HttpRequest) -> HttpResponse:
         consensus_rows.append(
             {
                 "ticker": symbol,
+                "company_name": company_names.get(symbol, ""),
                 "whale_count": whale_count,
                 "total_buying_power": total_power + politician_power,
                 "power_estimated": politician_power > 0,

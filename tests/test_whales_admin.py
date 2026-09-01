@@ -165,6 +165,8 @@ def test_whales_overview_renders(whale_data, admin_user, client: Client) -> None
     assert "FLUJO PARTIDISTA // 90D" in content
     assert "MOVIMIENTOS // RELEVANTES" in content
     assert "AAPL" in content
+    assert "Apple Inc." in content  # F61-bis: nombre junto al ticker
+    assert "DEMÓCRATAS" in content  # nombres completos de partido
 
 
 def test_whales_overview_party_flow_blocks(whale_data, admin_user, client: Client) -> None:
@@ -354,7 +356,7 @@ def test_overview_politician_power_estimated(whale_data, admin_user, client: Cli
 
 @pytest.mark.django_db
 def test_overview_no_party_filer_is_sp(whale_data, admin_user, client: Client) -> None:
-    """F61: filers sin partido agrupados como S/P, nunca '?' gigante."""
+    """F61: filers sin partido agrupados como SIN PARTIDO, nunca '?' gigante."""
     from datetime import date
 
     from apps.whales.models import FilerTransaction, WatchedFiler
@@ -372,7 +374,7 @@ def test_overview_no_party_filer_is_sp(whale_data, admin_user, client: Client) -
     )
     client.force_login(admin_user)
     content = client.get("/admin/whales/").content.decode()
-    assert "S/P" in content
+    assert "SIN PARTIDO" in content
     assert ">?</" not in content
 
 

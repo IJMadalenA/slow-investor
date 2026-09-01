@@ -32,6 +32,14 @@
             text-decoration: none;
         }
         .wh-ticker:hover { text-decoration: underline; }
+        .wh-name {
+            font-size: 0.6rem;
+            color: var(--nerv-mid-gray);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            max-width: 11rem;
+        }
         .wh-plain { font-weight: 700; font-size: 0.95rem; letter-spacing: 0.06em; color: var(--steel, #D8D8D0); }
         .wh-badge {
             font-size: 0.58rem;
@@ -130,6 +138,7 @@
                                     {% else %}
                                         <span class="wh-plain">{{ c.ticker }}</span>
                                     {% endif %}
+                                    <span class="wh-name" title="{{ c.company_name|default:c.ticker }}">{{ c.company_name|default:"" }}</span>
                                     <span class="wh-badge">{{ c.whale_count }} filers</span>
                                     {% if c.has_cluster %}<span class="wh-badge wh-badge--cluster">CLUSTER INSIDER</span>{% endif %}
                                     <span class="wh-power" title="insiders + 13F exactos{% if c.power_estimated %} + políticos estimados por punto medio de tramo{% endif %}">
@@ -152,7 +161,8 @@
         </section>
 
         <div class="wh-grid2 mb-6">
-            <!-- FLUJO PARTIDISTA -->
+            <!-- COLUMNA IZQ: flujo partidista + feed -->
+            <div style="display:flex; flex-direction:column; gap:1rem;">
             <section class="nerv-panel">
                 <header class="nerv-panel__header">
                     <h2 class="nerv-panel__title">FLUJO PARTIDISTA // 90D</h2>
@@ -163,7 +173,9 @@
                     {% if party_flow %}
                         {% for flow in party_flow %}
                             <div class="wh-party" style="margin-bottom: 0.6rem;">
-                                <div class="wh-party__name" {% if flow.party == 'S/P' %}title="filers sin partido declarado"{% endif %}>{{ flow.party }}</div>
+                                <div class="wh-party__name" {% if flow.party == 'S/P' %}title="filers sin partido declarado"{% endif %}>
+                                    {% if flow.party == 'D' %}DEMÓCRATAS{% elif flow.party == 'R' %}REPUBLICANOS{% elif flow.party == 'S/P' %}SIN PARTIDO{% else %}{{ flow.party }}{% endif %}
+                                </div>
                                 <div class="wh-party__stats">
                                     <span class="b">{{ flow.buys }} compras</span>
                                     · <span class="s">{{ flow.sells }} ventas</span>
@@ -177,7 +189,34 @@
                 </div>
             </section>
 
-            <!-- ROSTERS -->
+            <!-- FEED de movimientos (bajo el flujo — alturas equilibradas) -->
+            <section class="nerv-panel">
+                <header class="nerv-panel__header">
+                    <h2 class="nerv-panel__title">MOVIMIENTOS // RELEVANTES</h2>
+                    <span class="nerv-led" data-state="{% if relevant %}ok{% else %}warn{% endif %}" title="movimientos ≥$100k y nuevas posiciones 13F"></span>
+                    <span class="nerv-panel__meta">STOCK ACT ≥$100K · 13F NEW</span>
+                </header>
+                <div class="nerv-panel__body">
+                    {% if relevant %}
+                        <div class="wh-feed">
+                            {% for r in relevant %}
+                                <div class="wh-feed__row">
+                                    <span class="wh-feed__date">{{ r.date }}</span>
+                                    <span class="wh-feed__side wh-feed__side--{{ r.side }}">{{ r.side }}</span>
+                                    <span class="wh-feed__ticker">{{ r.ticker }}</span>
+                                    <span class="wh-feed__amount">{{ r.amount }}</span>
+                                    <span>{{ r.filer }} ({{ r.party }})</span>
+                                </div>
+                            {% endfor %}
+                        </div>
+                    {% else %}
+                        <p class="wh-empty">Sin movimientos ≥$100k ni posiciones 13F nuevas en la ventana.</p>
+                    {% endif %}
+                </div>
+            </section>
+            </div>
+
+            <!-- COLUMNA DER: rosters a ancho completo (muchos chips) -->
             <section class="nerv-panel">
                 <header class="nerv-panel__header">
                     <h2 class="nerv-panel__title">ROSTERS 鯨</h2>
@@ -215,31 +254,5 @@
                 </div>
             </section>
         </div>
-
-        <!-- FEED de movimientos -->
-        <section class="nerv-panel">
-            <header class="nerv-panel__header">
-                <h2 class="nerv-panel__title">MOVIMIENTOS // RELEVANTES</h2>
-                <span class="nerv-led" data-state="{% if relevant %}ok{% else %}warn{% endif %}" title="movimientos ≥$100k y nuevas posiciones 13F"></span>
-                <span class="nerv-panel__meta">STOCK ACT ≥$100K · 13F NEW</span>
-            </header>
-            <div class="nerv-panel__body">
-                {% if relevant %}
-                    <div class="wh-feed">
-                        {% for r in relevant %}
-                            <div class="wh-feed__row">
-                                <span class="wh-feed__date">{{ r.date }}</span>
-                                <span class="wh-feed__side wh-feed__side--{{ r.side }}">{{ r.side }}</span>
-                                <span class="wh-feed__ticker">{{ r.ticker }}</span>
-                                <span class="wh-feed__amount">{{ r.amount }}</span>
-                                <span>{{ r.filer }} ({{ r.party }})</span>
-                            </div>
-                        {% endfor %}
-                    </div>
-                {% else %}
-                    <p class="wh-empty">Sin movimientos ≥$100k ni posiciones 13F nuevas en la ventana.</p>
-                {% endif %}
-            </div>
-        </section>
     {% endcomponent %}
 {% endblock %}
