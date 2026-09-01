@@ -93,3 +93,6 @@ def test_dashboard_renders_panorama_v2(client: Client, admin_user) -> None:
     assert "CARTERA // DISTRIBUCIÓN" in content
     assert "pano-stack" in content
     assert "PNLCO" in content
+    assert "P/L // LATENTE" in content
+    assert "pl-zero" in content
+    assert "pl-fill" in content

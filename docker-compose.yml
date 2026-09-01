@@ -1,6 +1,6 @@
 services:
   db:
-    image: postgres:16-alpine
+    image: postgres:alpine
     environment:
       POSTGRES_DB: slow_investor
       POSTGRES_USER: slow_investor
@@ -154,7 +154,7 @@ services:
 
   n8n:
     # Pin: el parche del SDK MCP depende del layout pnpm interno de la imagen
-    image: n8nio/n8n:2.34.6
+    image: n8nio/n8n:latest
     # user root + entrypoint: parchea el rate limit hardcoded del SDK MCP
     # (50 req/15min en /mcp-oauth/token, inapelable por env) y dropea a node.
     # setpriv/su/su-exec de busybox no sirven aquí (sin suid/reuid) → wrapper node.

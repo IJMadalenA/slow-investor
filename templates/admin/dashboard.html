@@ -101,6 +101,54 @@
             font-variant-numeric: tabular-nums;
         }
 
+        /* P/L // LATENTE: barras divergentes desde el eje cero */
+        .pl-row {
+            display: grid;
+            grid-template-columns: 4.2rem 1fr 4.6rem;
+            gap: 0.5rem;
+            align-items: center;
+            font-family: var(--font-mono);
+            font-size: 0.66rem;
+            padding: 0.3rem 0;
+        }
+        .pl-row--total { border-bottom: 1px solid rgba(200, 200, 192, 0.2); margin-bottom: 0.3rem; padding-bottom: 0.5rem; }
+        .pl-row .pl-ticker { color: var(--steel, #D8D8D0); letter-spacing: 0.08em; }
+        .pl-row--total .pl-ticker { color: var(--nerv-orange); }
+        .pl-track {
+            position: relative;
+            height: 10px;
+            background: #2a2a28;
+            border: 1px solid rgba(200, 200, 192, 0.12);
+        }
+        .pl-zero {
+            position: absolute;
+            top: -3px;
+            bottom: -3px;
+            width: 1px;
+            background: var(--steel, #D8D8D0);
+            opacity: 0.7;
+        }
+        .pl-fill { position: absolute; top: 1px; bottom: 1px; }
+        .pl-fill--pos { background: var(--data-green, #50FF50); opacity: 0.85; }
+        .pl-fill--neg { background: var(--alert-red, #FF3030); opacity: 0.85; }
+        .pl-none { color: var(--nerv-mid-gray); }
+        .pl-val { text-align: right; font-variant-numeric: tabular-nums; }
+        .pl-val--pos { color: var(--data-green, #50FF50); }
+        .pl-val--neg { color: var(--alert-red, #FF3030); }
+        .pl-axis {
+            display: grid;
+            grid-template-columns: 4.2rem 1fr 4.6rem;
+            gap: 0.5rem;
+            font-family: var(--font-mono);
+            font-size: 0.52rem;
+            color: var(--nerv-mid-gray);
+            margin-top: 0.25rem;
+        }
+        .pl-axis .pl-scale { position: relative; height: 0.8rem; }
+        .pl-axis .pl-scale span { position: absolute; transform: translateX(-50%); }
+        .pl-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; align-items: start; }
+        @media (max-width: 1280px) { .pl-grid { grid-template-columns: 1fr; } }
+
         /* Terminal de eventos del sistema */
         .pano-eventlog {
             background: var(--void-warm, #080807);
@@ -316,8 +364,9 @@
                     </span>
                     <span class="pano-metric__sub">${{ totals.portfolio_value|floatformat:"0" }}</span>
                     {% if totals.unrealized_pl_pct is not None %}
-                            <div class="pano-rangebar">
+                        <div class="pano-rangebar">
                             <div class="pano-rangebar__fill {% if totals.unrealized_pl_pct < 0 %}pano-rangebar__fill--neg{% endif %}" style="width: {{ pl_bar_pct }}%"></div>
+                            <span class="pl-zero" style="left: {{ pl_zero_pct }}%"></span>
                         </div>
                     {% endif %}
                 </div>
@@ -356,9 +405,10 @@
                 </div>
             </div>
 
-            <!-- ROW 2: distribución de cartera por empresa -->
-            {% if has_positions %}
-            <section class="nerv-panel">
+            <!-- ROW 2: distribución (peso) + P/L latente (rentabilidad) -->
+            <div class="pl-grid">
+              {% if has_positions %}
+              <section class="nerv-panel">
                 <header class="nerv-panel__header">
                     <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
                     <h2 class="nerv-panel__title">CARTERA // DISTRIBUCIÓN</h2>
@@ -380,8 +430,56 @@
                         {% endfor %}
                     </div>
                 </div>
-            </section>
-            {% endif %}
+              </section>
+              {% endif %}
+
+              {% if has_positions %}
+              <section class="nerv-panel">
+                <header class="nerv-panel__header">
+                    <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                    <h2 class="nerv-panel__title">P/L // LATENTE</h2>
+                    <span class="nerv-panel__meta">EJE 0 = BREAK-EVEN</span>
+                </header>
+                <div class="nerv-panel__body">
+                    <div class="pl-row pl-row--total">
+                        <span class="pl-ticker">TOTAL</span>
+                        <span class="pl-track">
+                            {% if pl_panel.total.bar %}
+                                <span class="pl-zero" style="left: {{ pl_panel.axis.zero_pct }}%"></span>
+                                <span class="pl-fill {% if pl_panel.total.bar.neg %}pl-fill--neg{% else %}pl-fill--pos{% endif %}" style="left: {{ pl_panel.total.bar.left_pct }}%; width: {{ pl_panel.total.bar.width_pct }}%"></span>
+                            {% endif %}
+                        </span>
+                        <span class="pl-val {% if pl_panel.total.pl_pct is not None %}{% if pl_panel.total.pl_pct < 0 %}pl-val--neg{% else %}pl-val--pos{% endif %}{% else %}pl-none{% endif %}" {% if pl_panel.total.pl_usd is not None %}title="${{ pl_panel.total.pl_usd|floatformat:'2' }}"{% endif %}>
+                            {% if pl_panel.total.pl_pct is not None %}{{ pl_panel.total.pl_pct|floatformat:"+1" }}%{% else %}—{% endif %}
+                        </span>
+                    </div>
+                    {% for p in pl_panel.rows %}
+                        <div class="pl-row">
+                            <span class="pl-ticker">{{ p.ticker }}</span>
+                            <span class="pl-track">
+                                {% if p.bar %}
+                                    <span class="pl-zero" style="left: {{ pl_panel.axis.zero_pct }}%"></span>
+                                    <span class="pl-fill {% if p.bar.neg %}pl-fill--neg{% else %}pl-fill--pos{% endif %}" style="left: {{ p.bar.left_pct }}%; width: {{ p.bar.width_pct }}%"></span>
+                                {% endif %}
+                            </span>
+                            <span class="pl-val {% if p.pl_pct is not None %}{% if p.pl_pct < 0 %}pl-val--neg{% else %}pl-val--pos{% endif %}{% else %}pl-none{% endif %}" {% if p.pl_usd is not None %}title="${{ p.pl_usd|floatformat:'2' }}"{% endif %}>
+                                {% if p.pl_pct is not None %}{{ p.pl_pct|floatformat:"+1" }}%{% else %}—{% endif %}
+                            </span>
+                        </div>
+                    {% endfor %}
+                    <div class="pl-axis" aria-hidden="true">
+                        <span></span>
+                        <span class="pl-scale">
+                            <span style="left: 0%">{{ pl_panel.axis.vmin|floatformat:"0" }}%</span>
+                            <span style="left: {{ pl_panel.axis.zero_pct }}%">0</span>
+                            <span style="left: 100%">{{ pl_panel.axis.vmax|floatformat:"0" }}%</span>
+                        </span>
+                        <span></span>
+                    </div>
+                </div>
+              </section>
+              {% endif %}
+            </div>
 
 
             <!-- ROW 3: cartera detallada + osciloscopio -->

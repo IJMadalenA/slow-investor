@@ -234,6 +234,51 @@ def _portfolio_table(stress: dict[str, Any]) -> dict[str, Any]:
     return {"headers": headers, "rows": rows}
 
 
+def _pl_diverging(stress: dict[str, Any]) -> dict[str, Any]:
+    """P/L // LATENTE (Fase 61): datos de barras divergentes desde el cero.
+
+    Escala común -50..+100 (la del gauge), expandida si alguna acción se
+    sale. Sin precio → fila con '—', barra vacía (jamás inventado).
+    """
+    pl_values = [
+        p["unrealized_pl_pct"] for p in stress["positions"] if p["unrealized_pl_pct"] is not None
+    ]
+    vmin = min([-50.0, *pl_values])
+    vmax = max([100.0, *pl_values])
+    span = vmax - vmin
+    zero_pct = -vmin / span * 100
+
+    def bar(pl: float | None) -> dict[str, Any] | None:
+        if pl is None:
+            return None
+        width = abs(pl) / span * 100
+        return {
+            "left_pct": round(zero_pct if pl >= 0 else zero_pct - width, 2),
+            "width_pct": round(width, 2),
+            "neg": pl < 0,
+        }
+
+    total_pl = stress["totals"]["unrealized_pl_pct"]
+    total_usd = stress["totals"]["unrealized_pl_abs"]
+    rows = [
+        {
+            "ticker": p["ticker"],
+            "pl_pct": p["unrealized_pl_pct"],
+            "pl_usd": p["unrealized_pl_abs"],
+            "bar": bar(p["unrealized_pl_pct"]),
+        }
+        for p in sorted(
+            stress["positions"],
+            key=lambda r: (r["unrealized_pl_pct"] is None, -(r["unrealized_pl_pct"] or 0)),
+        )
+    ]
+    return {
+        "total": {"pl_pct": total_pl, "pl_usd": total_usd, "bar": bar(total_pl)},
+        "rows": rows,
+        "axis": {"zero_pct": round(zero_pct, 2), "vmin": vmin, "vmax": vmax},
+    }
+
+
 def _oscilloscope(runs_7d: list[dict[str, Any]]) -> dict[str, Any]:
     """OSC-01 (Fase 61): osciloscopio de ingesta con ejes honestos.
 
@@ -351,6 +396,14 @@ def dashboard(request: HttpRequest) -> HttpResponse:
     pl_bar_pct = None
     if pl_pct is not None:
         pl_bar_pct = round(min(max((pl_pct + 50) / 150, 0.0), 1.0) * 100, 1)
+
+    # P/L // LATENTE (Fase 61): barras divergentes desde el eje cero.
+    # Escala fija -50..+100 (la del gauge), expandida si una acción se sale.
+    pl_panel = _pl_diverging(stress)
+    pl_zero_pct = (
+        -pl_panel["axis"]["vmin"] / (pl_panel["axis"]["vmax"] - pl_panel["axis"]["vmin"]) * 100
+    )
+
     magi_sources = [
         {
             "name": src,
@@ -380,6 +433,8 @@ def dashboard(request: HttpRequest) -> HttpResponse:
             has_positions=bool(stress["positions"]),
             positions=stress["positions"],
             pl_bar_pct=pl_bar_pct,
+            pl_zero_pct=round(pl_zero_pct, 2),
+            pl_panel=pl_panel,
             anomalies=anomalies,
             funnel=funnel,
             verdicts=verdicts,
