@@ -60,10 +60,10 @@ CSS global del admin también lo usa.
             padding: 6px;
         }
         @media (min-width: 1024px) {
-            /* 7 centinelas: fila 1 = 4 vivos, fila 2 = 3 a ancho completo */
+            /* 7 centinelas: fila 1 = 3 externos, fila 2 = 4 internos/pendientes */
             .cmd-grid { grid-template-columns: repeat(12, 1fr); }
-            .cmd-grid > :nth-child(-n+4) { grid-column: span 3; }
-            .cmd-grid > :nth-child(n+5) { grid-column: span 4; }
+            .cmd-grid > :nth-child(-n+3) { grid-column: span 4; }
+            .cmd-grid > :nth-child(n+4) { grid-column: span 3; }
         }
         .cmd-btn {
             display: flex;
@@ -195,6 +195,16 @@ CSS global del admin también lo usa.
               <span class="cmd-port">:8604</span>
             </span>
           </a>
+          <a href="http://localhost:5681" target="_blank" rel="noopener" class="cmd-btn accent-purple">
+            <span>
+              <span class="cmd-name">Orquestador N8N</span>
+              <span class="cmd-desc">Workflows: valor, prudencia, discovery</span>
+            </span>
+            <span class="cmd-foot">
+              <span class="cmd-status"><span class="cmd-dot"></span>running</span>
+              <span class="cmd-port">:5681</span>
+            </span>
+          </a>
           <a href="http://localhost:3002/d/slow-investor-logs/slow-investor-e28094-logs?from=now-1h&to=now&timezone=browser&var-compose_project=slow_investor&refresh=30s" target="_blank" rel="noopener" class="cmd-btn accent-cyan">
             <span>
               <span class="cmd-name">Grafana — Logs</span>
@@ -203,16 +213,6 @@ CSS global del admin también lo usa.
             <span class="cmd-foot">
               <span class="cmd-status"><span class="cmd-dot"></span>live</span>
               <span class="cmd-port">:3002</span>
-            </span>
-          </a>
-          <a href="http://localhost:5681" target="_blank" rel="noopener" class="cmd-btn accent-purple">
-            <span>
-              <span class="cmd-name">Orquestador n8n</span>
-              <span class="cmd-desc">Workflows: valor, prudencia, discovery</span>
-            </span>
-            <span class="cmd-foot">
-              <span class="cmd-status"><span class="cmd-dot"></span>running</span>
-              <span class="cmd-port">:5681</span>
             </span>
           </a>
           <a href="http://localhost:8603" target="_blank" rel="noopener" class="cmd-btn accent-steel">
