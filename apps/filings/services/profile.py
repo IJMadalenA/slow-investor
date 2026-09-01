@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 from typing import Any
 
@@ -142,3 +143,61 @@ def fetch_sic_from_edgar(cik: str | int | None) -> str:
         return ""
     sic = payload.get("sic") if isinstance(payload, dict) else None
     return str(sic) if sic else ""
+
+
+_LEGAL_SUFFIXES = (
+    "inc",
+    "incorporated",
+    "ltd",
+    "limited",
+    "llc",
+    "plc",
+    "corp",
+    "corporation",
+    "co",
+    "company",
+    "ag",
+    "sa",
+    "nv",
+    "gmbh",
+)
+
+
+def _normalize_title(raw: str) -> str:
+    """Normalización mínima para match de títulos SEC (espejo de la de
+    discovery: minúsculas, sin puntuación, sin sufijos legales finales)."""
+    cleaned = re.sub(r"[^\w\s]", " ", (raw or "").lower())
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    changed = True
+    while changed:
+        changed = False
+        for token in _LEGAL_SUFFIXES:
+            if cleaned.endswith(f" {token}"):
+                cleaned = cleaned[: -len(token) - 1].strip()
+                changed = True
+    return cleaned
+
+
+def resolve_ticker_by_name(name: str) -> str | None:
+    """Resuelve un nombre de empresa a ticker vía el mapa SEC ya cacheado
+    (Fase W): match exacto del título normalizado, con fallback a contención
+    bidireccional SOLO si es única. None si no hay match único: jamás se
+    inventa identidad — la ambigüedad es información, no ruido."""
+    key = _normalize_title(name)
+    if not key:
+        return None
+    titles = [
+        (ticker, _normalize_title(meta.get("name") or ""))
+        for ticker, meta in _fetch_sec_tickers_map().items()
+    ]
+    exact = [t for t, title in titles if title == key]
+    if len(exact) == 1:
+        return exact[0]
+    if exact:  # varios títulos idénticos: ambigüedad real
+        return None
+    fuzzy = [
+        t
+        for t, title in titles
+        if (key in title or title in key) and min(len(key), len(title)) >= 6
+    ]
+    return fuzzy[0] if len(fuzzy) == 1 else None

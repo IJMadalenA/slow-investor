@@ -1,52 +1,48 @@
 {
   "name": "09 · Dom 19:30 · Descubrimiento Proactivo",
-  "description": "Slow Investor · ver TODOS.md §35 y docs/manual-operador.md",
+  "description": "Ciclo maestro de descubrimiento (Fase W): EXPAND (auto-ingesta SEC) → FEED (≤10 10-K con LLM, cap semanal + deadline) → SCAN (centralidad → sustancia → ruido → cola) → DRAIN (≤5 MAGI). Telegram solo cuando hay presas evaluadas.",
   "settings": {
     "executionOrder": "v1",
     "errorWorkflow": "4akp3N42xDOWxbS2"
   },
   "nodes": [
     {
-      "name": "Domingo 19:30",
-      "type": "n8n-nodes-base.scheduleTrigger",
-      "typeVersion": 1.2,
-      "position": [
-        0,
-        0
-      ],
       "parameters": {
         "rule": {
           "interval": [
             {
-              "field": "days",
-              "triggerAtDay": [
-                0
-              ],
               "triggerAtHour": 19,
               "triggerAtMinute": 30
             }
           ]
         }
       },
-      "id": "pk4UtalQJE5bwwYE-node-1"
+      "id": "2dbae92b-4547-4206-b0a3-6e7b3e303f87",
+      "name": "Domingo 19:30",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
     },
     {
+      "parameters": {
+        "method": "POST",
+        "options": {
+          "timeout": 1800000
+        },
+        "sendBody": false,
+        "url": "http://web:8000/api/v1/supply-chain/discovery-cycle"
+      },
+      "id": "637e988a-5719-4a59-a729-43380cce9280",
       "name": "1 · Cola de descubrimiento (F57-C)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
         224,
-        0
-      ],
-      "parameters": {
-        "method": "POST",
-        "url": "http://web:8000/api/v1/supply-chain/process-discovery",
-        "sendBody": false,
-        "options": {
-          "timeout": 900000
-        }
-      },
-      "id": "pk4UtalQJE5bwwYE-node-2"
+        96
+      ]
     }
   ],
   "connections": {

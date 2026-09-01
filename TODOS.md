@@ -203,6 +203,34 @@ diagnóstico en sec.py, coerción en atr()). El inventario condicional queda en 
   capturado.
 - Gates: 1137 tests (+2) · ty/ruff/format limpios.
 
+## 45. Fase W: Permeabilidad del Descubrimiento — [COMPLETADA Y SELLADA]
+- Diagnóstico: el descubrimiento estaba estructuralmente muerto —
+  run_discovery_scanner() tenía CERO llamadores (nadie llenaba la cola),
+  29 SupplierMentions de corpus manual, resolución cerrada a empresas ya
+  ingeridas (0 candidatos en vivo), DiscoveryQueue a 0 filas para siempre.
+- CICLO MAESTRO (`run_discovery_cycle`, endpoint /supply-chain/discovery-cycle
+  + CLI discovery_cycle, bajo single_flight de sesión re-entrante):
+  EXPAND → FEED → SCAN → DRAIN.
+- EXPAND: `expand_graph` da IDENTIDAD (get_or_create + enrich) a proveedores
+  con >=2 clientes resueltos vía SEC company_tickers (match exacto
+  normalizado; ambigüedad → unresolved, jamás se inventa empresa). La
+  ingesta pesada ocurre perezosamente en el DRAIN (evaluate_and_record).
+- FEED: `feed_graph` analiza ≤10 10-K/semana (cap semanal: extractions 7d)
+  del universo activo sin extracción supply-chain, con deadline monotónico
+  de 12 min; anti-fan-out: empresas creadas en la corrida excluidas.
+- SCAN: `needs_data_ids` — 'sin statements completos' en recién creadas no
+  es sustancia fallida sino ingesta pendiente: se encolan con bandera y el
+  DRAIN las alimenta (las conocidas siguen rechazadas como siempre).
+- DRAIN: cap 5 MAGI (existente). Cerraduras: cap semanal LLM, anti-fan-out,
+  crecimiento ≤80 menciones/semana, drain 5. Convergencia lineal garantizada.
+- WF 09: draft divergente del 9:30 eliminado; nodo apunta a discovery-cycle
+  (timeout 30 min); publicado (versionId==activeVersionId cotejado); export
+  JSON sincronizado con meta.slow-investor-id.
+- Tests: tests/test_discovery_cycle.py (11): resolver SEC exact/miss,
+  expand (crea/no inventa), feed (cap, selección, anti-fan-out, deadline),
+  needs_data solo frescas, ciclo E2E con idempotencia, endpoint+CLI, lock.
+- Gates: 1206 passed (+11) · ty/ruff/format limpios.
+
 ## 44. Suite E2E de Integración + Drill en Vivo (Fase V) — [COMPLETADA Y SELLADA]
 - **Suite permanente** `tests/test_integration_e2e.py` (5 tests): cruza las tres
   capas (Datos → Tribunal → Táctica) con mocks SOLO en la frontera del ancla

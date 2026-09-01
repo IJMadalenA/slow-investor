@@ -39,6 +39,11 @@ VERDICT_FRESH_DAYS = 180
 DISCOVERY_RUN_CAP = 5
 WEEKLY_TOP_N = 5
 
+# Cerraduras del ciclo (Fase W, firmadas): cap semanal de análisis LLM y
+# deadline interno del FEED para acotar la latencia del ciclo síncrono.
+DISCOVERY_FEED_CAP = 10
+DISCOVERY_CYCLE_DEADLINE_S = 720
+
 # Puntuación determinista (jerarquía, jamás veredicto): centralidad hasta 100,
 # exceso de FCF hasta 30, colchón de apalancamiento hasta 20, silencio hasta 12.
 SCORE_CENTRALITY_MAX_CLIENTS = 10
@@ -102,6 +107,59 @@ def resolve_companies(supplier_key: str, companies: list[Any]) -> list[Any]:
     ]
 
 
+def _mention_groups() -> dict[str, dict[str, set[Any]]]:
+    """Agrupa menciones por clave normalizada: {clave: {names, clients}}."""
+    keys: dict[str, dict[str, set[Any]]] = {}
+    for name, client_id in SupplierMention.objects.values_list("name", "extraction__company_id"):
+        key = normalize_name(name)
+        if not key:
+            continue
+        entry = keys.setdefault(key, {"names": set(), "clients": set()})
+        entry["names"].add(name.strip())
+        entry["clients"].add(client_id)
+    return keys
+
+
+def _company_index() -> tuple[dict[str, list[Any]], dict[str, Any], list[Any]]:
+    """Índices de resolución (nombre normalizado, ticker) sobre todas las empresas."""
+    from apps.filings.models import Company
+
+    companies = list(Company.objects.all())
+    by_name: dict[str, list[Any]] = {}
+    by_ticker: dict[str, Any] = {}
+    for c in companies:
+        norm = normalize_name(c.name)
+        if norm:
+            by_name.setdefault(norm, []).append(c)
+        by_ticker[c.ticker.lower()] = c
+    return by_name, by_ticker, companies
+
+
+def unresolved_supplier_names(min_clients: int = MIN_IN_DEGREE) -> list[str]:
+    """Nombres de proveedor sin NINGUNA empresa que los resuelva (Fase W).
+
+    Solo claves con >= min_clients clientes: un solo cliente es ruido, no
+    presa. La lista alimenta expand_graph — la puerta de entrada del mundo.
+    """
+    by_name, by_ticker, companies = _company_index()
+    norm_of = {c.id: normalize_name(c.name) for c in companies}
+    unresolved: list[str] = []
+    for key, entry in sorted(_mention_groups().items()):
+        if len(entry["clients"]) < min_clients:
+            continue
+        matches = list(by_name.get(key, []))
+        ticker_hit = by_ticker.get(key)
+        if ticker_hit is not None and ticker_hit not in matches:
+            matches.append(ticker_hit)
+        if not matches:
+            matches = [
+                c for c in companies if c.name and (key in norm_of[c.id] or norm_of[c.id] in key)
+            ]
+        if not matches:
+            unresolved.append(key)
+    return unresolved
+
+
 def centrality_candidates() -> tuple[dict[int, dict[str, Any]], list[dict[str, Any]], int]:
     """Resuelve PRIMERO y agrupa DESPUÉS (F57-Bis, H1): variantes de nombre del
     mismo proveedor se fusionan en un solo candidato con in-degree combinado.
@@ -116,25 +174,9 @@ def centrality_candidates() -> tuple[dict[int, dict[str, Any]], list[dict[str, A
     O(nombres x empresas) sobre strings; si el corpus crece 100x, columna
     normalizada materializada + GROUP BY nativo o pg_trgm.
     """
-    from apps.filings.models import Company
-
-    companies = list(Company.objects.all())
+    by_name, by_ticker, companies = _company_index()
     norm_of = {c.id: normalize_name(c.name) for c in companies}
-    by_name: dict[str, list[Any]] = {}
-    by_ticker: dict[str, Any] = {}
-    for c in companies:
-        if norm_of[c.id]:
-            by_name.setdefault(norm_of[c.id], []).append(c)
-        by_ticker[c.ticker.lower()] = c
-
-    keys: dict[str, dict[str, set[Any]]] = {}
-    for name, client_id in SupplierMention.objects.values_list("name", "extraction__company_id"):
-        key = normalize_name(name)
-        if not key:
-            continue
-        entry = keys.setdefault(key, {"names": set(), "clients": set()})
-        entry["names"].add(name.strip())
-        entry["clients"].add(client_id)
+    keys = _mention_groups()
 
     resolved: dict[int, dict[str, Any]] = {}
     ambiguous: list[dict[str, Any]] = []
@@ -231,11 +273,17 @@ def is_structurally_blocked(ticker: str) -> bool:
     return IngestionBlock.objects.filter(ticker=ticker.upper()).exists()
 
 
-def run_discovery_scanner() -> dict[str, Any]:
+def run_discovery_scanner(*, needs_data_ids: set[Any] | None = None) -> dict[str, Any]:
     """Escaneo completo del grafo: centralidad → sustancia → ruido → cola.
 
     Nunca lanza por datos sucios: cada descarte queda contado con su razón.
     Idempotente: re-escanear no re-encola (OneToOne por empresa).
+
+    needs_data_ids (Fase W): empresas recién auto-ingestidas SIN statements
+    aún. 'Sin statements completos' no es un veredicto de sustancia, es
+    ingesta pendiente: se encolan con la bandera needs_data y el DRAIN las
+    alimenta vía evaluate_and_record. Las ya conocidas siguen rechazadas
+    como siempre (su vacío es histórico, no nuevo).
     """
     from apps.market.services.news import get_company_news
 
@@ -269,7 +317,8 @@ def run_discovery_scanner() -> dict[str, Any]:
             )
             continue
         ok, evidence = passes_substance(company)
-        if not ok:
+        needs_data = bool(needs_data_ids) and company.id in (needs_data_ids or set())
+        if not ok and not (needs_data and evidence.get("reason") == "sin statements completos"):
             stats["rejected"].append(
                 {"supplier": company.ticker, "ticker": company.ticker, **evidence}
             )
@@ -285,7 +334,7 @@ def run_discovery_scanner() -> dict[str, Any]:
                 }
             )
             continue
-        score = discovery_score(len(bucket["clients"]), evidence["metrics"], noise)
+        score = discovery_score(len(bucket["clients"]), evidence.get("metrics") or {}, noise)
         supplier_name = sorted(bucket["names"])[0]
         _, created = DiscoveryQueue.objects.get_or_create(
             company=company,
@@ -294,7 +343,11 @@ def run_discovery_scanner() -> dict[str, Any]:
                 "centrality_score": len(bucket["clients"]),
                 "noise_score": noise,
                 "discovery_score": score,
-                "detail": {"supplier_key": supplier_name, **evidence},
+                "detail": {
+                    "supplier_key": supplier_name,
+                    **evidence,
+                    **({"needs_data": True} if not ok else {}),
+                },
             },
         )
         if created:
@@ -310,6 +363,155 @@ def run_discovery_scanner() -> dict[str, Any]:
         else:
             stats["already_queued"] += 1
     return stats
+
+
+def expand_graph(names: list[str], *, resolver: Any = None) -> dict[str, Any]:
+    """Auto-ingesta permeable (Fase W): da IDENTIDAD a proveedores reales
+    mencionados por >=2 clientes que no existen aún en DB.
+
+    Resolución vía SEC company_tickers (nombre normalizado); sin match único
+    el nombre queda 'unresolved' — jamás se inventa una empresa. La identidad
+    es solo elCompany row: la ingesta pesada ocurre perezosamente en el
+    DRAIN vía evaluate_and_record (ensure_data interno).
+    """
+    from apps.filings.models import Company
+    from apps.filings.services.profile import enrich_company
+
+    resolve = resolver or resolve_ticker_by_name_default
+    created = 0
+    company_ids: list[int] = []
+    tickers: list[str] = []
+    unresolved: list[str] = []
+    existing_names = {normalize_name(c.name) for c in Company.objects.only("name", "id")}
+    for key in names:
+        if key in existing_names:
+            continue
+        try:
+            ticker = resolve(key)
+        except Exception:
+            logger.warning("discovery: resolución SEC falló para %r", key, exc_info=True)
+            ticker = None
+        if not ticker:
+            unresolved.append(key)
+            continue
+        company, was_created = Company.objects.get_or_create(ticker=ticker.upper())
+        if was_created:
+            created += 1
+            company_ids.append(company.id)
+            tickers.append(company.ticker)
+            try:
+                enrich_company(company)
+            except Exception:
+                logger.warning("discovery: enrich falló para %s", company.ticker, exc_info=True)
+    return {
+        "created": created,
+        "tickers": tickers,
+        "company_ids": company_ids,
+        "unresolved": unresolved,
+    }
+
+
+def resolve_ticker_by_name_default(name: str) -> str | None:
+    from apps.filings.services.profile import resolve_ticker_by_name
+
+    return resolve_ticker_by_name(name)
+
+
+def feed_graph(
+    *,
+    feed_cap: int = DISCOVERY_FEED_CAP,
+    deadline: float | None = None,
+    exclude_ids: set[Any] | None = None,
+) -> dict[str, Any]:
+    """FEED del grafo (Fase W): analiza con LLM los 10-K del universo vigilado
+    que aún no tienen extracción supply-chain. Cerraduras: cap semanal (10
+    extractions/7d) y deadline monotónico. Las empresas creadas por la
+    expansión de ESTA corrida quedan excluidas (anti-fan-out)."""
+    import time as time_mod
+
+    from apps.core.services.universe import active_universe
+    from apps.filings.models import Company, IngestionBlock
+    from apps.supply_chain.models import Extraction
+
+    week_ago = timezone.now() - timedelta(days=7)
+    weekly = Extraction.objects.filter(created_at__gte=week_ago).count()
+    stats: dict[str, Any] = {
+        "analyzed": 0,
+        "failed": 0,
+        "companies": [],
+        "weekly_extractions": weekly,
+        "skipped_cap": False,
+        "deadline_hit": False,
+    }
+    if weekly >= feed_cap:
+        stats["skipped_cap"] = True
+        return stats
+    watched = set(active_universe().get("tickers", []))
+    excluded = exclude_ids or set()
+    candidates: list[Any] = []
+    for company in Company.objects.filter(ticker__in=watched).order_by("ticker"):
+        if company.id in excluded:
+            continue
+        if Extraction.objects.filter(company=company).exists():
+            continue
+        if IngestionBlock.objects.filter(ticker=company.ticker).exists():
+            continue
+        candidates.append(company)
+    stats["candidates"] = [c.ticker for c in candidates]
+    from apps.supply_chain.services.extract import analyze_company
+
+    for company in candidates[: feed_cap - weekly]:
+        if deadline is not None and time_mod.monotonic() > deadline:
+            stats["deadline_hit"] = True
+            return stats
+        try:
+            analyze_company(company.ticker)
+            stats["analyzed"] += 1
+            stats["companies"].append(company.ticker)
+        except Exception as exc:
+            stats["failed"] += 1
+            logger.warning("feed: %s análisis falló: %s", company.ticker, exc)
+    return stats
+
+
+def run_discovery_cycle(
+    *,
+    feed_cap: int = DISCOVERY_FEED_CAP,
+    deadline_seconds: int = DISCOVERY_CYCLE_DEADLINE_S,
+    resolver: Any = None,
+) -> dict[str, Any]:
+    """Ciclo maestro del descubrimiento (Fase W) bajo single-flight:
+    EXPAND (auto-ingesta) → FEED (grafo que crece solo, cap+deadline) →
+    SCAN (centrality → sustancia → ruido → cola) → DRAIN (cap 5 MAGI).
+
+    El lock es de sesión y re-entrante: el drenaje interno re-adquiere el
+    mismo advisory lock sin bloquear. Nunca lanza: cada fase captura la suya.
+    """
+    import time as time_mod
+
+    from apps.core.services.singleflight import SINGLE_FLIGHT_DISCOVERY, single_flight
+
+    started = timezone.now()
+    with single_flight(SINGLE_FLIGHT_DISCOVERY):
+        scan = run_discovery_scanner()
+        expansion = expand_graph(unresolved_supplier_names(), resolver=resolver)
+        if expansion["created"]:
+            scan = run_discovery_scanner(needs_data_ids=set(expansion["company_ids"]))
+        feed = feed_graph(
+            feed_cap=feed_cap,
+            deadline=time_mod.monotonic() + deadline_seconds,
+            exclude_ids=set(expansion["company_ids"]),
+        )
+        if feed["analyzed"]:
+            scan = run_discovery_scanner()
+        drain = process_discovery_queue()
+    return {
+        "scan": scan,
+        "expansion": expansion,
+        "feed": feed,
+        "drain": drain,
+        "duration_s": round((timezone.now() - started).total_seconds(), 1),
+    }
 
 
 def weekly_top_ids() -> set[Any]:

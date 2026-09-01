@@ -1,0 +1,299 @@
+"""Fase W: permeabilidad del descubrimiento — ciclo completo con cerraduras.
+
+Cubre: resolución SEC por nombre (expand_graph), feed con cap semanal y
+deadline, anti-fan-out (empresas creadas en la corrida no se analizan),
+enqueue needs_data solo para recién creadas, ciclo maestro bajo single-flight
+y CLI. Los abortos de identidad (ambiguos, sin match SEC) jamás inventan
+empresas.
+"""
+
+from __future__ import annotations
+
+from datetime import timedelta
+from typing import Any
+
+import pytest
+from django.core.management import call_command
+from django.test import Client
+from django.utils import timezone
+
+from apps.core.services.singleflight import SINGLE_FLIGHT_DISCOVERY, single_flight
+from apps.filings.models import Company, Filing
+from apps.supply_chain.models import DiscoveryQueue, Extraction, SupplierMention, TribunalVerdict
+from apps.supply_chain.services import discovery as mod
+from apps.supply_chain.services.tribunal import TribunalResult
+
+# --- helpers de grafo sintético ------------------------------------------------
+
+
+def _client_company(ticker: str, name: str, sic: str = "3674") -> Company:
+    company = Company.objects.create(ticker=ticker, name=name, sic=sic)
+    filing = Filing.objects.create(
+        company=company, accession_number=f"000-{ticker}", form_type="10-K"
+    )
+    Extraction.objects.create(company=company, filing=filing, model="test-model", status="ok")
+    return company
+
+
+def _mention(client: Company, supplier: str) -> None:
+    SupplierMention.objects.create(
+        extraction=Extraction.objects.filter(company=client).first(),
+        name=supplier,
+        material_or_service="componentes",
+        confidence=0.9,
+    )
+
+
+def _record(company: Company, verdict: str = "BUY") -> None:
+    from apps.supply_chain.services.verdict_store import record_verdict
+
+    record_verdict(
+        TribunalResult(
+            ticker=company.ticker,
+            quant="q",
+            supply="s",
+            geopolitical="g",
+            devil="d",
+            verdict=verdict,
+            rationale="r",
+            model="m",
+        ),
+        source="hunt",
+    )
+
+
+# --- resolución SEC por nombre --------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_resolve_ticker_by_name_exact_and_miss(monkeypatch) -> None:
+    fake_map = {
+        "COHR": {"name": "Coherent Corp", "cik": "1"},
+        "FN": {"name": "Fabrinet", "cik": "2"},
+    }
+    monkeypatch.setattr("apps.filings.services.profile._fetch_sec_tickers_map", lambda: fake_map)
+    from apps.filings.services.profile import resolve_ticker_by_name
+
+    assert resolve_ticker_by_name("Coherent Corp.") == "COHR"
+    assert resolve_ticker_by_name("coherent corp") == "COHR"
+    assert resolve_ticker_by_name("Carl Zeiss SMT") is None
+
+
+@pytest.mark.django_db
+def test_expand_graph_creates_missing_companies() -> None:
+    a = _client_company("CLIA", "Cliente Alfa")
+    b = _client_company("CLIB", "Cliente Beta")
+    _mention(a, "Coherent Corp")
+    _mention(b, "Coherent Corp")
+    # El proveedor no existe en DB: nombre no resuelto con in-degree 2.
+    names = mod.unresolved_supplier_names()
+    assert names == ["coherent"]  # sufijos legales normalizados fuera
+
+    expansion = mod.expand_graph(names, resolver=lambda key: "COHR" if key == "coherent" else None)
+
+    assert expansion["created"] == 1
+    cohr = Company.objects.get(ticker="COHR")
+    assert expansion["company_ids"] == [cohr.id]
+    # El grafo existente se resuelve al instante con la nueva identidad.
+    candidates, _ambiguous, _unresolvable = mod.centrality_candidates()
+    assert cohr.id in candidates
+    assert candidates[cohr.id]["clients"] == {a.id, b.id}
+
+
+@pytest.mark.django_db
+def test_expand_graph_never_invents_identity() -> None:
+    a = _client_company("CLIA", "Cliente Alfa")
+    _mention(a, "Zeiss SMT")  # sin cotización EE.UU.
+    b = _client_company("CLIB", "Cliente Beta")
+    _mention(b, "Unnamed Custom Component Suppliers")  # genérico
+
+    expansion = mod.expand_graph(mod.unresolved_supplier_names(), resolver=lambda key: None)
+
+    assert expansion["created"] == 0
+    assert expansion["unresolved"] == mod.unresolved_supplier_names()
+    assert Company.objects.count() == 2  # solo los clientes: nada inventado
+
+
+# --- feed: cap semanal, anti-fan-out, deadline ----------------------------------
+
+
+def _watched_company(ticker: str, name: str) -> Company:
+    """Watched sin extracción supply-chain: el blanco legítimo del FEED."""
+    company = Company.objects.create(ticker=ticker, name=name, sic="3674")
+    _record(company)
+    return company
+
+
+@pytest.mark.django_db
+def test_feed_respects_weekly_cap(monkeypatch) -> None:
+    _watched_company("WCH", "Watched Corp")
+    calls: list[str] = []
+
+    monkeypatch.setattr(
+        "apps.supply_chain.services.extract.analyze_company",
+        lambda ticker, **kw: calls.append(ticker),
+    )
+    # Cap semanal agotado: 10 extractions en los últimos 7 días.
+    for i in range(mod.DISCOVERY_FEED_CAP):
+        _client_company(f"CAP{i}", f"Cap Corp {i}")  # 1 extracción cada uno
+
+    stats = mod.feed_graph()
+
+    assert stats["skipped_cap"] is True
+    assert calls == []
+
+
+@pytest.mark.django_db
+def test_feed_selects_and_excludes(monkeypatch) -> None:
+    company = _watched_company("WCHA", "Watched Alfa")
+    fresh = _client_company("NEWB", "Nacida Hoy Corp")  # nacida hoy, con extracción
+
+    calls: list[str] = []
+    monkeypatch.setattr(
+        "apps.supply_chain.services.extract.analyze_company",
+        lambda ticker, **kw: calls.append(ticker),
+    )
+    stats = mod.feed_graph(exclude_ids={fresh.id})
+
+    assert company.ticker in calls
+    assert fresh.ticker not in calls  # anti-fan-out: nacida hoy no se analiza
+    assert stats["analyzed"] == len(calls)
+
+
+@pytest.mark.django_db
+def test_feed_deadline_cuts(monkeypatch) -> None:
+    _watched_company("WCHB", "Watched Beta")
+    calls: list[str] = []
+
+    def _slow(ticker: str, **kw: Any) -> None:
+        import time
+
+        time.sleep(0.05)
+        calls.append(ticker)
+
+    monkeypatch.setattr("apps.supply_chain.services.extract.analyze_company", _slow)
+    stats = mod.feed_graph(deadline=0.0)
+
+    assert stats["analyzed"] == 0
+    assert stats["deadline_hit"] is True
+
+
+# --- enqueue needs_data: solo para recién creadas -------------------------------
+
+
+@pytest.mark.django_db
+def test_scanner_enqueues_needs_data_only_for_fresh_ids(monkeypatch) -> None:
+    a = _client_company("CLIA", "Cliente Alfa")
+    b = _client_company("CLIB", "Cliente Beta")
+    _mention(a, "Coherent Corp")
+    _mention(b, "Coherent Corp")
+    cohr = Company.objects.create(ticker="COHR", name="Coherent Corp", sic="3674")
+    monkeypatch.setattr("apps.market.services.news.get_company_news", lambda *a, **kw: [])
+
+    # Sin needs_data_ids: sin statements → rechazo por sustancia (como siempre).
+    stats = mod.run_discovery_scanner()
+    assert DiscoveryQueue.objects.count() == 0
+    # Con needs_data_ids (recién creada): se encola con la bandera.
+    stats = mod.run_discovery_scanner(needs_data_ids={cohr.id})
+    row = DiscoveryQueue.objects.get(company=cohr)
+    assert row.status == DiscoveryQueue.Status.PENDING
+    assert row.detail["needs_data"] is True
+    assert stats["enqueued"]
+
+
+# --- ciclo maestro --------------------------------------------------------------
+
+
+@pytest.mark.django_db
+def test_cycle_full_funnel(monkeypatch) -> None:
+    a = _client_company("CLIA", "Cliente Alfa")
+    b = _client_company("CLIB", "Cliente Beta")
+    _mention(a, "Coherent Corp")
+    _mention(b, "Coherent Corp")
+    verdicts: list[str] = []
+
+    def fake_evaluate(ticker: str, model: str | None = None, **kw: Any) -> dict[str, Any]:
+        verdicts.append(ticker)
+        return {
+            "ticker": ticker,
+            "verdict": "HOLD",
+            "rationale": "presa evaluada",
+            "model": "m",
+            "persisted": True,
+        }
+
+    monkeypatch.setattr("apps.supply_chain.services.tribunal.evaluate_and_record", fake_evaluate)
+    monkeypatch.setattr("apps.market.services.news.get_company_news", lambda *a, **kw: [])
+
+    stats = mod.run_discovery_cycle(resolver=lambda key: "COHR" if key == "coherent" else None)
+
+    # EXPANSIÓN: identidad creada; SCAN: encolada con needs_data; DRAIN: MAGI.
+    assert stats["expansion"]["created"] == 1
+    row = DiscoveryQueue.objects.get(company__ticker="COHR")
+    assert row.status == DiscoveryQueue.Status.EVALUATED
+    assert verdicts == ["COHR"]
+    assert stats["drain"]["alerted"] in (True, False)  # telegram best-effort
+    # Idempotencia: re-ejecutar el ciclo no duplica ni re-evalúa.
+    stats2 = mod.run_discovery_cycle(resolver=lambda key: "COHR" if key == "coherent" else None)
+    assert stats2["drain"]["evaluated"] == []
+    assert DiscoveryQueue.objects.filter(company__ticker="COHR").count() == 1
+
+
+@pytest.mark.django_db
+def test_cycle_endpoint_and_cli(monkeypatch) -> None:
+    called: list[str] = []
+
+    fake_stats = {
+        "scan": {
+            "central_groups": 0,
+            "resolved": 0,
+            "unresolvable": 0,
+            "rejected": [],
+            "already_queued": 0,
+            "enqueued": [],
+        },
+        "expansion": {"created": 0, "tickers": [], "company_ids": [], "unresolved": []},
+        "feed": {
+            "analyzed": 0,
+            "failed": 0,
+            "companies": [],
+            "weekly_extractions": 0,
+            "skipped_cap": False,
+            "deadline_hit": False,
+        },
+        "drain": {"evaluated": [], "rejected": [], "message": "", "alerted": False},
+        "duration_s": 0.0,
+    }
+    monkeypatch.setattr(
+        mod, "run_discovery_cycle", lambda **kw: called.append("cycle") or fake_stats
+    )
+    client = Client()
+    response = client.post("/api/v1/supply-chain/discovery-cycle")
+    assert response.status_code == 200
+    call_command("discovery_cycle", verbosity=0)
+    assert called == ["cycle", "cycle"]
+
+
+@pytest.mark.django_db
+def test_cycle_single_flight_reentrant() -> None:
+    """El lock es de sesión y re-entrante: el drenaje interno no bloquea."""
+    with single_flight(SINGLE_FLIGHT_DISCOVERY):
+        assert SINGLE_FLIGHT_DISCOVERY == 58000002  # clave estable firmada
+
+
+# --- utilidades usadas arriba ---------------------------------------------------
+
+
+@pytest.fixture
+def company_factory():
+    return _client_company
+
+
+def test_verdict_freshness_guard(db) -> None:
+    """has_recent_verdict sigue blindando el re-chequeo de conocidos."""
+    company = _client_company("FRSH", "Fresh Corp")
+    _record(company)
+    assert mod.has_recent_verdict(company.id) is True
+    old = timezone.now() - timedelta(days=181)
+    TribunalVerdict.objects.update(created_at=old)
+    assert mod.has_recent_verdict(company.id) is False

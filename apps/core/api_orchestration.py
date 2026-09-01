@@ -84,11 +84,24 @@ def generate_blueprints(request):
 
 @router.post("/supply-chain/process-discovery")
 def process_discovery(request):
-    """Cola de descubrimiento con cap duro (F57-C)."""
+    """Cola de descubrimiento con cap duro (F57-C). Drena solo: vía manual."""
     try:
         return discovery.process_discovery_queue(limit=discovery.DISCOVERY_RUN_CAP)
     except Exception as exc:
         raise _fail("procesado de discovery", exc) from None
+
+
+@router.post("/supply-chain/discovery-cycle")
+def discovery_cycle(request):
+    """Ciclo maestro del descubrimiento (Fase W): EXPAND → FEED → SCAN → DRAIN.
+
+    Un solo lock (single-flight): el 2º invocante espera y retorna stats
+    limpios. El DRAIN ya notifica Telegram solo si evaluó; aquí no se repite.
+    """
+    try:
+        return discovery.run_discovery_cycle()
+    except Exception as exc:
+        raise _fail("ciclo de discovery", exc) from None
 
 
 @router.post("/supply-chain/prudence-monitor")
