@@ -201,6 +201,23 @@ def test_scanner_enqueues_needs_data_only_for_fresh_ids(monkeypatch) -> None:
     assert stats["enqueued"]
 
 
+@pytest.mark.django_db
+def test_fuzzy_match_never_false_positives() -> None:
+    """Drill W: 'wistron' ⊃ 'tron' y 'aerosystems' ⊃ 'stem' casaban identidades
+    falsas por substring crudo. El match por tokens es frontera de palabra."""
+    assert mod.fuzzy_name_match("wistron", "tron") is False
+    assert mod.fuzzy_name_match("spirit aerosystems holdings", "stem inc") is False
+    assert mod.fuzzy_name_match("micron technology", "micron technology") is True
+    assert mod.fuzzy_name_match("dolby", "dolby laboratories") is True
+    assert (
+        mod.fuzzy_name_match(
+            "taiwan semiconductor manufacturing company", "taiwan semiconductor manufacturing"
+        )
+        is True
+    )
+    assert mod.fuzzy_name_match("samsung electronics", "tron inc") is False
+
+
 # --- ciclo maestro --------------------------------------------------------------
 
 

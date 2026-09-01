@@ -107,6 +107,19 @@ def resolve_companies(supplier_key: str, companies: list[Any]) -> list[Any]:
     ]
 
 
+def fuzzy_name_match(key: str, norm: str) -> bool:
+    """Contención por TOKENS (Fase W, drill): el substring crudo casaba falsos
+    positivos ('wiSTRON'→Tron Inc., 'aeroSTEM'→Stem Inc.). Identidad solo con
+    frontera de palabra: los tokens del nombre corto ⊆ tokens del largo."""
+    key_tokens = set(key.split())
+    norm_tokens = set(norm.split())
+    return (
+        bool(key_tokens)
+        and bool(norm_tokens)
+        and (key_tokens <= norm_tokens or norm_tokens <= key_tokens)
+    )
+
+
 def _mention_groups() -> dict[str, dict[str, set[Any]]]:
     """Agrupa menciones por clave normalizada: {clave: {names, clients}}."""
     keys: dict[str, dict[str, set[Any]]] = {}
@@ -152,9 +165,7 @@ def unresolved_supplier_names(min_clients: int = MIN_IN_DEGREE) -> list[str]:
         if ticker_hit is not None and ticker_hit not in matches:
             matches.append(ticker_hit)
         if not matches:
-            matches = [
-                c for c in companies if c.name and (key in norm_of[c.id] or norm_of[c.id] in key)
-            ]
+            matches = [c for c in companies if c.name and fuzzy_name_match(key, norm_of[c.id])]
         if not matches:
             unresolved.append(key)
     return unresolved
@@ -187,9 +198,7 @@ def centrality_candidates() -> tuple[dict[int, dict[str, Any]], list[dict[str, A
         if ticker_hit is not None and ticker_hit not in matches:
             matches.append(ticker_hit)
         if not matches:  # fuzzy contains bidireccional solo si no hay exacto
-            matches = [
-                c for c in companies if c.name and (key in norm_of[c.id] or norm_of[c.id] in key)
-            ]
+            matches = [c for c in companies if c.name and fuzzy_name_match(key, norm_of[c.id])]
         if len(matches) != 1:
             if len(entry["clients"]) < MIN_IN_DEGREE and len(matches) < 2:
                 continue  # ni ambiguo ni reportable: ruido de una sola mención

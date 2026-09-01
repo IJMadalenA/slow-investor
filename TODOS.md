@@ -203,6 +203,29 @@ diagnóstico en sec.py, coerción en atr()). El inventario condicional queda en 
   capturado.
 - Gates: 1137 tests (+2) · ty/ruff/format limpios.
 
+## 45-bis. Drill W-5 y Fix del Matcher Fuzzy — [COMPLETADA Y SELLADA]
+- **Bug cazado por el drill**: el fuzzy matching por SUBSTRING crudo de F57
+  casaba identidades falsas — 'wistron' ⊃ 'tron' → Tron Inc. y
+  'aerosySTEMs' ⊃ 'stem' → Stem Inc. habrían encolado presas con identidad
+  equivocada. Fix: `fuzzy_name_match` por TOKENS (frontera de palabra,
+  subset ⊆). Test de regresión con los 4 casos reales. Mapa re-verificado:
+  FN, MU, TSM, DLB, IMAX, CAH correctos; 'sk hynix' ambiguo ×2 (ADRs
+  duplicadas en DB — información, no ruido).
+- **Drill W-5 en vivo** (primer ciclo real, 514s): EXPANSIÓN 0 (los nombres
+  pendientes eran ambiguos — doctrina: no inventar identidad); FEED con cap
+  semanal agotado por el propio ciclo disparado vía endpoint (el smoke curl
+  lanzó una corrida completa en el server — el lock single-flight hizo al CLI
+  esperar su turno y retornar stats limpios: doctrina F-1 funcionando en
+  producción); SCAN 0 grupos centrales (corpus de 19 claves, todas con 1
+  cliente — el in-degree ≥2 necesita semanas de feed); DRAIN 0 (cola vacía).
+  Corpus 29→37 menciones (+8 del feed).
+- Lección: el ciclo debería persistir telemetría propia (los stats de la
+  corrida disparada vía endpoint se perdieron con el timeout del cliente).
+  Pendiente operativo.
+- El descubrimiento está VIVO (mecánica completa, cerraduras activas) pero
+  hambriento: necesita feeds semanales para acumular in-degree ≥2. Primera
+  ventana de presas realistas: cuando el feed acumule proveedores compartidos.
+
 ## 45. Fase W: Permeabilidad del Descubrimiento — [COMPLETADA Y SELLADA]
 - Diagnóstico: el descubrimiento estaba estructuralmente muerto —
   run_discovery_scanner() tenía CERO llamadores (nadie llenaba la cola),
