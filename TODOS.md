@@ -233,6 +233,35 @@ diagnóstico en sec.py, coerción en atr()). El inventario condicional queda en 
   frontera 11x, mcap, P/S self-consistent, comando, caps.
 - Gates: 1217 passed · ty/ruff/format limpios · makemigrations --check OK.
 
+## 49. [BACKLOG] Campaña Caza Total real (Opción C de RADAR v2)
+- **Cuándo:** cuando la cuota diaria FMP renueve (estaba 429 durante Fase X).
+- **Qué:** ejecutar `manage.py sweep_sec` completo (campaña por lotes
+  `--offset/--chunk`) para poblar `SweepSurvivor` de verdad. Hoy la tabla
+  está a 0 filas: CANDIDATES//7D, ROTATION//6M, JOYAS del dashboard y la
+  sección de joyas del Telegram leen de ella y están siempre vacíos.
+- **Re-visitar** `_passes_filters` del firewall con la evidencia de micro-caps
+  (TODOS §42: "ajuste de filtros pendiente de evidencia real").
+- RADAR v2 (§48) ya muestra la fuente primaria (anclas certificadas); el
+  sweep pasa a fuente secundaria cuando esta campaña produzca datos.
+
+## 48. RADAR v2 (Fase 61) — [COMPLETADA]
+- **Fuente primaria nueva:** `anchor_candidates()` en
+  apps/market/services/radar.py — ranking P/FV sobre ValuationFact con los
+  guardianes Fase X (USD sin conversión, mcap implícito 5M-5T, fv en
+  [0.05x, 20x] del precio, purgadas excluidas). 2 queries, sin cache
+  (ponytail: dict de precios en memoria).
+- **Panel héroe CAZA // ANCLAS SANAS:** top 12 con precio, FV, ratio,
+  margen % coloreado y enlace a Panorama. LED de estado por panel.
+- **Hex-grid data-driven:** fuera las 24 celdas decorativas hardcoded;
+  ahora una celda por sector (SIC-2, top 12) con barra de intensidad
+  relativa al máximo. La tabla semanal ISO se conserva debajo.
+- **Jerarquía de cabeceras:** cuadros solo en el héroe; LED ok/warn en los
+  tres paneles (warn = sin datos). Tablas NERV locales (radar-table).
+- Estados vacíos actualizados: referencian `sweep_sec` + backlog §49
+  (ya sin el "workflow 05" inexistente).
+- Tests: test_analysis_tools.py +5 (ranking, purgadas/moneda, rangos,
+  latest-fact-wins, render). Gates limpios.
+
 ## 46. Drill de Estrés y Densidad + Diagnóstico de Carnicería — [COMPLETADA · HALLAZGO MAYOR ABIERTO]
 - **Micro-fix telemetría confirmado en producción** (commit 2b4746a previo):
   Kind.DISCOVERY_CYCLE + try/finally en run_discovery_cycle; server reiniciado.

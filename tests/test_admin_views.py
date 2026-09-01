@@ -207,6 +207,7 @@ class TestRadarView:
                     "pe": 12.3,
                     "ev_ebitda": 8.1,
                     "fcf_yield_pct": 4.4,
+                    "debt_to_equity": 0.4,
                 }
             ],
         )

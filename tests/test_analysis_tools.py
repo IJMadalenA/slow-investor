@@ -456,3 +456,107 @@ def test_calendar_endpoint_and_panel(client: Client, admin_user) -> None:
     content = client.get("/admin/calendar/").content.decode()
     assert "EX-DIVIDENDS" in content or "Ex-dividendos proyectados" in content
     assert "todo estimado" in content.lower()
+
+
+# --- Fase 61: CAZA — anclas sanas certificadas (Fase X ranking) ---
+
+
+def _anchor_fact(
+    ticker: str, sic: str, *, fv: float, shares: float, currency: str = "USD"
+) -> Company:
+    from apps.fundamentals.models import ValuationFact
+
+    company = _company(ticker, sic=sic)
+    ValuationFact.objects.create(
+        company=company,
+        period_end=date(2025, 12, 31),
+        currency=currency,
+        fair_value=fv,
+        shares_outstanding_diluted=shares,
+        model_used="dcf",
+    )
+    return company
+
+
+def _price(company: Company, close: float) -> None:
+    DailyPrice.objects.create(company=company, trade_date=date(2026, 8, 28), close=close)
+
+
+@pytest.mark.django_db
+def test_anchor_candidates_ranks_by_ratio() -> None:
+    from apps.market.services.radar import anchor_candidates
+
+    barata = _anchor_fact("CHEAP", "3674", fv=100.0, shares=1_000_000)
+    _price(barata, 50.0)  # ratio 0.5 → la más barata primero
+    cara = _anchor_fact("PRICY", "3812", fv=100.0, shares=1_000_000)
+    _price(cara, 80.0)  # ratio 0.8
+
+    rows = anchor_candidates()
+    assert [r["ticker"] for r in rows] == ["CHEAP", "PRICY"]
+    assert rows[0]["ratio"] == 0.5
+    assert rows[0]["upside_pct"] == 100.0
+
+
+@pytest.mark.django_db
+def test_anchor_candidates_excludes_purged_and_fx() -> None:
+    from apps.market.services.radar import anchor_candidates
+
+    purgada = _anchor_fact("PURG", "3674", fv=100.0, shares=1_000_000)
+    _price(purgada, 50.0)
+    from apps.fundamentals.models import ValuationFact
+
+    ValuationFact.objects.filter(company=purgada).update(
+        fair_value=None, model_used="DATA_CORRUPTED"
+    )  # saneada Fase X
+    fx = _anchor_fact("FXR", "3674", fv=100.0, shares=1_000_000, currency="KRW")
+    _price(fx, 50.0)
+    _anchor_fact("NPRC", "3674", fv=100.0, shares=1_000_000)  # sin precio
+
+    assert [r["ticker"] for r in anchor_candidates()] == []
+
+
+@pytest.mark.django_db
+def test_anchor_candidates_bounds() -> None:
+    from apps.market.services.radar import anchor_candidates
+
+    micro = _anchor_fact("MICR", "3674", fv=1.0, shares=1_000)  # mcap $1K < $5M
+    _price(micro, 1.0)
+    mega = _anchor_fact("MEGA", "3674", fv=10_000.0, shares=10_000_000_000)  # > $5T
+    _price(mega, 1_000.0)
+    absurda = _anchor_fact("ABSR", "3674", fv=1_001.0, shares=1_000_000)  # fv 20.02x precio
+    _price(absurda, 50.0)
+
+    assert [r["ticker"] for r in anchor_candidates()] == []
+
+
+@pytest.mark.django_db
+def test_anchor_candidates_latest_fact_wins() -> None:
+    from apps.fundamentals.models import ValuationFact
+    from apps.market.services.radar import anchor_candidates
+
+    company = _anchor_fact("UPD", "3674", fv=100.0, shares=1_000_000)
+    _price(company, 50.0)
+    ValuationFact.objects.create(  # ancla más reciente: fv 200 → ratio 0.25
+        company=company,
+        period_end=date(2026, 6, 30),
+        currency="USD",
+        fair_value=200.0,
+        shares_outstanding_diluted=1_000_000,
+        model_used="graham",
+    )
+    rows = anchor_candidates()
+    assert len(rows) == 1
+    assert rows[0]["ratio"] == 0.25
+    assert rows[0]["period_end"] == "2026-06-30"
+
+
+@pytest.mark.django_db
+def test_radar_renders_caza_and_hex(client: Client, admin_user) -> None:
+    company = _anchor_fact("HEXA", "3674", fv=100.0, shares=1_000_000)
+    _price(company, 50.0)
+    client.force_login(admin_user)
+    content = client.get("/admin/radar/").content.decode()
+    assert "CAZA // ANCLAS SANAS" in content
+    assert "radar-table" in content
+    assert "radar-hex-cell" in content
+    assert "HEXA" in content

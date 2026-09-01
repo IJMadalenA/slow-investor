@@ -13,8 +13,84 @@ from typing import Any
 from django.db.models import F
 from django.utils import timezone
 
-from apps.market.models import SweepSurvivor
+from apps.fundamentals.models import ValuationFact
+from apps.market.models import DailyPrice, SweepSurvivor
 from apps.market.services.fair_value import quick_metrics, sector_key
+
+# Guardianes del ranking CAZA (Fase X, drill certificado): mcap implícito
+# plausible y descuento sanable (fv dentro de [0.05x, 20x] del precio).
+MCAP_FLOOR = 5e6
+MCAP_CEIL = 5e12
+FV_MIN_X = 0.05
+FV_MAX_X = 20.0
+USD_CURRENCIES = ("USD", "US$", "$")
+
+
+def anchor_candidates(limit: int = 12) -> list[dict[str, Any]]:
+    """Top de anclas sanas certificadas (Fase X): el universo real de caza.
+
+    Ranking P/FV ascendente (más baratas primero) sobre ValuationFact con los
+    guardianes de saneamiento aplicados en lectura: moneda USD (sin ratio
+    verificado no hay comparabilidad), mcap implícito en rango físico y
+    descuento sanable. Purgadas (fair_value NULL) excluidas por filtro.
+    # ponytail: dict de precios en memoria (~674k filas, <1s); si algún día
+    # pesa, tabla materializada o cache por render.
+    """
+    prices = {
+        row["company_id"]: row["close"]
+        for row in DailyPrice.objects.values("company_id", "close").order_by("trade_date")
+        if row["close"]
+    }
+    seen: set[int] = set()
+    candidates: list[dict[str, Any]] = []
+    facts = (
+        ValuationFact.objects.filter(fair_value__isnull=False)
+        .order_by("company_id", "-period_end")
+        .values(
+            "company_id",
+            "fair_value",
+            "shares_outstanding_diluted",
+            "currency",
+            "period_end",
+            "model_used",
+            "company__ticker",
+            "company__sic",
+        )
+    )
+    for fact in facts:
+        company_id = fact["company_id"]
+        if company_id in seen:
+            continue
+        seen.add(company_id)
+        price = prices.get(company_id)
+        if not price:
+            continue
+        if (fact["currency"] or "").upper() not in USD_CURRENCIES:
+            continue
+        if fact["shares_outstanding_diluted"] is None:
+            continue
+        fv = float(fact["fair_value"])
+        shares = float(fact["shares_outstanding_diluted"])
+        implied_mcap = shares * fv
+        if implied_mcap < MCAP_FLOOR or implied_mcap > MCAP_CEIL:
+            continue
+        if fv > price * FV_MAX_X or fv < price * FV_MIN_X:
+            continue
+        sic = (fact["company__sic"] or "").strip()
+        candidates.append(
+            {
+                "ticker": fact["company__ticker"],
+                "sector": sic[:2] if len(sic) >= 2 else "unknown",
+                "price": round(float(price), 2),
+                "fair_value": round(fv, 2),
+                "ratio": round(price / fv, 2),
+                "upside_pct": round((fv / price - 1) * 100, 1),
+                "period_end": str(fact["period_end"]),
+                "model_used": fact["model_used"],
+            }
+        )
+    candidates.sort(key=lambda c: c["ratio"])
+    return candidates[:limit]
 
 
 def sweep_compare(days: int = 7, limit: int = 12) -> list[dict[str, Any]]:

@@ -90,12 +90,57 @@ def _fmt(value: Any, suffix: str = "") -> str:
 
 
 def radar_view(request: HttpRequest) -> HttpResponse:
-    """Radar (F52): comparador de candidatos + rotación sectorial del sweep."""
+    """Radar v2 (Fase 61): CAZA sobre anclas sanas certificadas + sweep F52.
+
+    Fuente primaria: anchor_candidates (ValuationFact con guardianes Fase X).
+    SweepSurvivor queda como vista secundaria hasta que corra la campaña real
+    (backlog §49).
+    """
+    from apps.market.services.radar import anchor_candidates
+
+    candidates = anchor_candidates(limit=12)
     compare = sweep_compare(days=7, limit=12)
     rotation = sector_rotation(months=6)
 
+    caza_table = {
+        "headers": ["Ticker", "Sector", "Precio", "Fair Value", "P/FV", "Margen %", "Ancla"],
+        "rows": [
+            [
+                {
+                    "content": c["ticker"],
+                    "href": reverse("panorama_company", args=[c["ticker"]]),
+                    "class": "font-semibold",
+                },
+                c["sector"],
+                f"${c['price']:,.2f}",
+                f"${c['fair_value']:,.2f}",
+                f"{c['ratio']:.2f}x",
+                {
+                    "content": f"{c['upside_pct']:+.1f}%",
+                    "class": "text-[#39FF14]" if c["upside_pct"] >= 0 else "text-[#FF2B1D]",
+                },
+                f"{c['period_end']} · {c['model_used']}",
+            ]
+            for c in candidates
+        ],
+    }
+
+    sector_totals: dict[str, int] = {}
+    for week in rotation["weeks"]:
+        for sector, count in week["sectors"].items():
+            sector_totals[sector] = sector_totals.get(sector, 0) + count
+    max_count = max(sector_totals.values(), default=0)
+    sector_hexes = [
+        {
+            "sector": sector,
+            "count": count,
+            "pct": round(count / max_count * 100, 1) if max_count else 0.0,
+        }
+        for sector, count in sorted(sector_totals.items(), key=lambda kv: -kv[1])[:12]
+    ]
+
     compare_table = {
-        "headers": ["Ticker", "Sector", "Sweep", "P/E", "EV/EBITDA", "FCF yield"],
+        "headers": ["Ticker", "Sector", "Sweep", "P/E", "EV/EBITDA", "FCF yield", "D/E"],
         "rows": [
             [
                 c["ticker"],
@@ -104,6 +149,7 @@ def radar_view(request: HttpRequest) -> HttpResponse:
                 _fmt(c["pe"]),
                 _fmt(c["ev_ebitda"]),
                 _fmt(c["fcf_yield_pct"], "%"),
+                _fmt(c["debt_to_equity"]),
             ]
             for c in compare
         ],
@@ -126,10 +172,16 @@ def radar_view(request: HttpRequest) -> HttpResponse:
         _ctx(
             request,
             title="Radar",
+            caza_table=caza_table,
+            has_caza=bool(candidates),
+            caza_state="ok" if candidates else "warn",
             compare_table=compare_table,
             has_compare=bool(compare),
-            rotation_table=rotation_table,
+            sweep_state="ok" if compare else "warn",
+            sector_hexes=sector_hexes,
             has_rotation=bool(rotation["weeks"]),
+            rotation_table=rotation_table,
+            rotation_state="ok" if rotation["weeks"] else "warn",
         ),
     )
 
