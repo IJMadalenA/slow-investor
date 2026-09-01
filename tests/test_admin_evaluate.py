@@ -481,9 +481,8 @@ def test_evaluate_memory_dedupes_and_sorts(client: Client, db, admin_user) -> No
     # default (fecha desc): DUP1 nuevo y AAA1 presentes, DUP1 viejo fuera
     content = client.get("/admin/evaluate/").content.decode()
     tbody = content.split("<tbody>")[1].split("</tbody>")[0]
-    has_holdx = "HOLDX" in content
-    has_buy = "BUY" in tbody
-    assert has_holdx and has_buy
+    assert "HOLDX" in content
+    assert "BUY" in tbody
     assert ">SELL<" not in tbody  # el último de DUP1 es BUY
     # ticker asc: AAA1 primero
     content = client.get("/admin/evaluate/?sort=ticker&dir=asc").content.decode()

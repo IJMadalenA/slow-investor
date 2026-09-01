@@ -1567,6 +1567,21 @@ def _parse_amount_low(amount_range: str) -> int:
     return int(numbers[0].replace(",", ""))
 
 
+def _parse_amount_mid(amount_range: str) -> int:
+    """Punto medio de un tramo STOCK Act — estimación estándar (F61).
+
+    '$1,001 - $15,000' → 8000. Un solo número → ese número. Sin números → 0.
+    """
+    import re
+
+    numbers = [int(n.replace(",", "")) for n in re.findall(r"[\d,]+", amount_range or "")]
+    if not numbers:
+        return 0
+    if len(numbers) == 1:
+        return numbers[0]
+    return (numbers[0] + numbers[1]) // 2
+
+
 def whales_overview(request: HttpRequest) -> HttpResponse:
     """Panorama de ballenas (F56.e.8): convicción, flujo partidista y feed."""
     from datetime import timedelta
@@ -1608,14 +1623,21 @@ def whales_overview(request: HttpRequest) -> HttpResponse:
         whale_count = len(insiders["reporters"]) + supers["count"] + politicians["count"]
         if not whale_count:
             continue
+        # F61: los políticos compran en TRAMOS legales — se estiman por punto
+        # medio (estándar de la casa; el render lo marca ~$ como estimado).
+        politician_power = sum(
+            _parse_amount_mid(f.get("amount_range", "")) for f in politicians["filers"]
+        )
+        total_power = round(
+            insiders["total_value_usd"] + sum(f["value_usd"] for f in supers["filers"]),
+            2,
+        )
         consensus_rows.append(
             {
                 "ticker": symbol,
                 "whale_count": whale_count,
-                "total_buying_power": round(
-                    insiders["total_value_usd"] + sum(f["value_usd"] for f in supers["filers"]),
-                    2,
-                ),
+                "total_buying_power": total_power + politician_power,
+                "power_estimated": politician_power > 0,
                 "has_cluster": insiders["has_cluster"],
                 "insiders": insiders,
                 "superinvestors": supers,
@@ -1644,7 +1666,8 @@ def whales_overview(request: HttpRequest) -> HttpResponse:
     flows = FilerTransaction.objects.filter(tx_date__gte=since).select_related("filer")
     party_flow: dict[str, dict[str, Any]] = {}
     for row in flows:
-        party = row.filer.party or "?"
+        # F61: sin partido → S/P (sin partido), nunca "?" gigante sin explicar.
+        party = row.filer.party or "S/P"
         bucket = party_flow.setdefault(party, {"buys": 0, "sells": 0, "tickers": set()})
         if row.side == "BUY":
             bucket["buys"] += 1
@@ -1659,7 +1682,7 @@ def whales_overview(request: HttpRequest) -> HttpResponse:
                 {
                     "date": row.tx_date.isoformat(),
                     "filer": row.filer.name,
-                    "party": row.filer.party or "?",
+                    "party": row.filer.party or "S/P",
                     "ticker": row.ticker,
                     "side": row.side,
                     "amount": row.amount_range,
@@ -1680,7 +1703,9 @@ def whales_overview(request: HttpRequest) -> HttpResponse:
                 continue
             relevant.append(
                 {
-                    "date": holding.quarter,
+                    # Feed unificado: el trimestre 13F se etiqueta por fuente —
+                    # jamás una fecha ISO y un "2026Q3" en la misma columna.
+                    "date": f"13F · {holding.quarter}",
                     "filer": filer.name,
                     "party": "13F",
                     "ticker": holding.issuer_ticker,

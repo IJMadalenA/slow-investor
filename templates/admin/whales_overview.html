@@ -2,137 +2,244 @@
 
 {% load i18n static unfold %}
 
+{% block extrastyle %}
+    {{ block.super }}
+    <style>
+        /* ---- WHALES v2 (Fase 61) — familia PANORAMA/RADAR/CAL/ EVAL v2 ---- */
+        .wh-compress {
+            font-weight: 900;
+            letter-spacing: 0.2em;
+            transform: scaleX(0.85);
+            transform-origin: left center;
+        }
+        .wh-hero {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(21rem, 1fr));
+            gap: 8px;
+        }
+        .wh-card {
+            border: 1px solid rgba(200, 200, 192, 0.2);
+            background: var(--void-panel, #0C0C0A);
+            padding: 0.55rem 0.75rem;
+            font-family: var(--font-mono);
+        }
+        .wh-card__top { display: flex; align-items: center; gap: 0.5rem; }
+        .wh-ticker {
+            font-weight: 700;
+            font-size: 0.95rem;
+            letter-spacing: 0.06em;
+            color: var(--nerv-purple, #C060FF);
+            text-decoration: none;
+        }
+        .wh-ticker:hover { text-decoration: underline; }
+        .wh-plain { font-weight: 700; font-size: 0.95rem; letter-spacing: 0.06em; color: var(--steel, #D8D8D0); }
+        .wh-badge {
+            font-size: 0.58rem;
+            font-weight: 700;
+            padding: 0.1rem 0.45rem;
+            background: rgba(192, 96, 255, 0.16);
+            color: var(--nerv-purple, #C060FF);
+        }
+        .wh-badge--cluster { background: var(--data-green, #50FF50); color: #000; }
+        .wh-power { margin-left: auto; font-size: 0.78rem; color: var(--steel, #D8D8D0); font-variant-numeric: tabular-nums; }
+        .wh-power .est { color: var(--nerv-orange, #FF9900); }
+        .wh-card__who {
+            margin-top: 0.3rem;
+            font-size: 0.6rem;
+            color: var(--nerv-mid-gray);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        .wh-section-title {
+            font-weight: 900;
+            letter-spacing: 0.2em;
+            transform: scaleX(0.85);
+            transform-origin: left center;
+            font-size: 0.95rem;
+            text-transform: uppercase;
+            color: var(--nerv-orange);
+        }
+        .wh-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; align-items: start; }
+        @media (max-width: 1280px) { .wh-grid2 { grid-template-columns: 1fr; } }
+        .wh-party { border: 1px solid rgba(200, 200, 192, 0.2); background: var(--void-panel, #0C0C0A); padding: 0.7rem 0.9rem; font-family: var(--font-mono); }
+        .wh-party__name { font-size: 0.8rem; font-weight: 700; color: var(--nerv-orange); letter-spacing: 0.14em; }
+        .wh-party__stats { margin-top: 0.35rem; font-size: 0.66rem; color: var(--steel, #D8D8D0); }
+        .wh-party__stats .b { color: var(--data-green, #50FF50); }
+        .wh-party__stats .s { color: var(--alert-red, #FF3030); }
+        .wh-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+        .wh-chip {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.35rem;
+            padding: 0.18rem 0.5rem;
+            border: 1px solid rgba(200, 200, 192, 0.2);
+            background: var(--void-panel, #0C0C0A);
+            font-family: var(--font-mono);
+            font-size: 0.6rem;
+            color: var(--steel, #D8D8D0);
+        }
+        .wh-chip:hover { background: rgba(255, 152, 48, 0.06); }
+        .wh-chip__party { font-weight: 700; padding: 0 0.3rem; color: #fff; }
+        .wh-chip__purple { color: var(--nerv-purple, #C060FF); }
+        .wh-feed { font-family: var(--font-mono); font-size: 0.64rem; line-height: 1.9; }
+        .wh-feed__row { display: flex; gap: 0.8rem; align-items: baseline; border-bottom: 1px solid rgba(200, 200, 192, 0.08); padding: 0.1rem 0; }
+        .wh-feed__date { color: var(--nerv-mid-gray); white-space: nowrap; }
+        .wh-feed__side { font-weight: 700; width: 3.2rem; }
+        .wh-feed__side--BUY { color: var(--data-green, #50FF50); }
+        .wh-feed__side--SELL { color: var(--alert-red, #FF3030); }
+        .wh-feed__side--NEW { color: var(--wire-cyan, #20F0FF); }
+        .wh-feed__ticker { color: var(--steel, #D8D8D0); font-weight: 700; }
+        .wh-feed__amount { color: var(--nerv-mid-gray); }
+        .nerv-panel__header { position: relative; }
+        .nerv-led {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            display: inline-block;
+        }
+        .nerv-led[data-state="ok"] { background: var(--data-green, #50FF50); box-shadow: 0 0 5px rgba(80, 255, 80, 0.55); animation: led-pulse 2.4s ease-in-out infinite; }
+        .nerv-led[data-state="warn"] { background: var(--nerv-orange, #FF9900); box-shadow: 0 0 5px rgba(255, 153, 0, 0.55); }
+        @keyframes led-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
+        @media (prefers-reduced-motion: reduce) { .nerv-led { animation: none !important; } }
+        .wh-empty { font-family: var(--font-mono); font-size: 0.64rem; color: var(--nerv-mid-gray); }
+    </style>
+{% endblock %}
+
 {% block content %}
     {% component "unfold/components/container.html" %}
-        <div class="mb-6">
-            <h1 class="text-xl font-semibold">{{ title }}</h1>
-            <p class="text-font-subtle">Flujo de capital con credenciales — insiders, 13F y STOCK Act (F56.d)</p>
-        </div>
+        <h1 class="text-xl font-semibold wh-compress mb-6">{{ title }}</h1>
+        <p class="text-font-subtle font-mono text-xs mb-6">Flujo de capital con credenciales — insiders, 13F y STOCK Act (F56.d) · ventana 90d</p>
 
-        <div class="mb-8">
-            <h2 class="mb-3 text-lg font-semibold">Top Convicción 90d</h2>
-            {% if top_conviction %}
-                <div class="grid grid-cols-1 gap-2 xl:grid-cols-2">
-                    {% for c in top_conviction %}
-                        <div class="border border-basis-300 rounded p-2 bg-black">
-                            <div class="flex items-center gap-2 mb-1">
-                                {% if c.ticker in ticker_links %}
-                                    <a href="/admin/panorama/empresa/{{ c.ticker }}/"
-                                       class="font-mono font-bold text-base hover:underline"
-                                       style="color:#a855f7;">{{ c.ticker }} ↗</a>
-                                {% else %}
-                                    <span class="font-mono font-bold text-base">{{ c.ticker }}</span>
-                                {% endif %}
-                                <span class="px-2 py-0.5 rounded text-xs font-semibold"
-                                      style="background:rgba(168,85,247,0.18);color:#a855f7;">
-                                    {{ c.whale_count }} filers
-                                </span>
-                                {% if c.has_cluster %}
-                                    <span class="px-2 py-0.5 rounded text-xs font-bold"
-                                          style="background:#059669;color:#000;">CLUSTER INSIDER</span>
-                                {% endif %}
-                                <span class="ml-auto font-mono text-sm text-font-subtle">
-                                    ${{ c.total_buying_power|floatformat:"0" }}
-                                </span>
-                                <a href="/admin/whales/filertransaction/?ticker={{ c.ticker }}"
-                                   title="ver transacciones"
-                                   class="text-font-subtle text-xs">🔭</a>
+        <!-- HÉROE: top convicción -->
+        <section class="nerv-panel mb-6">
+            <header class="nerv-panel__header">
+                <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                <h2 class="nerv-panel__title">TOP CONVICCIÓN // 90D</h2>
+                <span class="nerv-led" data-state="{% if top_conviction %}ok{% else %}warn{% endif %}" title="tickers con consenso de compra"></span>
+                <span class="nerv-panel__meta">{{ top_conviction|length }} TICKERS · ~$ = ESTIMADO</span>
+            </header>
+            <div class="nerv-panel__body">
+                {% if top_conviction %}
+                    <div class="wh-hero">
+                        {% for c in top_conviction %}
+                            <div class="wh-card">
+                                <div class="wh-card__top">
+                                    {% if c.ticker in ticker_links %}
+                                        <a href="/admin/panorama/empresa/{{ c.ticker }}/" class="wh-ticker">{{ c.ticker }} ↗</a>
+                                    {% else %}
+                                        <span class="wh-plain">{{ c.ticker }}</span>
+                                    {% endif %}
+                                    <span class="wh-badge">{{ c.whale_count }} filers</span>
+                                    {% if c.has_cluster %}<span class="wh-badge wh-badge--cluster">CLUSTER INSIDER</span>{% endif %}
+                                    <span class="wh-power" title="insiders + 13F exactos{% if c.power_estimated %} + políticos estimados por punto medio de tramo{% endif %}">
+                                        {% if c.power_estimated %}<span class="est">~</span>{% endif %}${{ c.total_buying_power|floatformat:"0" }}
+                                    </span>
+                                    <a href="/admin/whales/filertransaction/?ticker={{ c.ticker }}" title="ver transacciones" class="text-font-subtle text-xs">🔭</a>
+                                </div>
+                                <div class="wh-card__who" title="{% for r in c.insiders.reporters %}{{ r }} {% endfor %}{% for f in c.superinvestors.filers %}{{ f.filer }} {% endfor %}{% for p in c.politicians.filers %}{{ p.filer }} {% endfor %}">
+                                    {% if c.insiders.reporters %}👤 {{ c.insiders.reporters|join:", "|truncatechars:50 }}{% endif %}
+                                    {% if c.superinvestors.filers %} · 🏦 {{ c.superinvestors.filers|join:", "|truncatechars:50 }}{% endif %}
+                                    {% if c.politicians.filers %} · 🏛 {{ c.politicians.filers|join:", "|truncatechars:50 }}{% endif %}
+                                </div>
                             </div>
-                            <div class="text-xs font-mono text-font-subtle truncate"
-                                 title="{% for r in c.insiders.reporters %}{{ r }} {% endfor %}{% for f in c.superinvestors.filers %}{{ f.filer }} {% endfor %}{% for p in c.politicians.filers %}{{ p.filer }} {% endfor %}">
-                                {% if c.insiders.reporters %}👤 {{ c.insiders.reporters|join:", "|truncatechars:60 }}{% endif %}
-                                {% if c.superinvestors.filers %} · 🏦 {{ c.superinvestors.filers|join:", "|truncatechars:60 }}{% endif %}
-                                {% if c.politicians.filers %} · 🏛 {{ c.politicians.filers|join:", "|truncatechars:60 }}{% endif %}
+                        {% endfor %}
+                    </div>
+                {% else %}
+                    <p class="wh-empty">Sin señales de ballenas en la ventana — el stock de credenciales no habla.</p>
+                {% endif %}
+            </div>
+        </section>
+
+        <div class="wh-grid2 mb-6">
+            <!-- FLUJO PARTIDISTA -->
+            <section class="nerv-panel">
+                <header class="nerv-panel__header">
+                    <h2 class="nerv-panel__title">FLUJO PARTIDISTA // 90D</h2>
+                    <span class="nerv-led" data-state="{% if party_flow %}ok{% else %}warn{% endif %}" title="transacciones STOCK Act"></span>
+                    <span class="nerv-panel__meta">STOCK ACT</span>
+                </header>
+                <div class="nerv-panel__body">
+                    {% if party_flow %}
+                        {% for flow in party_flow %}
+                            <div class="wh-party" style="margin-bottom: 0.6rem;">
+                                <div class="wh-party__name" {% if flow.party == 'S/P' %}title="filers sin partido declarado"{% endif %}>{{ flow.party }}</div>
+                                <div class="wh-party__stats">
+                                    <span class="b">{{ flow.buys }} compras</span>
+                                    · <span class="s">{{ flow.sells }} ventas</span>
+                                    · {{ flow.tickers }} tickers distintos
+                                </div>
                             </div>
-                        </div>
-                    {% endfor %}
+                        {% endfor %}
+                    {% else %}
+                        <p class="wh-empty">Sin transacciones STOCK Act en la ventana.</p>
+                    {% endif %}
                 </div>
-            {% else %}
-                {% component "unfold/components/card.html" %}
-                    {% component "unfold/components/text.html" %}
-                        Sin señales de ballenas en la ventana actual.
-                    {% endcomponent %}
-                {% endcomponent %}
-            {% endif %}
-        </div>
+            </section>
 
-        <div class="mb-8">
-            <h2 class="mb-3 text-lg font-semibold">Flujo Partidista — 90d</h2>
-            <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
-                {% for flow in party_flow %}
-                    {% component "unfold/components/card.html" %}
-                        {% component "unfold/components/title.html" %}
-                            {{ flow.party }}
-                        {% endcomponent %}
-                        <div class="mt-2 font-mono text-sm">
-                            <span class="text-green-600">{{ flow.buys }} compras</span>
-                            · <span class="text-red-500">{{ flow.sells }} ventas</span>
-                            · {{ flow.tickers }} tickers distintos
-                        </div>
-                    {% endcomponent %}
-                {% endfor %}
-            </div>
-        </div>
-
-        <div class="mb-8">
-            <h2 class="mb-3 text-lg font-semibold">Rosters 鯨 — {{ roster_politicians|length }} políticos · {{ roster_superinvestors|length }} superinversores</h2>
-            <h3 class="mb-2 text-sm font-semibold text-font-subtle uppercase tracking-wide">Políticos</h3>
-            <div class="flex flex-wrap gap-1 mb-4">
-                {% for p in roster_politicians %}
-                    <a href="{% url 'admin:whales_watchedfiler_change' p.pk %}"
-                       class="inline-flex items-center gap-1 px-2 py-1 rounded border border-basis-300 bg-black hover:bg-basis-100"
-                       title="{{ p.name }} · {{ p.notes|default:'sin notas' }}">
-                        {% if p.party == 'D' %}
-                            <span class="px-1 rounded text-xs font-bold" style="background:#1d4ed8;color:#fff;">D</span>
-                        {% elif p.party == 'R' %}
-                            <span class="px-1 rounded text-xs font-bold" style="background:#7f1d1d;color:#fff;">R</span>
-                        {% elif p.party %}
-                            <span class="px-1 rounded text-xs font-bold" style="background:#6b7280;color:#fff;">{{ p.party }}</span>
-                        {% endif %}
-                        <span class="font-mono text-xs">{{ p.chamber|default:"—" }} · {{ p.state|default:"—" }}</span>
-                        <span class="text-xs">{{ p.name }}</span>
-                        {% if p.tx_count %}
-                            <span class="font-mono text-xs" style="color:#a855f7;">· {{ p.tx_count }}📊</span>
-                        {% endif %}
-                    </a>
-                {% endfor %}
-            </div>
-            <h3 class="mb-2 text-sm font-semibold text-font-subtle uppercase tracking-wide">Superinversores 13F</h3>
-            <div class="flex flex-wrap gap-1">
-                {% for s in roster_superinvestors %}
-                    <a href="{% url 'admin:whales_watchedfiler_change' s.pk %}"
-                       class="inline-flex items-center gap-1 px-2 py-1 rounded border border-basis-300 bg-black hover:bg-basis-100"
-                       title="{{ s.name }}">
-                        <span class="px-1 rounded text-xs font-bold" style="background:rgba(126,34,206,0.18);color:#a855f7;">13F</span>
-                        <span class="text-xs">{{ s.name }}</span>
-                        <span class="font-mono text-xs" style="color:#a855f7;">· {{ s.holding_count }} posiciones</span>
-                        <a href="/admin/whales/filer13fholding/?filer__id__exact={{ s.pk }}" class="text-xs text-font-subtle">🔭</a>
-                    </a>
-                {% endfor %}
-            </div>
-        </div>
-
-        <div>
-            <h2 class="mb-3 text-lg font-semibold">Últimos Movimientos Relevantes</h2>
-            {% if relevant %}
-                <div class="space-y-1 font-mono text-sm">
-                    {% for r in relevant %}
-                        <div class="flex gap-3">
-                            <span class="text-font-subtle">{{ r.date }}</span>
-                            <span style="color:{% if r.side == 'BUY' %}#059669{% else %}#dc2626{% endif %};font-weight:700;">{{ r.side }}</span>
-                            <span class="font-bold">{{ r.ticker }}</span>
-                            <span class="text-font-subtle">{{ r.amount }}</span>
-                            <span>{{ r.filer }} ({{ r.party }})</span>
-                        </div>
-                    {% endfor %}
+            <!-- ROSTERS -->
+            <section class="nerv-panel">
+                <header class="nerv-panel__header">
+                    <h2 class="nerv-panel__title">ROSTERS 鯨</h2>
+                    <span class="nerv-panel__meta">{{ roster_politicians|length }} POLÍTICOS · {{ roster_superinvestors|length }} SUPERINVERSORES</span>
+                </header>
+                <div class="nerv-panel__body">
+                    <p class="wh-empty" style="margin-bottom: 0.35rem;">POLÍTICOS</p>
+                    <div class="wh-chips" style="margin-bottom: 0.8rem;">
+                        {% for p in roster_politicians %}
+                            <a href="{% url 'admin:whales_watchedfiler_change' p.pk %}" class="wh-chip" title="{{ p.name }} · {{ p.notes|default:'sin notas' }}">
+                                {% if p.party == 'D' %}
+                                    <span class="wh-chip__party" style="background:#1d4ed8;">D</span>
+                                {% elif p.party == 'R' %}
+                                    <span class="wh-chip__party" style="background:#7f1d1d;">R</span>
+                                {% elif p.party %}
+                                    <span class="wh-chip__party" style="background:#6b7280;">{{ p.party }}</span>
+                                {% endif %}
+                                <span>{{ p.chamber|default:"—" }} · {{ p.state|default:"—" }}</span>
+                                <span>{{ p.name }}</span>
+                                {% if p.tx_count %}<span class="wh-chip__purple">· {{ p.tx_count }}📊</span>{% endif %}
+                            </a>
+                        {% endfor %}
+                    </div>
+                    <p class="wh-empty" style="margin-bottom: 0.35rem;">SUPERINVERSORES 13F</p>
+                    <div class="wh-chips">
+                        {% for s in roster_superinvestors %}
+                            <a href="{% url 'admin:whales_watchedfiler_change' s.pk %}" class="wh-chip" title="{{ s.name }}">
+                                <span class="wh-chip__party" style="background:rgba(192,96,255,0.2);color:var(--nerv-purple,#C060FF);">13F</span>
+                                <span>{{ s.name }}</span>
+                                <span class="wh-chip__purple">· {{ s.holding_count }} posiciones</span>
+                                <a href="/admin/whales/filer13fholding/?filer__id__exact={{ s.pk }}" class="text-xs text-font-subtle">🔭</a>
+                            </a>
+                        {% endfor %}
+                    </div>
                 </div>
-            {% else %}
-                {% component "unfold/components/card.html" %}
-                    {% component "unfold/components/text.html" %}
-                        Sin movimientos ≥$100k en la ventana.
-                    {% endcomponent %}
-                {% endcomponent %}
-            {% endif %}
+            </section>
         </div>
+
+        <!-- FEED de movimientos -->
+        <section class="nerv-panel">
+            <header class="nerv-panel__header">
+                <h2 class="nerv-panel__title">MOVIMIENTOS // RELEVANTES</h2>
+                <span class="nerv-led" data-state="{% if relevant %}ok{% else %}warn{% endif %}" title="movimientos ≥$100k y nuevas posiciones 13F"></span>
+                <span class="nerv-panel__meta">STOCK ACT ≥$100K · 13F NEW</span>
+            </header>
+            <div class="nerv-panel__body">
+                {% if relevant %}
+                    <div class="wh-feed">
+                        {% for r in relevant %}
+                            <div class="wh-feed__row">
+                                <span class="wh-feed__date">{{ r.date }}</span>
+                                <span class="wh-feed__side wh-feed__side--{{ r.side }}">{{ r.side }}</span>
+                                <span class="wh-feed__ticker">{{ r.ticker }}</span>
+                                <span class="wh-feed__amount">{{ r.amount }}</span>
+                                <span>{{ r.filer }} ({{ r.party }})</span>
+                            </div>
+                        {% endfor %}
+                    </div>
+                {% else %}
+                    <p class="wh-empty">Sin movimientos ≥$100k ni posiciones 13F nuevas en la ventana.</p>
+                {% endif %}
+            </div>
+        </section>
     {% endcomponent %}
 {% endblock %}

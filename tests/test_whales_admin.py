@@ -161,9 +161,9 @@ def test_whales_overview_renders(whale_data, admin_user, client: Client) -> None
     response = client.get("/admin/whales/")
     assert response.status_code == 200
     content = response.content.decode()
-    assert "Top Convicción" in content
-    assert "Flujo Partidista" in content
-    assert "Últimos Movimientos" in content
+    assert "TOP CONVICCIÓN // 90D" in content
+    assert "FLUJO PARTIDISTA // 90D" in content
+    assert "MOVIMIENTOS // RELEVANTES" in content
     assert "AAPL" in content
 
 
@@ -336,3 +336,52 @@ def test_whales_overview_query_count_does_not_scale_with_tickers(
         f"N+1: {len(base_ctx)} queries con 3 tickers → {len(grown_ctx)} con 8 "
         f"(+{len(grown_ctx) - len(base_ctx)} por solo 5 tickers nuevos)"
     )
+
+
+@pytest.mark.django_db
+def test_overview_politician_power_estimated(whale_data, admin_user, client: Client) -> None:
+    """F61: políticos estimados por punto medio del tramo — GS-$0 nunca más."""
+    client.force_login(admin_user)
+    response = client.get("/admin/whales/")
+    top = {c["ticker"]: c for c in response.context["top_conviction"]}
+    aapl = top["AAPL"]
+    # Pelosi $500,001-$1,000,000 → midpoint 750,000 (estimado)
+    assert aapl["power_estimated"] is True
+    assert aapl["total_buying_power"] >= 750_000
+    content = response.content.decode()
+    assert "~$" in content  # el render marca la estimación
+
+
+@pytest.mark.django_db
+def test_overview_no_party_filer_is_sp(whale_data, admin_user, client: Client) -> None:
+    """F61: filers sin partido agrupados como S/P, nunca '?' gigante."""
+    from datetime import date
+
+    from apps.whales.models import FilerTransaction, WatchedFiler
+
+    ghost = WatchedFiler.objects.create(name="Filer Sin Partido", kind="politician", active=True)
+    FilerTransaction.objects.create(
+        filer=ghost,
+        ticker="AAPL",
+        company_name="Apple Inc.",
+        side="SELL",
+        tx_date=date(2026, 8, 5),
+        filing_date=date(2026, 8, 25),
+        amount_range="$15,001 - $50,000",
+        transaction_id="admin-tx-sp",
+    )
+    client.force_login(admin_user)
+    content = client.get("/admin/whales/").content.decode()
+    assert "S/P" in content
+    assert ">?</" not in content
+
+
+@pytest.mark.django_db
+def test_overview_v2_nerv_structure(whale_data, admin_user, client: Client) -> None:
+    """F61: estructura v2 — paneles NERV, bordes duros, tokens de paleta."""
+    client.force_login(admin_user)
+    content = client.get("/admin/whales/").content.decode()
+    assert "nerv-panel__title" in content
+    assert "wh-hero" in content
+    assert "border-basis-300" not in content  # tarjetas Unfold redondeadas fuera
+    assert "#a855f7" not in content  # púrpura Tailwind fuera; tokens NERV

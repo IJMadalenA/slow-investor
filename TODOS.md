@@ -269,6 +269,25 @@ diagnóstico en sec.py, coerción en atr()). El inventario condicional queda en 
   Lección: auto_now_add ignora created_at en create — update por queryset.
 - 1235 passed · gates limpios.
 
+## 52. WHALES v2 (Fase 61) — [COMPLETADA]
+- **Bug de comunicación corregido (GS "$0"):** el buying power ignoraba a
+  los políticos (compran en TRAMOS legales). Ahora se estiman por punto
+  medio del tramo (`_parse_amount_mid`, estándar de la casa) y el render
+  marca `~$` como estimado con tooltip explicando la fórmula. GS: $0 →
+  ~$2.4M — el ranking Top Convicción ganó significado.
+- **Feed unificado:** fechas de fuentes distintas ya no se mezclan sin
+  etiqueta — 13F NEW muestra `13F · 2026Q3`, STOCK Act mantiene ISO.
+  Side NEW en cian; ≥$100k en la meta del panel.
+- **Bucket sin partido:** "?" gigante → `S/P` (sin partido) con tooltip.
+- **Estética v2:** 4 secciones sueltas → 3 paneles NERV con jerarquía
+  (héroe TOP CONVICCIÓN con cuadros vivos + LED; FLUJO PARTIDISTA y
+  ROSTERS limpios con LED; MOVIMIENTOS como terminal). Fuera esquinas
+  redondeadas y paleta Tailwind (#a855f7/#059669) → tokens NERV
+  (--nerv-purple/--data-green/--alert-red). Título comprimido.
+- Tests: test_whales_admin.py +3 (estimación político ≥$750k + marca ~$,
+  S/P para filers sin partido, estructura v2 sin tarjetas redondeadas) y
+  2 actualizados a los títulos nuevos. 1243 passed · gates limpios.
+
 ## 49. [BACKLOG] Campaña Caza Total real (Opción C de RADAR v2)
 - **Cuándo:** cuando la cuota diaria FMP renueve (estaba 429 durante Fase X).
 - **Qué:** ejecutar `manage.py sweep_sec` completo (campaña por lotes
