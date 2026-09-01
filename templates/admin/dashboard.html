@@ -76,8 +76,8 @@
             white-space: nowrap;
         }
         .pano-hero__track {
-            height: 12px;
-            background: rgba(200, 200, 192, 0.06);
+            height: 8px;
+            background: #2a2a28;
             border: 1px solid rgba(200, 200, 192, 0.12);
             position: relative;
         }
@@ -161,7 +161,10 @@
         .pano-joya__ticker { color: var(--nerv-orange-hot, #FFCC50); letter-spacing: 0.06em; }
         .pano-joya__val { color: var(--data-green, #50FF50); font-variant-numeric: tabular-nums; }
 
-        /* Osciloscopio data-driven */
+        /* Osciloscopio data-driven: líneas estáticas (el slide dual-path
+           del CSS global es para la viñeta antigua de dos copias; con datos
+           reales la animación reinicia la línea y miente). */
+        .waveform-container .wave-track { animation: none; }
         .wave-track--red { stroke: var(--alert-red, #FF3030); }
 
         /* Salud de anclas (Fase X) */
@@ -233,12 +236,7 @@
             <div class="hazard-stripe mb-4"><span class="hazard-stripe__label">CRITICAL // 緊急 — MAGI INTERVENTION REQUIRED</span></div>
         {% endif %}
 
-        <div class="mb-6 flex items-center justify-between">
-            <h1 class="text-xl font-semibold nerv-compress">{{ title }}</h1>
-            {% component "unfold/components/button.html" with href=teable_url attrs=teable_attrs %}
-                Abrir Teable
-            {% endcomponent %}
-        </div>
+        <h1 class="text-xl font-semibold nerv-compress mb-6">{{ title }}</h1>
 
         <div class="pano-grid">
           <div class="pano-main">

@@ -382,8 +382,6 @@ def dashboard(request: HttpRequest) -> HttpResponse:
             state_reasons=state_reasons,
             magi_sources=magi_sources,
             has_magi=bool(magi_sources),
-            teable_url=TEABLE_URL,
-            teable_attrs={"target": "_blank"},
         ),
     )
 
