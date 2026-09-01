@@ -379,6 +379,30 @@
             transform-origin: left center;
         }
 
+        /* LED de estado real (Fase 61): los cuadros decorativos son raros y
+           los paneles con semántica llevan UN led del color de su salud. */
+        .nerv-panel__header { position: relative; }
+        .nerv-led {
+            width: 7px;
+            height: 7px;
+            border-radius: 50%;
+            display: inline-block;
+        }
+        .nerv-led[data-state="ok"] { background: var(--data-green, #50FF50); box-shadow: 0 0 5px rgba(80, 255, 80, 0.55); animation: led-pulse 2.4s ease-in-out infinite; }
+        .nerv-led[data-state="warn"] { background: var(--nerv-orange, #FF9900); box-shadow: 0 0 5px rgba(255, 153, 0, 0.55); }
+        .nerv-led[data-state="bad"] { background: var(--alert-red, #FF3030); box-shadow: 0 0 5px rgba(255, 48, 48, 0.6); animation: led-blink 1.2s step-end infinite; }
+        @keyframes led-pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.55; }
+        }
+        @keyframes led-blink {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.35; }
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .nerv-led { animation: none !important; }
+        }
+
         /* CRT opt-in: <html data-crt> */
         [data-crt] body::after {
             content: '';
@@ -542,7 +566,6 @@
                 {% if has_positions %}
                     <section class="nerv-panel">
                         <header class="nerv-panel__header">
-                            <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
                             <h2 class="nerv-panel__title">CARTERA // STRESS</h2>
                             <span class="nerv-panel__meta">{{ totals.tickers }} TICKERS · {{ totals.lots }} LOTES</span>
                         </header>
@@ -569,7 +592,6 @@
                 {% else %}
                     <section class="nerv-panel">
                         <header class="nerv-panel__header">
-                            <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
                             <h2 class="nerv-panel__title">CARTERA // VACÍA</h2>
                         </header>
                         <div class="nerv-panel__body">
@@ -582,6 +604,7 @@
                     <header class="nerv-panel__header">
                         <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
                         <h2 class="nerv-panel__title">INGESTA // OSC-01</h2>
+                    <span class="nerv-led" data-state="{{ osc_state }}" title="funnel 7d"></span>
                         <span class="nerv-panel__meta">{{ runs_osc.total_runs }} RUNS · {{ runs_osc.range_full }}</span>
                     </header>
                     <div class="nerv-panel__body">
@@ -610,7 +633,6 @@
             <!-- ROW 4: tribunal + anomalías -->
             <section class="nerv-panel">
                 <header class="nerv-panel__header">
-                    <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
                     <h2 class="nerv-panel__title">TRIBUNAL // 7D</h2>
                     <span class="nerv-panel__meta">{{ verdicts.total }} VEREDICTOS</span>
                 </header>
@@ -636,7 +658,6 @@
             {% if has_magi %}
             <section class="nerv-panel">
                 <header class="nerv-panel__header">
-                    <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
                     <h2 class="nerv-panel__title">MAGI // OUTCOME SCORECARD</h2>
                     <span class="nerv-panel__meta">BY SOURCE</span>
                 </header>
@@ -664,7 +685,6 @@ ALPHA = {{ col.median_alpha_pct|default:"--" }}%</div>
             <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
                 <section class="nerv-panel">
                     <header class="nerv-panel__header">
-                        <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
                         <h2 class="nerv-panel__title">JOYAS DEL SWEEP</h2>
                         <span class="nerv-panel__meta">7D · TOP FCF</span>
                     </header>
@@ -685,7 +705,6 @@ ALPHA = {{ col.median_alpha_pct|default:"--" }}%</div>
 
                 <section class="nerv-panel">
                     <header class="nerv-panel__header">
-                        <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
                         <h2 class="nerv-panel__title">CALENDARIO // 14D</h2>
                         <span class="nerv-panel__meta">ESTIMADO</span>
                     </header>
@@ -725,7 +744,6 @@ ALPHA = {{ col.median_alpha_pct|default:"--" }}%</div>
             {% if verdicts.drift %}
                 <section class="nerv-panel nerv-terminal">
                     <header class="nerv-panel__header">
-                        <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
                         <h2 class="nerv-panel__title">VERDICT DRIFT</h2>
                         <span class="nerv-panel__meta">{{ verdicts.drift|length }} CAMBIOS</span>
                     </header>
@@ -763,8 +781,8 @@ ALPHA = {{ col.median_alpha_pct|default:"--" }}%</div>
 
             <section class="nerv-panel pano-blocks">
                 <header class="nerv-panel__header">
-                    <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
                     <h2 class="nerv-panel__title">EMBUDO // BLOQUEOS</h2>
+                    <span class="nerv-led" data-state="{{ blocks_state }}" title="bloqueos totales"></span>
                     <span class="nerv-panel__meta">{{ blocks.total }} TOTAL</span>
                 </header>
                 <div class="nerv-panel__body">

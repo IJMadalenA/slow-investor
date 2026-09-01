@@ -113,3 +113,7 @@ def test_dashboard_renders_panorama_v2(client: Client, admin_user) -> None:
     assert "pl-zero" in content
     assert "pl-fill" in content
     assert "EMBUDO // BLOQUEOS" in content
+    # Jerarquía de cuadros: vivos con dots, paneles de dato con LED de estado
+    assert content.count("nerv-panel__dots") == 3
+    assert 'data-state="ok"' in content  # test DB: sin bloqueos y funnel vacío
+    assert "nerv-led" in content

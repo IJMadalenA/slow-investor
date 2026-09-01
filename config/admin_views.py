@@ -234,6 +234,17 @@ def _portfolio_table(stress: dict[str, Any]) -> dict[str, Any]:
     return {"headers": headers, "rows": rows}
 
 
+def _panel_state(value: float | None, *, warn_below: float, bad_below: float) -> str:
+    """LED de estado: ok/warn/bad con los umbrales de las métricas del grid."""
+    if value is None:
+        return "ok"
+    if value < bad_below:
+        return "bad"
+    if value < warn_below:
+        return "warn"
+    return "ok"
+
+
 def _pl_diverging(stress: dict[str, Any]) -> dict[str, Any]:
     """P/L // LATENTE (Fase 61): datos de barras divergentes desde el cero.
 
@@ -445,6 +456,14 @@ def dashboard(request: HttpRequest) -> HttpResponse:
             joyas=report["joyas"],
             runs_osc=_oscilloscope(panorama["runs_7d"]),
             blocks=panorama["blocks"],
+            osc_state=_panel_state(funnel["ok_pct"], warn_below=90, bad_below=70),
+            blocks_state=(
+                "ok"
+                if panorama["blocks"]["total"] < 50
+                else "warn"
+                if panorama["blocks"]["total"] <= 100
+                else "bad"
+            ),
             funnel_gauge=gauge_svg(
                 funnel["ok_pct"],
                 label="FUNNEL 7D OK",
