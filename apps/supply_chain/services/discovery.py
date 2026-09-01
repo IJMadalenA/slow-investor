@@ -495,32 +495,70 @@ def run_discovery_cycle(
 
     El lock es de sesión y re-entrante: el drenaje interno re-adquiere el
     mismo advisory lock sin bloquear. Nunca lanza: cada fase captura la suya.
+
+    Telemetría inmutable (cierre W): cada corrida deja SU fila SystemEvent
+    (kind=discovery_cycle, sin dedup — los NULL no colisionan), por éxito o
+    por fallo. Un timeout de n8n a los 29 minutos ya no borra el reporte:
+    la DB lo conserva. Best-effort: la telemetría jamás rompe el ciclo.
     """
     import time as time_mod
 
+    from apps.core.models import SystemEvent
     from apps.core.services.singleflight import SINGLE_FLIGHT_DISCOVERY, single_flight
 
     started = timezone.now()
-    with single_flight(SINGLE_FLIGHT_DISCOVERY):
-        scan = run_discovery_scanner()
-        expansion = expand_graph(unresolved_supplier_names(), resolver=resolver)
-        if expansion["created"]:
-            scan = run_discovery_scanner(needs_data_ids=set(expansion["company_ids"]))
-        feed = feed_graph(
-            feed_cap=feed_cap,
-            deadline=time_mod.monotonic() + deadline_seconds,
-            exclude_ids=set(expansion["company_ids"]),
-        )
-        if feed["analyzed"]:
+    stats: dict[str, Any] | None = None
+    error: str | None = None
+    try:
+        with single_flight(SINGLE_FLIGHT_DISCOVERY):
             scan = run_discovery_scanner()
-        drain = process_discovery_queue()
-    return {
-        "scan": scan,
-        "expansion": expansion,
-        "feed": feed,
-        "drain": drain,
-        "duration_s": round((timezone.now() - started).total_seconds(), 1),
-    }
+            expansion = expand_graph(unresolved_supplier_names(), resolver=resolver)
+            if expansion["created"]:
+                scan = run_discovery_scanner(needs_data_ids=set(expansion["company_ids"]))
+            feed = feed_graph(
+                feed_cap=feed_cap,
+                deadline=time_mod.monotonic() + deadline_seconds,
+                exclude_ids=set(expansion["company_ids"]),
+            )
+            if feed["analyzed"]:
+                scan = run_discovery_scanner()
+            drain = process_discovery_queue()
+        stats = {
+            "scan": scan,
+            "expansion": expansion,
+            "feed": feed,
+            "drain": drain,
+            "duration_s": round((timezone.now() - started).total_seconds(), 1),
+        }
+        return stats
+    except Exception as exc:
+        error = f"{type(exc).__name__}: {exc}"
+        raise
+    finally:
+        try:
+            if stats is not None:
+                from apps.core.services.json import to_json_safe
+
+                stats = to_json_safe(stats)
+                message = (
+                    f"ciclo de descubrimiento · feed {stats['feed']['analyzed']} 10-K · "
+                    f"encolados {len(stats['scan']['enqueued'])} · "
+                    f"MAGI {len(stats['drain']['evaluated'])} · {stats['duration_s']}s"
+                )
+                payload: dict[str, Any] = stats
+            else:
+                message = f"ciclo de descubrimiento falló: {error}"
+                payload = {
+                    "error": error,
+                    "duration_s": round((timezone.now() - started).total_seconds(), 1),
+                }
+            SystemEvent.objects.create(
+                kind=SystemEvent.Kind.DISCOVERY_CYCLE,
+                message=message,
+                payload=payload,
+            )
+        except Exception:
+            logger.exception("telemetría del ciclo falló (corrida preservada)")
 
 
 def weekly_top_ids() -> set[Any]:

@@ -17,6 +17,7 @@ from django.core.management import call_command
 from django.test import Client
 from django.utils import timezone
 
+from apps.core.models import SystemEvent
 from apps.core.services.singleflight import SINGLE_FLIGHT_DISCOVERY, single_flight
 from apps.filings.models import Company, Filing
 from apps.supply_chain.models import DiscoveryQueue, Extraction, SupplierMention, TribunalVerdict
@@ -254,6 +255,53 @@ def test_cycle_full_funnel(monkeypatch) -> None:
     stats2 = mod.run_discovery_cycle(resolver=lambda key: "COHR" if key == "coherent" else None)
     assert stats2["drain"]["evaluated"] == []
     assert DiscoveryQueue.objects.filter(company__ticker="COHR").count() == 1
+
+
+@pytest.mark.django_db
+def test_cycle_records_immutable_telemetry_on_success(monkeypatch) -> None:
+    """Cierre W: cada corrida deja SU fila SystemEvent sin dedup — un timeout
+    de n8n ya no borra el reporte del embudo."""
+    a = _client_company("CLIA", "Cliente Alfa")
+    b = _client_company("CLIB", "Cliente Beta")
+    _mention(a, "Coherent Corp")
+    _mention(b, "Coherent Corp")
+    monkeypatch.setattr(
+        "apps.supply_chain.services.tribunal.evaluate_and_record",
+        lambda ticker, **kw: {
+            "ticker": ticker,
+            "verdict": "HOLD",
+            "rationale": "r",
+            "model": "m",
+            "persisted": True,
+        },
+    )
+    monkeypatch.setattr("apps.market.services.news.get_company_news", lambda *a, **kw: [])
+
+    stats = mod.run_discovery_cycle(resolver=lambda key: "COHR" if key == "coherent" else None)
+
+    row = SystemEvent.objects.get(kind=SystemEvent.Kind.DISCOVERY_CYCLE)
+    assert row.dedup_key is None  # cada corrida: su propia fila, para siempre
+    assert row.payload["feed"]["analyzed"] == stats["feed"]["analyzed"]
+    assert row.payload["expansion"]["created"] == 1
+    assert "ciclo de descubrimiento" in row.message
+    # Segunda corrida → segunda fila: append-only, jamás dedup.
+    mod.run_discovery_cycle(resolver=lambda key: "COHR" if key == "coherent" else None)
+    assert SystemEvent.objects.filter(kind=SystemEvent.Kind.DISCOVERY_CYCLE).count() == 2
+
+
+@pytest.mark.django_db
+def test_cycle_records_error_telemetry_on_failure(monkeypatch) -> None:
+    """Fallo en una fase → evento con el error Y la excepción propaga intacta."""
+
+    def _explode(**kw):
+        raise RuntimeError("señal perdida")
+
+    monkeypatch.setattr(mod, "run_discovery_scanner", _explode)
+    with pytest.raises(RuntimeError, match="señal perdida"):
+        mod.run_discovery_cycle()
+    row = SystemEvent.objects.get(kind=SystemEvent.Kind.DISCOVERY_CYCLE)
+    assert "RuntimeError: señal perdida" in row.message
+    assert row.payload["error"].startswith("RuntimeError")
 
 
 @pytest.mark.django_db

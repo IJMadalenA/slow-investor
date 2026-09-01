@@ -52,6 +52,7 @@ class SystemEvent(TimeStampedUUIDModel):
         DISCOVERY = "discovery"  # hallazgo del radar proactivo (Bloque C)
         TACTICS = "tactics"  # pólizas tácticas: generación, aborto y STALE (Fase 58)
         RESTATEMENT = "restatement"  # restatement SEC detectado, historia congelada (Fase B)
+        DISCOVERY_CYCLE = "discovery_cycle"  # telemetría inmutable del ciclo (Fase W)
 
     company = models.ForeignKey(
         "filings.Company",

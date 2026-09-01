@@ -219,9 +219,14 @@ diagnóstico en sec.py, coerción en atr()). El inventario condicional queda en 
   producción); SCAN 0 grupos centrales (corpus de 19 claves, todas con 1
   cliente — el in-degree ≥2 necesita semanas de feed); DRAIN 0 (cola vacía).
   Corpus 29→37 menciones (+8 del feed).
-- Lección: el ciclo debería persistir telemetría propia (los stats de la
-  corrida disparada vía endpoint se perdieron con el timeout del cliente).
-  Pendiente operativo.
+- Telemetría inmutable (Cierre W): cada corrida del ciclo deja SU fila
+  SystemEvent (kind=discovery_cycle, payload=stats completo con to_json_safe,
+  sin dedup — los NULL no colisionan), por ÉXITO y por FALLO (try/finally en
+  la capa de servicio: cubre endpoint n8n, CLI y futuros llamadores). Un
+  timeout de n8n a los 29 min ya no borra el reporte. Best-effort: jamás
+  rompe el ciclo. Kind nuevo + migración 0010. UUIDs ya sanitizados en
+  to_json_safe (json.py) — fix de frontera compartida. Pendiente operativo
+  de la lección CERRADO.
 - El descubrimiento está VIVO (mecánica completa, cerraduras activas) pero
   hambriento: necesita feeds semanales para acumular in-degree ≥2. Primera
   ventana de presas realistas: cuando el feed acumule proveedores compartidos.

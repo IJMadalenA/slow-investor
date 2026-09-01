@@ -1,12 +1,15 @@
 from __future__ import annotations
 
 import math
+import uuid
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 
 
 def to_json_safe(value: Any) -> Any:
+    if isinstance(value, uuid.UUID):
+        return str(value)
     if isinstance(value, date) and not isinstance(value, datetime):
         return value.isoformat()
     if isinstance(value, datetime):
