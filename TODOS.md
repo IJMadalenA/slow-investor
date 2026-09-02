@@ -2494,3 +2494,11 @@ Monitor de inflexiones XBRL (múltiplos vs crecimiento, márgenes secuenciales, 
 - **KPI INMEDIBLES** (UNMEASURABLE, dim cuando 0) — el tercer estado del outcome no existía en la vista.
 - **Panel TESIS — BACKTEST CAUSAL** (F57 en superficie): contadores por estado (VIGENTE/CUMPLIDA/VENCIDA/INVALIDADA con semáforo), tabla de últimas 10 ThesisTransition (fecha · ticker enlazado · salto coloreado · razón) y bloque de PROPUESTAS 💡 con texto completo (VENCIDA + premisas intactas + upside ≥25% → doblar, decisión del operador). Empty honesto. Datos reales: 41 VIGENTE · 3 INVALIDADA · 37 transiciones · 1 propuesta.
 - Test test_thesis_causal_panel (contexto causal, typo muerto, horizonte dinámico) · 1250 green · ruff/ty limpios.
+
+## §57 — SUPPLY CHAIN v2: cobertura honesta + riesgos con superficie (2026-09-02) [DONE]
+- **Subtítulo honesto**: "19 empresas analizadas · 10.405 en catálogo" (antes mentía con "10.406 analizadas").
+- **KPI COBERTURA 13/38** (universo activo con análisis; highlight-red si <50% — hoy 34% en rojo) + fila "SIN ANÁLISIS (25)" con los tickers pendientes enlazados a su detalle (inline-block para envolver — sin espacios entre anchors la cadena no rompía línea y reventaba el viewport).
+- **Panel RIESGOS EXTRAÍDOS — SEVERIDAD HIGH**: top 15 recientes (RiskMention high) — categoría badge, ticker enlazado, resumen truncado 140c; meta con totales por categoría (137 riesgos que no tenían superficie alguna).
+- **Filtro SISTÉMICAS ≥2**: 4º botón (oculta filas severity=low); data-sev en filas.
+- **Glow de consistencia**: EN CARTERA/SISTÉMICAS/PROVEE+CLIENTE highlight-red cuando >0 (riesgo, no logro). Regla .highlight-red añadida al page-local (no existía en esta vista).
+- Fix: RiskMention no tiene campo confidence → orden por -created_at. Test test_coverage_and_risks_surface · 1251 green · ruff/ty limpios.

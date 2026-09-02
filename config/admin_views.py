@@ -37,7 +37,7 @@ from apps.market.models import DailyPrice
 from apps.market.services.calendar import upcoming_events
 from apps.market.services.radar import sector_rotation, sweep_compare
 from apps.portfolio.models import Position
-from apps.supply_chain.models import CustomerMention, SupplierMention
+from apps.supply_chain.models import CustomerMention, Extraction, SupplierMention
 from apps.whales.models import Filer13FHolding, WatchedFiler
 
 logger = logging.getLogger(__name__)
@@ -1798,7 +1798,14 @@ def _shared_counterparties(kind: str) -> list[dict[str, Any]]:
 
 
 def supply_chain_view(request: HttpRequest) -> HttpResponse:
-    """F6.C — riesgo sistémico cruzado: contrapartes compartidas entre empresas."""
+    """F6.C — riesgo sistémico cruzado: contrapartes compartidas entre empresas.
+
+    v2: cobertura honesta (universo activo con análisis vs pendientes),
+    riesgos extraídos con superficie y filtro de sistémicas.
+    """
+    from apps.core.services.universe import active_universe
+    from apps.supply_chain.models import RiskMention
+
     supplier_rows = _shared_counterparties("supplier")
     customer_rows = _shared_counterparties("customer")
     rows = supplier_rows + customer_rows
@@ -1809,6 +1816,31 @@ def supply_chain_view(request: HttpRequest) -> HttpResponse:
     shared_both = len(supplier_set & customer_set)
     n_systemic = sum(1 for r in rows if r["n"] >= 2)
     in_cartera = sum(1 for r in rows if r["in_cartera"] > 0)
+
+    universe = active_universe()
+    universe_tickers = set(universe["tickers"])
+    analyzed = set(Extraction.objects.values_list("company__ticker", flat=True).distinct())
+    coverage_n = len(universe_tickers & analyzed)
+    coverage_total = len(universe_tickers)
+    coverage_pct = round(coverage_n / coverage_total * 100) if coverage_total else 0
+    pending_analysis = sorted(universe_tickers - analyzed)
+
+    top_risks = [
+        {
+            "ticker": r.extraction.company.ticker,
+            "category": r.category,
+            "severity": r.severity or "medium",
+            "summary": r.summary,
+        }
+        for r in RiskMention.objects.filter(severity="high")
+        .select_related("extraction__company")
+        .order_by("-created_at")[:15]
+    ]
+    risk_totals = {
+        row["category"]: row["n"]
+        for row in RiskMention.objects.values("category").annotate(n=Count("id"))
+    }
+
     context: dict[str, Any] = {
         "title": "SUPPLY CHAIN",
         "rows": rows,
@@ -1820,6 +1852,13 @@ def supply_chain_view(request: HttpRequest) -> HttpResponse:
         "n_systemic": n_systemic,
         "in_cartera": in_cartera,
         "company_count": Company.objects.count(),
+        "analyzed_count": len(analyzed),
+        "coverage_n": coverage_n,
+        "coverage_total": coverage_total,
+        "pending_analysis": pending_analysis,
+        "coverage_pct": coverage_pct,
+        "top_risks": top_risks,
+        "risk_totals": risk_totals,
     }
     return render(request, "admin/supply_chain.html", _ctx(request, **context))
 

@@ -40,6 +40,11 @@
             color: var(--nerv-mid-gray);
         }
         .kpi-cell.dim-zero .m-value { color: var(--nerv-mid-gray); text-shadow: none; }
+        .kpi-cell.highlight-red { border-color: var(--nerv-accent-red); }
+        .kpi-cell.highlight-red .m-value {
+            color: #FF2B1D;
+            text-shadow: 0 0 7px rgba(255, 43, 29, 0.45);
+        }
 
         /* Filtro PROVEEDORES / CLIENTES */
         .sc-filter { display: flex; gap: 4px; margin-bottom: 0.75rem; }
@@ -128,6 +133,7 @@
             margin-bottom: 1rem;
         }
         .sc-legend b { color: var(--nerv-white); font-weight: normal; }
+        .sc-legend a { display: inline-block; }
 
         @media (prefers-reduced-motion: reduce) {
             * { animation: none !important; }
@@ -139,17 +145,24 @@
     {% component "unfold/components/container.html" %}
         <div class="mb-6">
             <h1 class="text-xl font-semibold">{{ title }}</h1>
-            <p class="text-font-subtle">F6.C — riesgo sistémico cruzado · contrapartes compartidas entre {{ company_count }} empresas analizadas</p>
+            <p class="text-font-subtle">F6.C — riesgo sistémico cruzado · {{ analyzed_count }} empresas analizadas · {{ company_count }} en catálogo</p>
         </div>
 
         <!-- KPI tiles -->
         <div class="kpi-grid mb-4">
+            <div class="kpi-cell {% if coverage_pct < 50 %}highlight-red{% endif %}"><span class="m-label">COBERTURA</span><span class="m-value">{{ coverage_n }}<span style="font-size:1.1rem;">/{{ coverage_total }}</span></span><span class="m-sub">universo activo con análisis · {{ pending_analysis|length }} pendientes</span></div>
             <div class="kpi-cell"><span class="m-label">PROVEEDORES</span><span class="m-value">{{ n_suppliers }}</span><span class="m-sub">{{ n_shared_suppliers }} compartidos ≥2 empresas</span></div>
             <div class="kpi-cell"><span class="m-label">CLIENTES</span><span class="m-value">{{ n_customers }}</span><span class="m-sub">{{ n_shared_customers }} compartidos ≥2 empresas</span></div>
-            <div class="kpi-cell {% if not in_cartera %}dim-zero{% endif %}"><span class="m-label">EN CARTERA</span><span class="m-value">{{ in_cartera }}</span><span class="m-sub">contrapartes con dependiente activo</span></div>
-            <div class="kpi-cell {% if not n_systemic %}dim-zero{% endif %}"><span class="m-label">SISTÉMICAS</span><span class="m-value">{{ n_systemic }}</span><span class="m-sub">compartidas ≥2 empresas</span></div>
-            <div class="kpi-cell {% if not shared_both %}dim-zero{% endif %}"><span class="m-label">PROVEE+CLIENTE</span><span class="m-value">{{ shared_both }}</span><span class="m-sub">entidades en ambos roles</span></div>
+            <div class="kpi-cell {% if in_cartera %}highlight-red{% else %}dim-zero{% endif %}"><span class="m-label">EN CARTERA</span><span class="m-value">{{ in_cartera }}</span><span class="m-sub">contrapartes con dependiente activo</span></div>
+            <div class="kpi-cell {% if n_systemic %}highlight-red{% else %}dim-zero{% endif %}"><span class="m-label">SISTÉMICAS</span><span class="m-value">{{ n_systemic }}</span><span class="m-sub">compartidas ≥2 empresas</span></div>
+            <div class="kpi-cell {% if shared_both %}highlight-red{% else %}dim-zero{% endif %}"><span class="m-label">PROVEE+CLIENTE</span><span class="m-value">{{ shared_both }}</span><span class="m-sub">entidades en ambos roles</span></div>
         </div>
+        {% if pending_analysis %}
+            <p class="sc-legend" style="margin-top: -0.6rem;">
+                <span style="color:#FF2B1D;">SIN ANÁLISIS ({{ pending_analysis|length }})</span> —
+                {% for ticker in pending_analysis %}<a href="/admin/panorama/empresa/{{ ticker }}/" style="color: var(--nerv-mid-gray); text-decoration: underline; text-underline-offset: 2px; margin-right: 0.7rem;">{{ ticker }}</a>{% endfor %}
+            </p>
+        {% endif %}
 
         <div class="sc-legend">
             <span style="color:var(--nerv-orange);">PROVEEDOR</span> = dependencia de insumos (aguas arriba — si falla, varias empresas quedan sin material) ·
@@ -168,6 +181,7 @@
             <div class="p-3">
                 <div class="sc-filter" role="group" aria-label="Filtrar por tipo">
                     <button type="button" class="sc-fbtn on" data-kind="all" onclick="scFilter('all')">TODOS</button>
+                    <button type="button" class="sc-fbtn" data-kind="systemic" onclick="scFilter('systemic')">SISTÉMICAS ≥2</button>
                     <button type="button" class="sc-fbtn" data-kind="supplier" onclick="scFilter('supplier')">PROVEEDORES</button>
                     <button type="button" class="sc-fbtn" data-kind="customer" onclick="scFilter('customer')">CLIENTES</button>
                 </div>
@@ -175,7 +189,7 @@
                     <thead><tr><th>TIPO</th><th>CONTRAPARTE</th><th>EMPRESAS</th><th>EN CARTERA</th><th>SEVERIDAD</th></tr></thead>
                     <tbody>
                         {% for r in rows %}
-                            <tr class="sc-main" data-kind="{{ r.kind }}" onclick="scToggle(this)">
+                            <tr class="sc-main" data-kind="{{ r.kind }}" data-sev="{{ r.severity }}" onclick="scToggle(this)">
                                 <td><span class="kind-badge kind-{{ r.kind }}">{% if r.kind == "supplier" %}PROVEEDOR{% else %}CLIENTE{% endif %}</span></td>
                                 <td>{{ r.display }}</td>
                                 <td>{{ r.n }}</td>
@@ -184,7 +198,7 @@
                                     <span class="led {% if r.severity == 'high' %}led-red{% elif r.severity == 'medium' %}led-amber{% else %}led-green{% endif %}"></span>{{ r.severity|upper }}
                                 </td>
                             </tr>
-                            <tr class="sc-detail" data-kind="{{ r.kind }}">
+                            <tr class="sc-detail" data-kind="{{ r.kind }}" data-sev="{{ r.severity }}">
                                 <td colspan="5">
                                     <div class="detail-title">EMPRESAS DEPENDIENTES ({{ r.n }}) — FUENTE: MENCIONES EN 10-K/10-Q</div>
                                     {% for ticker in r.companies %}<a href="/admin/panorama/empresa/{{ ticker }}/">{{ ticker }}</a>{% endfor %}
@@ -196,11 +210,40 @@
             </div>
         </section>
 
+        <section class="nerv-panel mb-6">
+            <header class="nerv-panel__header">
+                <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                <h2 class="nerv-panel__title">RIESGOS EXTRAÍDOS — SEVERIDAD HIGH</h2>
+                <span class="nerv-panel__meta">TOP 15 RECIENTES{% if risk_totals %} · {% for k, v in risk_totals.items %}{{ v }} {{ k }}{% if not forloop.last %} · {% endif %}{% endfor %}{% endif %}</span>
+            </header>
+            <div class="p-3">
+                {% if top_risks %}
+                    <table class="sc-table">
+                        <thead><tr><th>CATEGORÍA</th><th>TICKER</th><th>RESUMEN</th></tr></thead>
+                        <tbody>
+                            {% for r in top_risks %}
+                                <tr>
+                                    <td><span class="kind-badge kind-supplier">{{ r.category|upper }}</span></td>
+                                    <td><a href="/admin/panorama/empresa/{{ r.ticker }}/" style="color: var(--nerv-cyan); text-decoration: underline; text-underline-offset: 3px;">{{ r.ticker }}</a></td>
+                                    <td style="color: var(--nerv-mid-gray);">{{ r.summary|truncatechars:140 }}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                {% else %}
+                    <p class="sc-legend">Sin riesgos high extraídos aún — corren con el análisis de negocio/riesgo del filing.</p>
+                {% endif %}
+            </div>
+        </section>
+
         <script>
             function scFilter(kind) {
                 document.querySelectorAll('.sc-fbtn').forEach(b => b.classList.toggle('on', b.dataset.kind === kind));
                 document.querySelectorAll('.sc-table tbody tr').forEach(tr => {
-                    tr.style.display = (kind === 'all' || tr.dataset.kind === kind) ? '' : 'none';
+                    let show = kind === 'all' || tr.dataset.kind === kind;
+                    if (kind === 'systemic' && tr.dataset.kind !== undefined && !tr.classList.contains('sc-main')) show = true;
+                    if (kind === 'systemic' && tr.classList.contains('sc-main')) show = tr.dataset.sev === 'high' || tr.dataset.sev === 'medium';
+                    tr.style.display = show ? '' : 'none';
                 });
             }
             function scToggle(mainRow) {

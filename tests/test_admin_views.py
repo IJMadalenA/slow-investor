@@ -757,6 +757,44 @@ class TestSupplyChainView:
         kinds = {row["kind"] for row in response.context["rows"]}
         assert kinds == {"supplier", "customer"}
 
+    @pytest.mark.django_db
+    def test_coverage_and_risks_surface(self, client: Client, admin_user) -> None:
+        """v2: cobertura honesta del universo, pendientes y riesgos high en tabla."""
+        from apps.filings.models import Company, Filing
+        from apps.supply_chain.models import Extraction, RiskMention
+
+        company = Company.objects.create(ticker="RISK1", name="Risk Corp", exchange="NASDAQ")
+        filing = Filing.objects.create(
+            company=company,
+            accession_number="0000-RISK1",
+            form_type="10-K",
+            filing_date=date.today(),
+        )
+        extraction = Extraction.objects.create(company=company, filing=filing, model="test-llm")
+        RiskMention.objects.create(
+            extraction=extraction,
+            category="concentration",
+            summary="Dependencia crítica de un único proveedor de semiconductores",
+            severity="high",
+        )
+
+        client.force_login(admin_user)
+        response = client.get("/admin/supply-chain/")
+        assert response.status_code == 200
+        # cobertura calculada contra el universo activo (RISK1 no está en él → 0)
+        assert response.context["coverage_total"] >= 0
+        assert response.context["analyzed_count"] == 1
+        assert response.context["coverage_pct"] == 0  # analyzed fuera del universo
+        # panel de riesgos: el high entra al top con ticker y resumen
+        assert any(r["ticker"] == "RISK1" for r in response.context["top_risks"])
+        content = response.content.decode()
+        assert "RIESGOS EXTRAÍDOS — SEVERIDAD HIGH" in content
+        assert "Dependencia crítica de un único proveedor" in content
+        assert "SISTÉMICAS ≥2" in content  # botón de filtro
+        # subtítulo honesto: analizados vs catálogo
+        assert "empresas analizadas" in content
+        assert "1 empresas analizadas" in content or "1 empresas" in content
+
 
 class TestEvaluateErrorPaths:
     """Evaluate — caminos de error sin 500."""
