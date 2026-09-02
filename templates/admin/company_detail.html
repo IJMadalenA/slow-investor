@@ -2,6 +2,13 @@
 
 {% load i18n unfold %}
 
+{% block extrastyle %}
+    <style>
+        /* fila de señal: menos padding lateral para 4 columnas a 614px */
+        .signal-row .measurement-overlay { padding: 0.25rem; }
+    </style>
+{% endblock %}
+
 {% block content %}
     {% component "unfold/components/container.html" %}
         <div class="state-{{ ui_state }}">
@@ -39,10 +46,10 @@
             </div>
         </article>
 
-        {% if piotroski_gauge or altman_gauge or upside_gauge %}
-            <div class="flex flex-wrap gap-8 mb-6">
+        {% if piotroski_gauge or altman_gauge or upside_bar or roe_gauge or payout_gauge or age_gauge or hitrate_gauge %}
+            <div class="grid grid-cols-4 gap-1 mb-6 justify-items-start signal-row">
                 {% if piotroski_gauge %}
-                    <div class="measurement-overlay">
+                    <div class="measurement-overlay w-fit">
                         <span class="crosshair" style="top:4px; left:4px"></span>
                         <span class="crosshair" style="top:4px; right:4px"></span>
                         {{ piotroski_gauge|safe }}
@@ -50,44 +57,81 @@
                     </div>
                 {% endif %}
                 {% if altman_gauge %}
-                    <div class="measurement-overlay">
+                    <div class="measurement-overlay w-fit">
                         <span class="crosshair" style="top:4px; left:4px"></span>
                         <span class="crosshair" style="top:4px; right:4px"></span>
                         {{ altman_gauge|safe }}
                         <div class="scale-bar">Z 0-8</div>
                     </div>
                 {% endif %}
-                {% if upside_gauge %}
-                    <div class="measurement-overlay">
+                {% if upside_bar %}
+                    <div class="measurement-overlay w-fit">
                         <span class="crosshair" style="top:4px; left:4px"></span>
                         <span class="crosshair" style="top:4px; right:4px"></span>
-                        {{ upside_gauge|safe }}
-                        <div class="scale-bar">%</div>
+                        {{ upside_bar|safe }}
+                        <div class="scale-bar">-50..+150%</div>
                     </div>
                 {% endif %}
+                {% if roe_gauge %}
+                    <div class="measurement-overlay w-fit">
+                        <span class="crosshair" style="top:4px; left:4px"></span>
+                        <span class="crosshair" style="top:4px; right:4px"></span>
+                        {{ roe_gauge|safe }}
+                        <div class="scale-bar">0-30%</div>
+                    </div>
+                {% endif %}
+                {% if payout_gauge %}
+                    <div class="measurement-overlay w-fit">
+                        <span class="crosshair" style="top:4px; left:4px"></span>
+                        <span class="crosshair" style="top:4px; right:4px"></span>
+                        {{ payout_gauge|safe }}
+                        <div class="scale-bar">0-100%</div>
+                    </div>
+                {% endif %}
+                {% if age_gauge %}
+                    <div class="measurement-overlay w-fit">
+                        <span class="crosshair" style="top:4px; left:4px"></span>
+                        <span class="crosshair" style="top:4px; right:4px"></span>
+                        {{ age_gauge|safe }}
+                        <div class="scale-bar">0-60d</div>
+                    </div>
+                {% endif %}
+                {% if hitrate_gauge %}
+                    <div class="measurement-overlay w-fit">
+                        <span class="crosshair" style="top:4px; left:4px"></span>
+                        <span class="crosshair" style="top:4px; right:4px"></span>
+                        {{ hitrate_gauge|safe }}
+                        <div class="scale-bar">0-100%</div>
+                    </div>
+                {% endif %}
+            </div>
+            <div class="flex items-center gap-4 mb-6 text-font-subtle" style="font-family: var(--font-mono); font-size: 0.6rem;">
+                <span class="flex items-center gap-1"><span style="width:0.6rem; height:0.6rem; background:#FF3030; box-shadow:0 0 5px rgba(255,48,48,0.6);"></span>MUY NEG</span>
+                <span class="flex items-center gap-1"><span style="width:0.6rem; height:0.6rem; background:#FF9900;"></span>NEG</span>
+                <span class="flex items-center gap-1"><span style="width:0.6rem; height:0.6rem; background:#D8D8D0;"></span>NEUTRA</span>
+                <span class="flex items-center gap-1"><span style="width:0.6rem; height:0.6rem; background:#50FF50;"></span>POS</span>
+                <span class="flex items-center gap-1"><span style="width:0.6rem; height:0.6rem; background:#39FF14; box-shadow:0 0 5px rgba(57,255,20,0.6);"></span>MUY POS</span>
             </div>
         {% endif %}
 
         <div class="mb-6">
-            {% component "unfold/components/card.html" %}
-                {% component "unfold/components/title.html" %}
-                    Precio vs ancla de fair value
-                {% endcomponent %}
-                {% if has_chart %}
-                    <p class="mt-2 mb-2">
-                        Justo: <b>{{ fair_price|floatformat:"2"|default:"—" }}</b>
-                        {% if upside_pct is not None %}
-                            · upside <b>{% if upside_pct >= 0 %}<span class="text-green-700">+{{ upside_pct }}%</span>{% else %}<span class="text-red-600">{{ upside_pct }}%</span>{% endif %}</b>
-                        {% endif %}
-                    </p>
-                    <div class="mt-2">{{ sparkline|safe }}</div>
-                    <p class="mt-1 text-xs text-font-subtle">Azul: cierres ~180d · Naranja punteada: precio justo (mediana sectorial)</p>
-                {% else %}
-                    {% component "unfold/components/text.html" %}
-                        Sin precios suficientes para el gráfico.
-                    {% endcomponent %}
-                {% endif %}
-            {% endcomponent %}
+            <section class="nerv-panel">
+                <header class="nerv-panel__header">
+                    <span class="nerv-led" data-state="{% if has_chart %}ok{% else %}warn{% endif %}"></span>
+                    <h2 class="nerv-panel__title">PRECIO // VS ANCLA</h2>
+                    <span class="nerv-panel__meta">
+                        {% if fair_price %}justo ${{ fair_price|floatformat:"2" }}{% if upside_pct is not None %} · {% if upside_pct >= 0 %}+{% endif %}{{ upside_pct }}%{% endif %}{% else %}SIN ANCLA{% endif %}
+                    </span>
+                </header>
+                <div class="p-4">
+                    {% if has_chart %}
+                        <div>{{ price_chart|safe }}</div>
+                        <p class="mt-2 text-xs text-font-subtle">Cyan: cierres {{ chart_days }}d · Naranja punteada: precio justo (ancla) · Barras: volumen</p>
+                    {% else %}
+                        <p class="text-font-subtle">Sin precios suficientes para el gráfico.</p>
+                    {% endif %}
+                </div>
+            </section>
         </div>
 
         {% if magi_notes %}
@@ -113,6 +157,27 @@
                 </section>
             </div>
         {% endif %}
+        {% if news %}
+            <div class="mb-6">
+                <section class="nerv-panel">
+                    <header class="nerv-panel__header">
+                        <span class="nerv-led" data-state="ok"></span>
+                        <h2 class="nerv-panel__title">RADAR // NOTICIAS</h2>
+                        <span class="nerv-panel__meta">{{ news|length }} recientes</span>
+                    </header>
+                    <div class="p-4 text-sm">
+                        <ul class="space-y-2">
+                            {% for n in news %}
+                                <li>
+                                    <a href="{{ n.url }}" class="font-semibold" style="color: var(--nerv-orange, #FF9900);">{{ n.title }}</a>
+                                    {% if n.snippet %}<p class="text-font-subtle text-xs">{{ n.snippet }}</p>{% endif %}
+                                </li>
+                            {% endfor %}
+                        </ul>
+                    </div>
+                </section>
+            </div>
+        {% endif %}
 
         {% if has_trends %}
             <div class="mb-6">
@@ -122,89 +187,115 @@
         {% endif %}
 
         <div class="grid grid-cols-1 gap-4 mb-6 lg:grid-cols-2">
-            {% component "unfold/components/card.html" %}
-                {% component "unfold/components/title.html" %}Scoring{% endcomponent %}
-                {% if scoring_pairs %}
-                    <ul class="mt-2 space-y-1">
-                        {% for k, v in scoring_pairs %}<li><b>{{ k }}</b>: {{ v }}</li>{% endfor %}
-                    </ul>
-                {% else %}
-                    {% component "unfold/components/text.html" %}Scoring indisponible (faltan statements).{% endcomponent %}
-                {% endif %}
-            {% endcomponent %}
+            <section class="nerv-panel">
+                <header class="nerv-panel__header">
+                    <span class="nerv-led" data-state="{% if scoring.piotroski_f_score is not None %}ok{% else %}warn{% endif %}"></span>
+                    <h2 class="nerv-panel__title">SCORING // CALIDAD</h2>
+                </header>
+                <div class="p-4 text-sm">
+                    {% if scoring_pairs %}
+                        <ul class="mt-2 space-y-1">
+                            {% for k, v in scoring_pairs %}<li><b>{{ k }}</b>: {{ v }}</li>{% endfor %}
+                        </ul>
+                    {% elif is_bank %}
+                        <p class="text-font-subtle">N/A: banco/financiera — Piotroski y Altman no aplican (neutralización sectorial).</p>
+                    {% else %}
+                        <p class="text-font-subtle">Scoring indisponible (faltan statements).</p>
+                    {% endif %}
+                </div>
+            </section>
 
-            {% component "unfold/components/card.html" %}
-                {% component "unfold/components/title.html" %}Propuesta de sizing{% endcomponent %}
-                {% if proposal_pairs %}
-                    <ul class="mt-2 space-y-1">
-                        {% for k, v in proposal_pairs %}{% if v != 'None' %}<li><b>{{ k }}</b>: {{ v }}</li>{% endif %}{% endfor %}
-                    </ul>
-                    {% for w in proposal_warnings %}<p class="text-orange-700 mt-1">⚠️ {{ w }}</p>{% endfor %}
-                {% else %}
-                    {% component "unfold/components/text.html" %}Propuesta indisponible (requiere veredicto).{% endcomponent %}
-                {% endif %}
-            {% endcomponent %}
+            <section class="nerv-panel">
+                <header class="nerv-panel__header">
+                    <span class="nerv-led" data-state="{% if proposal_warnings %}bad{% elif proposal.action == 'OPEN_NEW' or proposal.action == 'ADD_DCA' %}ok{% else %}warn{% endif %}"></span>
+                    <h2 class="nerv-panel__title">SIZING // PROPUESTA</h2>
+                </header>
+                <div class="p-4 text-sm">
+                    {% if proposal_pairs %}
+                        <ul class="mt-2 space-y-1">
+                            {% for k, v in proposal_pairs %}{% if v != 'None' %}<li><b>{{ k }}</b>: {{ v }}</li>{% endif %}{% endfor %}
+                        </ul>
+                        {% for w in proposal_warnings %}<p class="text-orange-700 mt-1">⚠️ {{ w }}</p>{% endfor %}
+                    {% else %}
+                        <p class="text-font-subtle">Propuesta indisponible (requiere veredicto).</p>
+                    {% endif %}
+                </div>
+            </section>
 
-            {% component "unfold/components/card.html" %}
-                {% component "unfold/components/title.html" %}Valuación{% endcomponent %}
-                {% if valuation_pairs %}
-                    <ul class="mt-2 space-y-1">
-                        {% for k, v in valuation_pairs %}<li><b>{{ k }}</b>: {{ v }}</li>{% endfor %}
-                    </ul>
-                {% else %}
-                    {% component "unfold/components/text.html" %}Sin datos de valuación.{% endcomponent %}
-                {% endif %}
-            {% endcomponent %}
+            <section class="nerv-panel">
+                <header class="nerv-panel__header">
+                    <span class="nerv-led" data-state="{% if valuation_pairs %}ok{% else %}warn{% endif %}"></span>
+                    <h2 class="nerv-panel__title">VALUACIÓN</h2>
+                </header>
+                <div class="p-4 text-sm">
+                    {% if valuation_pairs %}
+                        <ul class="mt-2 space-y-1">
+                            {% for k, v in valuation_pairs %}<li><b>{{ k }}</b>: {{ v }}</li>{% endfor %}
+                        </ul>
+                    {% else %}
+                        <p class="text-font-subtle">Sin datos de valuación.</p>
+                    {% endif %}
+                </div>
+            </section>
 
-            {% component "unfold/components/card.html" %}
-                {% component "unfold/components/title.html" %}Ratios fundamentales{% endcomponent %}
-                {% if ratios_pairs %}
-                    <ul class="mt-2 space-y-1">
-                        {% for k, v in ratios_pairs %}<li><b>{{ k }}</b>: {{ v }}</li>{% endfor %}
-                    </ul>
-                {% else %}
-                    {% component "unfold/components/text.html" %}Sin statements anuales.{% endcomponent %}
-                {% endif %}
-            {% endcomponent %}
+            <section class="nerv-panel">
+                <header class="nerv-panel__header">
+                    <span class="nerv-led" data-state="{% if ratios_pairs %}ok{% else %}warn{% endif %}"></span>
+                    <h2 class="nerv-panel__title">RATIOS FUNDAMENTALES</h2>
+                </header>
+                <div class="p-4 text-sm">
+                    {% if ratios_pairs %}
+                        <ul class="mt-2 space-y-1">
+                            {% for k, v in ratios_pairs %}<li><b>{{ k }}</b>: {{ v }}</li>{% endfor %}
+                        </ul>
+                    {% else %}
+                        <p class="text-font-subtle">Sin statements anuales.</p>
+                    {% endif %}
+                </div>
+            </section>
 
-            {% component "unfold/components/card.html" %}
-                {% component "unfold/components/title.html" %}Dividendos e insiders{% endcomponent %}
-                {% if dividend_pairs %}
-                    <ul class="mt-2 space-y-1">
-                        {% for k, v in dividend_pairs %}<li><b>{{ k }}</b>: {{ v }}</li>{% endfor %}
-                    </ul>
-                {% endif %}
-                {% if insider_recent %}
-                    <p class="mt-3 font-semibold">Compras insider ({{ insiders.purchases_count }} en la ventana, ${{ insiders.total_value_usd|floatformat:"0" }})</p>
-                    <ul class="mt-1 space-y-1">
-                        {% for t in insider_recent %}
-                            <li class="text-sm text-font-subtle">{{ t.transaction_date }} · {{ t.reporter }}{% if t.role %} ({{ t.role }}){% endif %} · {{ t.shares|default:"—" }} @ {{ t.price_per_share|default:"—" }}</li>
-                        {% endfor %}
-                    </ul>
-                {% elif dividend_pairs %}
-                    <p class="mt-2 text-font-subtle">Sin compras insider recientes.</p>
-                {% else %}
-                    {% component "unfold/components/text.html" %}Sin datos de dividendos ni insiders.{% endcomponent %}
-                {% endif %}
-            {% endcomponent %}
+            <section class="nerv-panel">
+                <header class="nerv-panel__header">
+                    <span class="nerv-led" data-state="{% if dividend_pairs %}ok{% else %}warn{% endif %}"></span>
+                    <h2 class="nerv-panel__title">DIVIDENDOS E INSIDERS</h2>
+                </header>
+                <div class="p-4 text-sm">
+                    {% if dividend_pairs %}
+                        <ul class="mt-2 space-y-1">
+                            {% for k, v in dividend_pairs %}<li><b>{{ k }}</b>: {{ v }}</li>{% endfor %}
+                        </ul>
+                    {% endif %}
+                    {% if insider_recent %}
+                        <p class="mt-3 font-semibold">Compras insider ({{ insiders.purchases_count }} en la ventana, ${{ insiders.total_value_usd|floatformat:"0" }})</p>
+                        <ul class="mt-1 space-y-1">
+                            {% for t in insider_recent %}
+                                <li class="text-sm text-font-subtle">{{ t.transaction_date }} · {{ t.reporter }}{% if t.role %} ({{ t.role }}){% endif %} · {{ t.shares|default:"—" }} @ {{ t.price_per_share|default:"—" }}</li>
+                            {% endfor %}
+                        </ul>
+                    {% elif dividend_pairs %}
+                        <p class="mt-2 text-font-subtle">Sin compras insider recientes.</p>
+                    {% else %}
+                        <p class="text-font-subtle">Sin datos de dividendos ni insiders.</p>
+                    {% endif %}
+                </div>
+            </section>
 
-            {% component "unfold/components/card.html" %}
-                {% component "unfold/components/title.html" %}Precisión del nivel{% endcomponent %}
-                {% if outcome_stats and outcome_stats.n %}
-                    <ul class="mt-2 space-y-1">
-                        <li><b>hit rate</b>: {{ outcome_stats.hit_rate_pct }}%</li>
-                        <li><b>muestras</b>: {{ outcome_stats.n }}</li>
-                    </ul>
-                {% else %}
-                    {% component "unfold/components/text.html" %}Sin outcomes maduros para este nivel aún.{% endcomponent %}
-                {% endif %}
-                {% if quant_context %}
-                    <p class="mt-3 font-semibold">Contexto quant</p>
-                    <ul class="mt-1 space-y-1 text-font-subtle">
-                        {% for note in quant_context %}<li>· {{ note }}</li>{% endfor %}
-                    </ul>
-                {% endif %}
-            {% endcomponent %}
+            <section class="nerv-panel">
+                <header class="nerv-panel__header">
+                    <span class="nerv-led" data-state="{% if outcome_stats.n and outcome_stats.n >= 10 %}ok{% else %}warn{% endif %}"></span>
+                    <h2 class="nerv-panel__title">PRECISIÓN DEL NIVEL</h2>
+                </header>
+                <div class="p-4 text-sm">
+                    {% if outcome_stats and outcome_stats.n %}
+                        <ul class="mt-2 space-y-1">
+                            <li><b>hit rate</b>: {{ outcome_stats.hit_rate_pct }}%</li>
+                            <li><b>muestras</b>: {{ outcome_stats.n }}</li>
+                        </ul>
+                    {% else %}
+                        <p class="text-font-subtle">Sin outcomes maduros para este nivel aún.</p>
+                    {% endif %}
+                </div>
+            </section>
         </div>
         </div>
     {% endcomponent %}

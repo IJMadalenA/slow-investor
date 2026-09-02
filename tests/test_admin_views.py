@@ -3,7 +3,7 @@
 Cobertura por pieza de config/admin_views.py:
   - TestAuthAccess         — perímetro de login de las 7 URLs custom (parametrizado).
   - TestSvgGenerators      — gauge_svg / bars_svg / _verdict_columns_svg / _arc_path /
-                             _sparkline_svg / _kv_pairs: unit puros, sin BD.
+                             _price_chart_svg / _kv_pairs: unit puros, sin BD.
   - TestRadarView          — F52: empty-DB real + cableado de servicios (mock canónico).
   - TestCalendarView       — F52: empty-DB real + next_filing / posición vs watchlist.
   - TestMonitorView        — F6.B: escalera de severidad BLOCKED>CRITICAL>STALE>NOSTMT>OK,
@@ -171,9 +171,72 @@ class TestSvgGenerators:
         assert "0 1 1" in admin_views._arc_path(160.0, 380.0)
 
     def test_sparkline_guards(self) -> None:
-        # <2 cierres → vacío; ancla siempre dentro de la escala
-        assert admin_views._sparkline_svg([1.0], None) == ""
-        assert 'stroke-dasharray="4 4"' in admin_views._sparkline_svg([1, 2, 3], 1.5)
+        # <2 cierres → vacío; ancla siempre dentro de la escala; volumen None → barra 0
+        assert admin_views._price_chart_svg([], None) == ""
+        svg = admin_views._price_chart_svg(
+            [
+                {"d": date(2026, 1, 1), "c": 1.0, "v": 5.0},
+                {"d": date(2026, 1, 2), "c": 2.0, "v": None},
+                {"d": date(2026, 1, 3), "c": 3.0, "v": 8.0},
+            ],
+            1.5,
+        )
+        assert 'stroke-dasharray="4 4"' in svg
+        assert svg.count("<rect") >= 2
+
+    # --- señal continua (5 niveles) ---
+
+    def test_tier_color_semantics(self) -> None:
+        age_tiers: list[tuple[float, str]] = [
+            (7, "muy_pos"),
+            (14, "pos"),
+            (30, "neu"),
+            (45, "neg"),
+            (60, "muy_neg"),
+        ]
+        c = admin_views._tier_color
+        # edad: reciente verde brillante → caducado rojo brillante
+        assert c(2, age_tiers) == "#39FF14"
+        assert c(20, age_tiers) == "#D8D8D0"
+        assert c(40, age_tiers) == "#FF9900"
+        assert c(60, age_tiers) == "#FF3030"
+        # fuera del último límite → nivel del último tramo
+        assert c(99, age_tiers) == "#FF3030"
+
+    def test_gauge_tiers_replace_binary_red(self) -> None:
+        age_tiers: list[tuple[float, str]] = [
+            (7, "muy_pos"),
+            (14, "pos"),
+            (30, "neu"),
+            (45, "neg"),
+            (60, "muy_neg"),
+        ]
+        svg = admin_views.gauge_svg(2, vmin=0, vmax=60, tiers=age_tiers, size=132)
+        assert "#39FF14" in svg  # aguja+caja en verde brillante
+        assert "#FF0000" not in svg  # sin zona roja de threshold
+        # legacy intacto: sin tiers, threshold sigue pintando rojo
+        legacy = admin_views.gauge_svg(5, vmin=0, vmax=10, threshold=3)
+        assert "#FF0000" in legacy
+
+    def test_diverging_bar(self) -> None:
+        tiers: list[tuple[float, str]] = [
+            (-30, "muy_neg"),
+            (-10, "neg"),
+            (10, "neu"),
+            (25, "pos"),
+            (150, "muy_pos"),
+        ]
+        assert admin_views._diverging_bar_svg(None) == ""
+        neg = admin_views._diverging_bar_svg(-36, tiers=tiers)
+        assert "#FF3030" in neg  # -36 → muy negativa
+        assert "<polygon" not in neg  # dentro de escala → sin flecha
+        # fuera de escala por arriba → flecha y verde brillante
+        boom = admin_views._diverging_bar_svg(200, tiers=tiers)
+        assert "<polygon" in boom
+        assert "#39FF14" in boom
+        # el valor exacto siempre visible con signo
+        assert "+200%" in boom
+        assert "-36%" in neg
 
     def test_kv_pairs_contract(self) -> None:
         # no-dict → []; None y anidados omitidos; floats con 4 dígitos significativos

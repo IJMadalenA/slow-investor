@@ -274,30 +274,71 @@ def test_company_detail_renders_sections(client: Client, db, admin_user: User) -
     assert "KO" in content
     assert "BUY" in content
     assert "sentencia de prueba" in content
-    assert "Precio vs ancla" in content
+    assert "PRECIO // VS ANCLA" in content
     assert "<svg" in content
     assert "<polyline" in content
 
 
 def test_sparkline_draws_anchor_line() -> None:
-    """El ancla entra en la escala y se dibuja como línea punteada (F51.3).
+    """El chart v2 dibuja línea, ancla punteada, volumen y etiquetas (F51.3).
 
     Unit puro: sin mediana sectorial no hay ancla en integración (trampa ya
     documentada en F49), así que la línea se verifica aquí directamente.
     """
-    from config.admin_views import _sparkline_svg
+    from datetime import date
 
-    assert _sparkline_svg([], 10.0) == ""
-    assert _sparkline_svg([41.0], 10.0) == ""
+    from config.admin_views import _price_chart_svg
 
-    svg = _sparkline_svg([40.0, 42.0, 41.0], 50.0)
+    rows = [
+        {"d": date(2026, 1, i + 1), "c": c, "v": v}
+        for i, (c, v) in enumerate([(40.0, 100.0), (42.0, 120.0), (41.0, 90.0)])
+    ]
+    assert _price_chart_svg([], 10.0) == ""
+    assert _price_chart_svg([{"d": date(2026, 1, 1), "c": 41.0, "v": 1.0}], 10.0) == ""
+
+    svg = _price_chart_svg(rows, 50.0)
     assert "<svg" in svg
     assert "<polyline" in svg
     assert 'points="' in svg
     assert 'stroke-dasharray="4 4"' in svg
+    # ancla etiquetada + último cierre marcado + volumen + fechas
+    assert "justo" in svg
+    assert "<circle" in svg
+    assert "<rect" in svg
+    assert "2026-01-01" in svg
+    assert "2026-01-03" in svg
+    assert "#00FFFF" in svg  # línea cyan NERV, no azul Tailwind
 
     # Sin ancla también dibuja la polilínea.
-    assert "<polyline" in _sparkline_svg([40.0, 42.0], None)
+    assert "<polyline" in _price_chart_svg(rows[:2], None)
+
+
+def test_company_detail_bank_scoring_na(client: Client, db, admin_user: User) -> None:
+    """Scoring N/A honesto para bancos: SIC 60 → mensaje de neutralización."""
+    from datetime import date, timedelta
+
+    from apps.filings.models import Company
+    from apps.market.models import DailyPrice
+    from apps.supply_chain.models import TribunalVerdict
+
+    company = Company.objects.create(ticker="BANK9", cik="0000000099", sic="6022")
+    today = date.today()
+    for i in range(5):
+        DailyPrice.objects.create(
+            company=company, trade_date=today - timedelta(days=5 - i), close=10.0
+        )
+    TribunalVerdict.objects.create(
+        company=company,
+        source="hunt",
+        verdict="BUY",
+        rationale="banco de prueba",
+        model="deepseek/deepseek-v4-flash",
+    )
+
+    client.force_login(admin_user)
+    content = client.get("/admin/panorama/empresa/BANK9/").content.decode()
+    assert "N/A: banco/financiera" in content
+    assert "Scoring indisponible (faltan statements)" not in content
 
 
 # --- Fase 2 observabilidad: Panel de Mando en el índice del admin -------------

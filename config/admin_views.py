@@ -609,6 +609,23 @@ GAUGE_COLORS = {
     "magenta": "#FF00FF",
 }
 
+# Código de señal unificado (5 niveles) — leyenda compartida en los templates.
+SIGNAL_COLORS = {
+    "muy_neg": "#FF3030",  # rojo brillante
+    "neg": "#FF9900",
+    "neu": "#D8D8D0",
+    "pos": "#50FF50",
+    "muy_pos": "#39FF14",  # verde brillante
+}
+
+
+def _tier_color(value: float, tiers: list[tuple[float, str]]) -> str:
+    """Color de señal: primer (límite, nivel) cuyo límite >= valor."""
+    for limit, level in tiers:
+        if value <= limit:
+            return SIGNAL_COLORS.get(level, SIGNAL_COLORS["neu"])
+    return SIGNAL_COLORS.get(tiers[-1][1], SIGNAL_COLORS["neu"])
+
 
 def _arc_path(start_deg: float, end_deg: float) -> str:
     """Arco del gauge (geometría de @mdrbx/nerv-ui Gauge.tsx)."""
@@ -634,15 +651,19 @@ def gauge_svg(
     vmax: float = 100,
     threshold: float | None = None,
     below_is_bad: bool = False,
+    tiers: list[tuple[float, str]] | None = None,
     size: int = 160,
     show_ticks: bool = True,
     wobble: bool = False,
 ) -> str:
     """Gauge de aguja server-side — puerto del Gauge needle de nerv-ui.
 
-    Arco 220° (start 160°), 13 ticks, aguja, caja de valor. Si el valor
-    cruza el threshold (arriba, o abajo con below_is_bad) todo el gauge
-    pasa a rojo. None → "" (el template decide con sus flags has_*).
+    Arco 220° (start 160°), 13 ticks, aguja, caja de valor. None → "" (el
+    template decide con sus flags has_*).
+
+    Color binario legacy: threshold + below_is_bad → rojo al cruzar. Nuevo:
+    `tiers=[(límite, nivel), ...]` ascendente por valor → color de señal
+    continuo (SIGNAL_COLORS) en aguja, arco y caja; threshold se ignora.
 
     `wobble=True` activa la deriva de volocímetro vía nerv_waveform.js:
     el JS posiciona la aguja desde data-value/data-vmin/data-vmax y le
@@ -652,8 +673,13 @@ def gauge_svg(
         return ""
     span = max(1.0, vmax - vmin)
     pct = max(0.0, min(1.0, (value - vmin) / span))
-    breach = threshold is not None and (value < threshold if below_is_bad else value > threshold)
-    stroke = "#FF0000" if breach else GAUGE_COLORS.get(color, GAUGE_COLORS["cyan"])
+    if tiers:
+        stroke = _tier_color(value, tiers)
+    else:
+        breach = threshold is not None and (
+            value < threshold if below_is_bad else value > threshold
+        )
+        stroke = "#FF0000" if breach else GAUGE_COLORS.get(color, GAUGE_COLORS["cyan"])
 
     start_deg, sweep = 160.0, 220.0
     end_deg = start_deg + sweep
@@ -675,7 +701,7 @@ def gauge_svg(
         f'<path d="{_arc_path(start_deg, end_deg)}" fill="none" '
         'stroke="rgba(255,255,255,0.06)" stroke-width="6" stroke-linecap="square"/>',
     ]
-    if threshold is not None:
+    if threshold is not None and not tiers:
         t_deg = start_deg + ((threshold - vmin) / span) * sweep
         parts.append(
             f'<path d="{_arc_path(t_deg, end_deg)}" fill="none" '
@@ -714,6 +740,65 @@ def gauge_svg(
         f'<text x="{cx}" y="68.5" text-anchor="middle" fill="{stroke}" font-size="11" '
         f'letter-spacing="0.8" font-family="monospace" font-weight="bold">'
         f"{round(value)}{unit}</text>",
+        "</svg>",
+    ]
+    if label:
+        parts.append(f'<span class="nerv-gauge__label">{label}</span>')
+    parts.append("</div>")
+    return "".join(parts)
+
+
+def _diverging_bar_svg(
+    value: float | None,
+    *,
+    label: str = "",
+    unit: str = "%",
+    vmin: float = -50,
+    vmax: float = 150,
+    tiers: list[tuple[float, str]] | None = None,
+    size: int = 160,
+) -> str:
+    """Barra divergente horizontal — para señales con rango asimétrico
+    (upside: -100..∞ no cabe en un arco). Eje cero al centro, relleno
+    desde el centro hasta el valor con color de señal, flecha si el
+    valor se sale de escala, caja de valor exacto como el gauge.
+    """
+    if value is None:
+        return ""
+    span = vmax - vmin
+    zero_x = 4 + (0 - vmin) / span * 92
+    clamped = max(vmin, min(vmax, value))
+    value_x = 4 + (clamped - vmin) / span * 92
+    stroke = _tier_color(clamped, tiers) if tiers else SIGNAL_COLORS["neu"]
+    parts = [
+        f'<div class="nerv-gauge" style="width:{size}px">',
+        f'<svg viewBox="0 0 100 78" width="{size}" height="{round(size * 0.78)}" '
+        'role="img" aria-label="barra divergente" class="nerv-gauge__svg">',
+        '<rect x="10" y="8" width="80" height="60" fill="none" '
+        'stroke="rgba(224,224,224,0.08)" stroke-width="1"/>',
+        # pista + eje cero
+        '<rect x="4" y="32" width="92" height="12" fill="rgba(224,224,224,0.06)" '
+        'stroke="rgba(224,224,224,0.15)" stroke-width="0.6"/>',
+        f'<line x1="{zero_x:.1f}" y1="28" x2="{zero_x:.1f}" y2="48" '
+        'stroke="rgba(224,224,224,0.45)" stroke-width="1"/>',
+        # relleno desde el cero hasta el valor
+        f'<rect x="{min(zero_x, value_x):.1f}" y="33" '
+        f'width="{abs(value_x - zero_x):.1f}" height="10" fill="{stroke}" fill-opacity="0.85"/>',
+    ]
+    if value > vmax:
+        parts.append(f'<polygon points="96,38 90,34 90,42" fill="{stroke}"/>')
+    elif value < vmin:
+        parts.append(f'<polygon points="4,38 10,34 10,42" fill="{stroke}"/>')
+    parts += [
+        f'<text x="4" y="56" fill="rgba(224,224,224,0.42)" font-size="5" '
+        f'font-family="monospace">{round(vmin)}{unit}</text>',
+        f'<text x="96" y="56" text-anchor="end" fill="rgba(224,224,224,0.42)" '
+        f'font-size="5" font-family="monospace">+{round(vmax)}{unit}</text>',
+        '<rect x="22" y="57" width="56" height="16" fill="black" '
+        f'stroke="{stroke}" stroke-width="1"/>'
+        f'<text x="50" y="68.5" text-anchor="middle" fill="{stroke}" font-size="11" '
+        'letter-spacing="0.8" font-family="monospace" font-weight="bold">'
+        f"{value:+.0f}{unit}</text>",
         "</svg>",
     ]
     if label:
@@ -833,38 +918,98 @@ def bars_svg(
     return "".join(parts)
 
 
-def _sparkline_svg(closes: list[float], anchor: float | None) -> str:
-    """Sparkline server-side: polyline de cierres + línea punteada del ancla.
+def _price_chart_svg(rows: list[dict[str, Any]], anchor: float | None) -> str:
+    """Gráfico de precio v2: línea cyan NERV + área, min/max etiquetados,
+    fechas de extremos, último cierre marcado, ancla punteada naranja y
+    minipanel de volumen debajo con escala propia.
 
-    El ancla entra en la escala (lo/hi), así siempre es visible aunque el
-    precio actual esté lejos de su valor justo.
+    `rows` = [{"d": date, "c": close, "v": volume}, ...] de más antiguo a
+    más reciente. El ancla entra en la escala (lo/hi), así siempre visible.
     """
-    if len(closes) < 2:
+    pts = [r for r in rows if r["c"] is not None]
+    if len(pts) < 2:
         return ""
-    width, height = 600, 120
+    chart_w, price_h, vol_h, pad_t, gap, axis_h = 800, 130, 36, 12, 8, 12
+    total_h = pad_t + price_h + gap + vol_h + axis_h
+    closes = [r["c"] for r in pts]
     values = closes + ([anchor] if anchor is not None else [])
     lo, hi = min(values), max(values)
     span = (hi - lo) or 1.0
+    price_base = pad_t + price_h
+    vol_top = price_base + gap
+    n = len(pts)
 
-    def xy(i: int) -> str:
-        x = i / (len(closes) - 1) * width
-        y = height - (closes[i] - lo) / span * height
-        return f"{x:.1f},{y:.1f}"
+    def py(c: float) -> float:
+        return round(price_base - (c - lo) / span * price_h, 1)
 
-    points = " ".join(xy(i) for i in range(len(closes)))
+    def px(i: int) -> float:
+        return round(i / (n - 1) * chart_w, 1)
+
+    line = " ".join(f"{px(i)},{py(c)}" for i, c in enumerate(closes))
     parts = [
-        (
-            f'<svg viewBox="0 0 {width} {height}" class="w-full h-auto" '
-            'role="img" aria-label="sparkline de precios">'
-        ),
-        f'<polyline fill="none" stroke="#2563eb" stroke-width="2" points="{points}"/>',
+        f'<svg viewBox="0 0 {chart_w} {total_h}" class="w-full h-auto" '
+        'role="img" aria-label="grafico de precio vs ancla">',
+        f'<rect x="0.5" y="0.5" width="{chart_w - 1}" height="{total_h - 1}" fill="none" '
+        'stroke="rgba(224,224,224,0.08)" stroke-width="1"/>',
     ]
-    if anchor is not None:
-        ay = height - (anchor - lo) / span * height
+    # grid + etiquetas min/mid/max a la derecha
+    for value, y in ((hi, py(hi)), ((lo + hi) / 2, py((lo + hi) / 2)), (lo, py(lo))):
         parts.append(
-            f'<line x1="0" y1="{ay:.1f}" x2="{width}" y2="{ay:.1f}" '
-            'stroke="#f59e0b" stroke-width="1.5" stroke-dasharray="4 4"/>'
+            f'<line x1="0" y1="{y}" x2="{chart_w}" y2="{y}" '
+            'stroke="rgba(224,224,224,0.08)" stroke-width="1"/>'
+            f'<text x="{chart_w - 4}" y="{round(y - 2, 1)}" text-anchor="end" '
+            f'fill="rgba(224,224,224,0.42)" font-size="9" font-family="monospace">'
+            f"{value:,.0f}</text>"
         )
+    # área + línea de precio
+    parts.append(
+        f'<polygon points="{line} {chart_w},{price_base} 0,{price_base}" '
+        'fill="rgba(0,255,255,0.07)"/>'
+    )
+    parts.append(f'<polyline fill="none" stroke="#00FFFF" stroke-width="2" points="{line}"/>')
+    # ancla punteada etiquetada (izquierda, para no chocar con min/max)
+    if anchor is not None:
+        ay = py(anchor)
+        parts.append(
+            f'<line x1="0" y1="{ay}" x2="{chart_w}" y2="{ay}" stroke="#FF9900" '
+            'stroke-width="1.5" stroke-dasharray="4 4"/>'
+            f'<text x="4" y="{round(ay - 4, 1)}" fill="#FF9900" font-size="10" '
+            f'font-family="monospace" font-weight="bold">${anchor:,.0f} · justo</text>'
+        )
+    # último cierre marcado
+    last_y = py(closes[-1])
+    parts.append(
+        f'<circle cx="{chart_w}" cy="{last_y}" r="3.5" fill="#00FFFF" '
+        'stroke="#000" stroke-width="1"/>'
+        f'<text x="{chart_w - 4}" y="{round(last_y + 11, 1)}" text-anchor="end" fill="#00FFFF" '
+        f'font-size="10" font-family="monospace" font-weight="bold">${closes[-1]:,.0f}</text>'
+    )
+    # fechas de extremos
+    parts.append(
+        f'<text x="0" y="{total_h - 2}" fill="rgba(224,224,224,0.42)" font-size="9" '
+        f'font-family="monospace">{pts[0]["d"].isoformat()}</text>'
+    )
+    parts.append(
+        f'<text x="{chart_w}" y="{total_h - 2}" text-anchor="end" fill="rgba(224,224,224,0.42)" '
+        f'font-size="9" font-family="monospace">{pts[-1]["d"].isoformat()}</text>'
+    )
+    # minipanel de volumen (escala propia)
+    vols = [r["v"] or 0.0 for r in pts]
+    vmax = max(vols) or 1.0
+    slot = chart_w / n
+    for i, v in enumerate(vols):
+        h = v / vmax * vol_h
+        if h <= 0:
+            continue
+        parts.append(
+            f'<rect x="{round(i * slot + 1, 1)}" y="{round(vol_top + vol_h - h, 1)}" '
+            f'width="{round(max(1.0, slot - 2), 1)}" height="{round(h, 1)}" '
+            'fill="rgba(224,224,224,0.28)"/>'
+        )
+    parts.append(
+        f'<line x1="0" y1="{vol_top + vol_h}" x2="{chart_w}" y2="{vol_top + vol_h}" '
+        'stroke="rgba(224,224,224,0.15)" stroke-width="1"/>'
+    )
     parts.append("</svg>")
     return "".join(parts)
 
@@ -885,17 +1030,17 @@ def _kv_pairs(section: Any) -> list[tuple[str, str]]:
 
 
 def company_detail(request: HttpRequest, ticker: str) -> HttpResponse:
-    """Panorama de una empresa: brief F46 por secciones + sparkline con ancla."""
+    """Panorama de una empresa: brief F46 por secciones + chart precio/ancla/volumen."""
     from apps.core.services.brief import company_brief
 
     symbol = ticker.strip().upper()
     company = get_object_or_404(Company, ticker=symbol)
     brief = company_brief(symbol)
-    closes = [
-        float(row["close"])
+    price_rows = [
+        {"d": row["trade_date"], "c": row["close"], "v": row["volume"]}
         for row in DailyPrice.objects.filter(company=company, close__isnull=False)
         .order_by("-trade_date")
-        .values("close")[:SPARK_DAYS]
+        .values("trade_date", "close", "volume")[:SPARK_DAYS]
     ][::-1]
     fair_value = brief.get("fair_value") or {}
     verdict = brief.get("verdict") or {}
@@ -922,6 +1067,19 @@ def company_detail(request: HttpRequest, ticker: str) -> HttpResponse:
         if text
     ]
 
+    ratios = brief.get("ratios") or {}
+    dividends = brief.get("dividends") or {}
+    roe = ratios.get("return_on_equity")
+    payout = dividends.get("payout_ratio")
+    outcome_stats = brief.get("outcome_stats") or {}
+    # el brief pone una 'note' genérica cuando no hay scoring: la retiramos
+    # para que el template distinga N/A banco de faltan statements.
+    scoring = dict(brief.get("scoring") or {})
+    scoring.pop("note", None)
+
+    def _pct(value: float | None) -> float | None:
+        return value * 100 if value is not None else None
+
     return render(
         request,
         "admin/company_detail.html",
@@ -931,7 +1089,7 @@ def company_detail(request: HttpRequest, ticker: str) -> HttpResponse:
             ticker=symbol,
             company=company,
             verdict=verdict,
-            scoring_pairs=_kv_pairs(brief.get("scoring")),
+            scoring_pairs=_kv_pairs(scoring),
             ratios_pairs=_kv_pairs(brief.get("ratios")),
             valuation_pairs=_kv_pairs(brief.get("valuation")),
             dividend_pairs=_kv_pairs(brief.get("dividends")),
@@ -942,8 +1100,9 @@ def company_detail(request: HttpRequest, ticker: str) -> HttpResponse:
             proposal_pairs=_kv_pairs({k: v for k, v in proposal.items() if k != "warnings"}),
             fair_price=fair_value.get("fair_price"),
             upside_pct=fair_value.get("upside_pct"),
-            sparkline=_sparkline_svg(closes, fair_value.get("fair_price")),
-            has_chart=len(closes) >= 2,
+            price_chart=_price_chart_svg(price_rows, fair_value.get("fair_price")),
+            chart_days=SPARK_DAYS,
+            has_chart=len(price_rows) >= 2,
             trends_table=_trends_table(trends),
             has_trends=bool(trends),
             piotroski_gauge=gauge_svg(
@@ -952,9 +1111,8 @@ def company_detail(request: HttpRequest, ticker: str) -> HttpResponse:
                 unit="",
                 vmin=0,
                 vmax=9,
-                color="cyan",
-                threshold=3,
-                below_is_bad=True,
+                tiers=[(1, "muy_neg"), (3, "neg"), (5, "neu"), (7, "pos"), (9, "muy_pos")],
+                size=132,
             ),
             altman_gauge=gauge_svg(
                 latest.get("altman_z_score"),
@@ -962,18 +1120,56 @@ def company_detail(request: HttpRequest, ticker: str) -> HttpResponse:
                 unit="",
                 vmin=0,
                 vmax=8,
-                color="green",
-                threshold=1.81,
-                below_is_bad=True,
+                tiers=[(1.1, "muy_neg"), (1.81, "neg"), (3, "neu"), (5, "pos"), (8, "muy_pos")],
+                size=132,
             ),
-            upside_gauge=gauge_svg(
+            upside_bar=_diverging_bar_svg(
                 fair_value.get("upside_pct"),
                 label="UPSIDE VS ANCLA",
-                color="orange",
                 vmin=-50,
-                vmax=100,
-                threshold=0,
+                vmax=150,
+                tiers=[(-30, "muy_neg"), (-10, "neg"), (10, "neu"), (25, "pos"), (150, "muy_pos")],
+                size=132,
             ),
+            roe_gauge=gauge_svg(
+                _pct(roe),
+                label="ROE",
+                unit="%",
+                vmin=0,
+                vmax=30,
+                tiers=[(5, "muy_neg"), (10, "neg"), (15, "neu"), (20, "pos"), (30, "muy_pos")],
+                size=132,
+            ),
+            payout_gauge=gauge_svg(
+                _pct(payout),
+                label="PAYOUT",
+                unit="%",
+                vmin=0,
+                vmax=100,
+                tiers=[(25, "muy_pos"), (40, "pos"), (60, "neu"), (80, "neg"), (100, "muy_neg")],
+                size=132,
+            ),
+            age_gauge=gauge_svg(
+                proposal.get("verdict_age_days"),
+                label="VEREDICTO · EDAD",
+                unit="d",
+                vmin=0,
+                vmax=60,
+                tiers=[(7, "muy_pos"), (14, "pos"), (30, "neu"), (45, "neg"), (60, "muy_neg")],
+                size=132,
+            ),
+            hitrate_gauge=gauge_svg(
+                outcome_stats.get("hit_rate_pct"),
+                label="HIT RATE NIVEL",
+                unit="%",
+                vmin=0,
+                vmax=100,
+                tiers=[(30, "muy_neg"), (45, "neg"), (55, "neu"), (70, "pos"), (100, "muy_pos")],
+                size=132,
+            ),
+            is_bank=(company.sic or "").startswith("60"),
+            news=brief.get("news") or [],
+            scoring=scoring,
             ui_state=ui_state,
             magi_notes=magi_notes,
             quant_context=[c for c in brief.get("quant_context", []) if c],

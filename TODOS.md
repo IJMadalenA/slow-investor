@@ -2461,3 +2461,18 @@ Centralidad supply-chain (grafo proveedor→cliente ya en DB) + filtro calidad (
 - **Smoke real**: NVDA — inventario +112% YoY con ingresos desacelerando → propuesta `CONSIDER_TRIM_OR_SELL` emitida en la primera corrida.
 - **Gates**: 959 green (+27) · inflections/scorecard/comando 100% coverage · ty/ruff limpios. README actualizado con la arquitectura de los 3 bloques.
 Monitor de inflexiones XBRL (múltiplos vs crecimiento, márgenes secuenciales, inventario) + lazo de feedback no vinculante (propuestas SystemEvent + Telegram; el operador retiene la soberanía).
+
+## §54 — Detalle de empresa v2 + señal continua (2026-09-02) [DONE]
+### Chart de precio v2 [DONE]
+- `_price_chart_svg` (sustituye `_sparkline_svg`): línea cyan NERV + área, grid con min/mid/max etiquetados, fechas de extremos, último cierre marcado (círculo + `$`), ancla punteada naranja etiquetada `$655 · justo`, minipanel de volumen con escala propia (DailyPrice OHLCV). Fuera el azul Tailwind off-palette.
+- Panel héroe `PRECIO // VS ANCLA` (nerv-panel + LED + meta justo/upside).
+### Velocímetros: señal continua de 5 niveles [DONE]
+- `gauge_svg(tiers=[(límite, nivel), ...])`: color continuo (aguja/arco/caja) por `SIGNAL_COLORS` — `muy_neg #FF3030` (glow), `neg #FF9900`, `neu #D8D8D0`, `pos #50FF50`, `muy_pos #39FF14` (glow). Legacy threshold/rojo binario intacto para el resto de callers.
+- Umbrales: Piotroski (1/3/5/7), Altman (zonas canónicas 1.1/1.81/3/5), ROE (5/10/15/20), Payout invertido (25/40/60/80), Edad veredicto verde→rojo (7/14/30/45), Hit rate (30/45/55/70).
+- `_diverging_bar_svg` para UPSIDE VS ANCLA (-100..∞ no cabe en arco): eje cero al centro, escala -50..+150, flecha en clamp, valor exacto firmado. Color por tiers (-30/-10/+10/+25).
+- Leyenda compartida de 5 swatches bajo la fila; 4 columnas gap-1, gauges 132px, overlay padding 0.25rem (`.signal-row`) → sin overflow a 614px (verificado por DOM + captura).
+### Correcciones de la vista [DONE]
+- Scoring honesto en bancos: el brief metía `note` → `_kv_pairs` lo renderizaba y la rama N/A jamás disparaba; la vista retira `note` y SIC 60 → "N/A: banco/financiera (neutralización sectorial)".
+- Fuera duplicación de quant_context (MAGI + tarjeta Precisión); `brief["news"]` ahora se renderiza (panel RADAR // NOTICIAS cuando hay datos).
+- Tarjetas kv → 6 nerv-panels con LED `data-state` (doctrina v2); fix semántico: payout/edad eran invertidos (marcaban rojo en verde).
+- Tests: chart v2 (ancla/volumen/fechas/cyan), tiers (semántica + legacy intacto), barra divergente (clamp/flecha/signo), banco N/A (BANK9 SIC 6022). 1248 green · ruff/ty limpios.
