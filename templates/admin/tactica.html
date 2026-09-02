@@ -55,6 +55,47 @@
             .dossier-btn--cyan { border-color: var(--wire-cyan, #20F0FF); color: var(--wire-cyan, #20F0FF); }
             .dossier-btn--cyan:hover { background: var(--wire-cyan, #20F0FF); color: #111; }
             .dossier-events li { font-family: var(--font-mono); font-size: 0.72rem; color: var(--steel, #D8D8D0); }
+
+            /* KPI tiles — patrón MONITOR/RENDIMIENTO (kpi-cell DS-Digital) */
+            .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin-bottom: 1.5rem; }
+            .kpi-cell {
+                background: var(--nerv-dark-gray);
+                border: 1px solid rgba(200, 200, 192, 0.18);
+                padding: 0.65rem 0.85rem;
+                display: flex;
+                flex-direction: column;
+                gap: 0.2rem;
+            }
+            .kpi-cell .m-label {
+                font-family: var(--font-mono);
+                font-size: 0.56rem;
+                letter-spacing: 0.16em;
+                text-transform: uppercase;
+                color: var(--nerv-orange);
+            }
+            .kpi-cell .m-value {
+                font-family: 'DS-Digital', var(--font-mono);
+                font-size: 2.3rem;
+                font-weight: bold;
+                line-height: 1;
+                color: #39FF14;
+                text-shadow: 0 0 7px rgba(57, 255, 20, 0.4);
+            }
+            .kpi-cell .m-sub {
+                font-family: var(--font-mono);
+                font-size: 0.56rem;
+                color: var(--nerv-mid-gray);
+            }
+            .kpi-cell.dim-zero .m-value { color: var(--nerv-mid-gray); text-shadow: none; }
+            .kpi-cell.highlight-red { border-color: var(--nerv-accent-red); }
+            .kpi-cell.highlight-red .m-value {
+                color: #FF2B1D;
+                text-shadow: 0 0 7px rgba(255, 43, 29, 0.45);
+            }
+            .kpi-cell.glow-green .m-value {
+                color: #39FF14;
+                text-shadow: 0 0 7px rgba(57, 255, 20, 0.4);
+            }
         </style>
 
         <article class="nerv-pilot mb-6">
@@ -73,11 +114,15 @@
                     <a href="/admin/panorama/empresa/{{ ticker }}/" class="font-mono text-xs" style="color: var(--wire-cyan, #20F0FF);">PANORAMA ↗</a>
                 </div>
             </header>
-            <div class="p-4 font-mono text-xs" style="color: var(--steel, #D8D8D0);">
-                TESIS {{ thesis_state }} · CIERRE {% if anchor_close %}${{ anchor_close|floatformat:"2" }}{% else %}—{% endif %}
-                {% if anchor_upside is not None %} · UPSIDE <b>{% if anchor_upside >= 0 %}+{{ anchor_upside|floatformat:"1" }}%{% else %}{{ anchor_upside|floatformat:"1" }}%{% endif %}</b>{% endif %}
-            </div>
         </article>
+
+        <!-- KPI tiles — 4 instrumentos del dossier -->
+        <div class="kpi-grid">
+            <div class="kpi-cell {% if not anchor_close %}dim-zero{% endif %}"><span class="m-label">CIERRE</span><span class="m-value" style="font-size:1.7rem;">{% if anchor_close %}${{ anchor_close|floatformat:"2" }}{% else %}—{% endif %}</span><span class="m-sub">último precio disponible</span></div>
+            <div class="kpi-cell {% if anchor_upside is None %}dim-zero{% elif anchor_upside < 0 %}highlight-red{% else %}glow-green{% endif %}"><span class="m-label">UPSIDE VS ANCLA</span><span class="m-value" style="font-size:1.7rem;">{% if anchor_upside is not None %}{% if anchor_upside >= 0 %}+{% endif %}{{ anchor_upside|floatformat:"1" }}%{% else %}—{% endif %}</span><span class="m-sub">convergencia pendiente</span></div>
+            <div class="kpi-cell {% if heat_over %}highlight-red{% elif not heat_pct %}dim-zero{% endif %}"><span class="m-label">CALOR</span><span class="m-value" style="font-size:1.7rem;">{{ heat_pct }}%</span><span class="m-sub">de ${{ heat|floatformat:"2" }} en riesgo</span></div>
+            <div class="kpi-cell dim-zero"><span class="m-label">TECHO</span><span class="m-value" style="font-size:1.7rem;">{{ heat_max }}%</span><span class="m-sub">presupuesto global de cartera</span></div>
+        </div>
 
         {% if banner %}
             <div class="dossier-banner dossier-banner--{{ banner.kind }}">
@@ -138,14 +183,14 @@
                 <header class="nerv-panel__header">
                     <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
                     <h2 class="nerv-panel__title">ANCLA INTRÍNSECA</h2>
-                    <span class="nerv-panel__meta">{% if anchor %}{{ anchor.model_used|upper }} · {{ anchor.period_end }}{% else %}SIN ANCLA{% endif %}</span>
+                    <span class="nerv-panel__meta">{% if anchor %}{{ anchor.model_used|upper }} · {{ anchor.period_end|date:"Y-m-d" }}{% else %}SIN ANCLA{% endif %}</span>
                 </header>
                 <div class="p-4">
                     {% if anchor %}
                         <ul class="dossier-kv space-y-1">
                             <li><b>Fair value</b>: {% if anchor_fair %}${{ anchor_fair|floatformat:"2" }}{% else %}—{% endif %} {% if anchor_upside is not None %}(upside {{ anchor_upside|floatformat:"1" }}%){% endif %}</li>
-                            <li><b>DCF</b>: {% if anchor.dcf_value %}${{ anchor.dcf_value|floatformat:"2" }}{% else %}—{% endif %} · <b>Graham</b>: {% if anchor.graham_value %}${{ anchor.graham_value|floatformat:"2" }}{% else %}—{% endif %}</li>
-                            <li><b>FCF</b>: {{ anchor.fcf|default:"—" }} · <b>Deuda neta</b>: {{ anchor.net_debt|default:"—" }}</li>
+                            <li><b>DCF</b>: {{ anchor_human.dcf_value }} · <b>Graham</b>: {{ anchor_human.graham_value }}</li>
+                            <li><b>FCF</b>: {{ anchor_human.fcf }} · <b>Deuda neta</b>: {{ anchor_human.net_debt }}</li>
                         </ul>
                         {% for w in anchor.warnings %}<p class="text-orange-700 text-xs mt-1">△ {{ w }}</p>{% endfor %}
                     {% else %}

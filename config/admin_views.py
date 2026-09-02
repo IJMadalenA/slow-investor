@@ -2069,6 +2069,22 @@ def _fmt_money(value: Any) -> str:
     return "—" if value is None else f"${float(value):,.2f}"
 
 
+def _fmt_money_human(value: Any) -> str:
+    """Dinero grande legible: $-47.2B, $1.3T, $14.5M — flotantes XBRL crudos no."""
+    if value is None:
+        return "—"
+    n = float(value)
+    sign = "-" if n < 0 else ""
+    n = abs(n)
+    if n >= 1e12:
+        return f"{sign}${n / 1e12:.2f}T"
+    if n >= 1e9:
+        return f"{sign}${n / 1e9:.2f}B"
+    if n >= 1e6:
+        return f"{sign}${n / 1e6:.2f}M"
+    return f"{sign}${n:,.2f}"
+
+
 def polizas_view(request: HttpRequest) -> HttpResponse:
     """Índice de pólizas tácticas: el libro de órdenes del sistema.
 
@@ -2213,6 +2229,15 @@ def tactica_view(request: HttpRequest, ticker: str) -> HttpResponse:
         .values("created_at", "message")
     )
 
+    anchor_human = (
+        {
+            field: _fmt_money_human(getattr(anchor, field))
+            for field in ("fcf", "net_debt", "dcf_value", "graham_value")
+        }
+        if anchor is not None
+        else {}
+    )
+
     equity, equity_source = equity_base()
     heat = heat_used()
     heat_pct = float(heat) / float(equity) * 100 if equity > 0 else 0.0
@@ -2249,7 +2274,9 @@ def tactica_view(request: HttpRequest, ticker: str) -> HttpResponse:
             heat=heat,
             heat_pct=round(heat_pct, 2),
             heat_max=PORTFOLIO_HEAT_MAX_PCT,
+            heat_over=heat_pct > float(PORTFOLIO_HEAT_MAX_PCT),
             fmt_money=_fmt_money,
+            anchor_human=anchor_human,
         ),
     )
 

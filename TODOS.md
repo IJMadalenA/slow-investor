@@ -2507,3 +2507,19 @@ Monitor de inflexiones XBRL (múltiplos vs crecimiento, márgenes secuenciales, 
 - **Empty state honesto**: el libro vacío ya explica por qué — panel "ABORTS — POR QUÉ NO HAY PÓLIZA" con las últimas 10 auditorías TACTICS ABORT (fecha · ticker enlazado al dossier · razón completa: margen de seguridad TP>FV, sin ancla). 28 aborts del 31-08 visibles (NVDA TP 225 vs FV 24, JPM, UNH, JNJ, XOM, GOOGL, NFLX, PLD, HRMY, TSM). El texto "Sin pólizas aún" solo cuando no haya aborts (silencio real).
 - **KPIs conciliados** (kpi-cell DS-Digital): EQUITY $3202 (cartera) · CALOR 0.0% con heat-bar en celda (dim si 0, highlight-red si heat_over) · PÓLIZAS VIVAS (GENERATED sin orden cancelada/rechazada, dim si 0) · TECHO 6%. Línea de calor plano fuera del pilot.
 - Meta LIBRO "ÚLTIMAS N · CAP 200". Test test_polizas_view_abort_audit_and_vivas · 1252 green · ruff/ty limpios.
+
+## §60 — TÁCTICA v2.1 + BACKLOG de pantallas pendientes (2026-09-02) [DONE/PENDIENTE]
+### TÁCTICA dossier [DONE]
+- **Formato humano ANCLA**: `_fmt_money_human` (T/B/M, signo antes del $) para FCF/Deuda neta/DCF/Graham — fuera los flotantes XBRL crudos de 14 dígitos (`-47218000000.0000` → `-$47.22B`). Precomputado en la vista (anchor_human) — Django no tiene filtro `call`.
+- **Fecha del ancla ISO** (`Y-m-d`), fuera el locale inglés "Dec. 31, 2025".
+- **Fila KPI conciliada**: CIERRE (verde) · UPSIDE VS ANCLA (glow rojo <0 / verde >0, dim sin ancla) · CALOR (glow rojo si heat_over, dim 0) · TECHO (dim). Pilot conserva identidad + tesis + stamp del veredicto.
+- Test test_tactica_anchor_human_money_and_kpis (flotantes crudos fuera, humano dentro, KPI row, ISO) · 1253 green · ruff/ty limpios.
+### LOGIN [DONE — sin cambios]
+- Ya es NERV completo (MAGI AUTH // TOKYO-3, bootlines, 警告 REFUSED). Nada que hacer.
+### BACKLOG — pantallas/superficies diferidas [PENDIENTE]
+1. **VerdictOutcomeAdmin**: filtro `thesis_state` (la capa causal es invisible en el admin; hoy solo filtra status).
+2. **CompanyAdmin**: filtros "con veredicto / con ancla / con extraction" para navegar los 10.4k del catálogo.
+3. **Unfold dashboard charts** (charts API nativa): veredictos por día / runs de ingesta como mini-gráficos del home admin.
+4. §49: campaña Caza Total (cuota FMP 429) + re-run sanitación con referencia FMP.
+5. DiscoveryQueue (F57-C): panel NERV solo si se activa la campaña de descubrimiento (YAGNI hoy).
+6. Changelists estándar restantes: quedan como capa de archivo con unfold — no personalizar sin necesidad.

@@ -212,6 +212,43 @@ def test_polizas_view_lists_and_links(
 
 
 @pytest.mark.django_db
+def test_tactica_anchor_human_money_and_kpis(
+    admin_client: Client, db, outcome: VerdictOutcome, prices
+) -> None:
+    """v2.1: ancla con flotantes XBRL crudos → formato humano; fila KPI presente."""
+    from datetime import date as d
+
+    from apps.fundamentals.models import ValuationFact
+
+    company = outcome.verdict.company
+    ValuationFact.objects.create(
+        company=company,
+        period_end=d(2026, 8, 31),
+        currency="USD",
+        source="test",
+        fcf=D("-47218000000.0000"),
+        net_debt=D("-164259000000.0000"),
+        dcf_value=None,
+        graham_value=D("655.4931"),
+        fair_value=D("655.4931"),
+        model_used="graham",
+    )
+
+    r = admin_client.get("/admin/tactica/empresa/TACT/")
+    assert r.status_code == 200
+    content = r.content.decode()
+    # flotantes crudos fuera; formato humano dentro
+    assert "-47218000000.0000" not in content
+    assert "-$47.22B" in content
+    assert "-$164.26B" in content
+    # fila KPI conciliada
+    assert "UPSIDE VS ANCLA" in content
+    assert "CALOR" in content and "TECHO" in content
+    # fecha del ancla en ISO, no locale inglés
+    assert "2026-08-31" in content
+
+
+@pytest.mark.django_db
 def test_polizas_view_abort_audit_and_vivas(
     admin_client: Client, db, prices, fair_value_ok
 ) -> None:
