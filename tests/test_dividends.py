@@ -270,6 +270,7 @@ def test_obb_fetch_other_errors_still_raise(monkeypatch) -> None:
     from types import SimpleNamespace
 
     import openbb
+
     from apps.core.services.client import UpstreamError
 
     def fake_dividends(**kwargs):
