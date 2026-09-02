@@ -243,7 +243,8 @@ def test_tactica_anchor_human_money_and_kpis(
     assert "-$164.26B" in content
     # fila KPI conciliada
     assert "UPSIDE VS ANCLA" in content
-    assert "CALOR" in content and "TECHO" in content
+    assert "CALOR" in content
+    assert "TECHO" in content
     # fecha del ancla en ISO, no locale inglés
     assert "2026-08-31" in content
 
