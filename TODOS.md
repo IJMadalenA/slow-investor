@@ -2569,3 +2569,9 @@ Monitor de inflexiones XBRL (múltiplos vs crecimiento, márgenes secuenciales, 
 - Saldo inicial: $8.17 · ETA total ~13h (≈50s/ticker, SEC ingest domina) · el "quemar presupuesto" con deepseek-flash ($0.004/veredicto) es imposible de agotar en una sesión — el límite real es reloj.
 ### P3 — Vuelta a normal [AL CIERRO DEL SWEEP]
 - Informe coste vs veredictos (`/tmp/sweep_verdicts.json`) · el runner auto-para en reserva · caps ya eran efímeros.
+### P2 — Paralelización del sweep [DONE — EN CURSO]
+- **Hallazgo A2**: el paralelismo de roles del Tribunal YA existía (`_run_analysts` con ANALYST_WORKERS=3, doctrina de atomicidad E-3, devil/CIO seriales por DAG + test dedicado) — no se tocó el core.
+- **Sweep v2 paralelo** (`/tmp/sweep_runner_v2.py`): ThreadPoolExecutor(5 workers) × evaluate_and_record · guard de créditos cada 25 (reserva $2) · abort global en 402 · skip precalculado (veredictos + bloques) · errores estructurales contados aparte.
+- Bug del mini-test: import de evaluate_and_record apuntaba al módulo equivocado (NameError) — corregido a tribunal.py.
+- Ritmo medido: ~157/h (4.5× serial) · ETA ~6h para 961 pendientes · saldo $7.89 al cierre de esta sesión · auto-parada en $2.
+- Data-quality observada: guard Fase X bloquea numerosos tickers S&P por "shares implausibles" (unidades mal escaladas) — sin gasto LLM, reintentos futuros inútiles hasta normalizar escalado → candidato a backlog.
