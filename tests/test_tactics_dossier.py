@@ -211,6 +211,33 @@ def test_polizas_view_lists_and_links(
     assert "CALOR" in content
 
 
+@pytest.mark.django_db
+def test_polizas_view_abort_audit_and_vivas(
+    admin_client: Client, db, prices, fair_value_ok
+) -> None:
+    """v2: KPI VIVAS y auditoría de ABORTS — por qué el libro está vacío."""
+    from apps.core.models import SystemEvent
+    from apps.filings.models import Company
+
+    company = Company.objects.create(ticker="ABRT", name="Abort Corp", exchange="NASDAQ")
+    SystemEvent.objects.create(
+        kind=SystemEvent.Kind.TACTICS,
+        company=company,
+        dedup_key="TACTICS:ABRT:ABORT:abc123",
+        message="ABRT: falta de margen de seguridad: TP técnico 42.40 supera fair value 28.51",
+    )
+
+    r = admin_client.get("/admin/polizas/")
+    assert r.status_code == 200
+    content = r.content.decode()
+    assert r.context["vivas_n"] == 0
+    assert r.context["abort_n"] == 1
+    assert "ABORTS — POR QUÉ NO HAY PÓLIZA" in content
+    assert "falta de margen de seguridad: TP técnico 42.40 supera fair value 28.51" in content
+    assert "Libro vacío — la protección del capital abortó" in content
+    assert "CAP 200" in content
+
+
 def test_tactica_view_with_blueprint(
     admin_client: Client, outcome: VerdictOutcome, prices, fair_value_ok
 ) -> None:

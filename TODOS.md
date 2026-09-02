@@ -2502,3 +2502,8 @@ Monitor de inflexiones XBRL (múltiplos vs crecimiento, márgenes secuenciales, 
 - **Filtro SISTÉMICAS ≥2**: 4º botón (oculta filas severity=low); data-sev en filas.
 - **Glow de consistencia**: EN CARTERA/SISTÉMICAS/PROVEE+CLIENTE highlight-red cuando >0 (riesgo, no logro). Regla .highlight-red añadida al page-local (no existía en esta vista).
 - Fix: RiskMention no tiene campo confidence → orden por -created_at. Test test_coverage_and_risks_surface · 1251 green · ruff/ty limpios.
+
+## §59 — PÓLIZAS v2: auditoría de aborts en superficie (2026-09-02) [DONE]
+- **Empty state honesto**: el libro vacío ya explica por qué — panel "ABORTS — POR QUÉ NO HAY PÓLIZA" con las últimas 10 auditorías TACTICS ABORT (fecha · ticker enlazado al dossier · razón completa: margen de seguridad TP>FV, sin ancla). 28 aborts del 31-08 visibles (NVDA TP 225 vs FV 24, JPM, UNH, JNJ, XOM, GOOGL, NFLX, PLD, HRMY, TSM). El texto "Sin pólizas aún" solo cuando no haya aborts (silencio real).
+- **KPIs conciliados** (kpi-cell DS-Digital): EQUITY $3202 (cartera) · CALOR 0.0% con heat-bar en celda (dim si 0, highlight-red si heat_over) · PÓLIZAS VIVAS (GENERATED sin orden cancelada/rechazada, dim si 0) · TECHO 6%. Línea de calor plano fuera del pilot.
+- Meta LIBRO "ÚLTIMAS N · CAP 200". Test test_polizas_view_abort_audit_and_vivas · 1252 green · ruff/ty limpios.

@@ -2070,8 +2070,13 @@ def _fmt_money(value: Any) -> str:
 
 
 def polizas_view(request: HttpRequest) -> HttpResponse:
-    """Índice de pólizas tácticas: el libro de órdenes del sistema."""
+    """Índice de pólizas tácticas: el libro de órdenes del sistema.
 
+    v2: KPIs conciliados (equity/calor/vivas/techo) + auditoría de ABORTS —
+    por qué el libro está vacío cuando la protección del capital abortó.
+    """
+
+    from apps.core.models import SystemEvent
     from apps.tactics.models import TradeBlueprint
     from apps.tactics.services.blueprint import equity_base, heat_used
     from apps.tactics.services.sizing import PORTFOLIO_HEAT_MAX_PCT
@@ -2096,6 +2101,29 @@ def polizas_view(request: HttpRequest) -> HttpResponse:
                 "url": reverse("tactica_company", args=[company.ticker]),
             }
         )
+    vivas_n = (
+        TradeBlueprint.objects.filter(status=TradeBlueprint.Status.GENERATED)
+        .exclude(
+            order_status__in=[
+                TradeBlueprint.OrderStatus.CANCELLED,
+                TradeBlueprint.OrderStatus.REJECTED,
+            ]
+        )
+        .count()
+    )
+    abort_qs = SystemEvent.objects.filter(
+        kind=SystemEvent.Kind.TACTICS, dedup_key__contains=":ABORT:"
+    ).order_by("-created_at")
+    abort_n = abort_qs.count()
+    abort_events = [
+        {
+            "date": e.created_at.date().isoformat(),
+            "ticker": e.company.ticker if e.company else "—",
+            "reason": e.message,
+        }
+        for e in abort_qs[:10]
+    ]
+
     equity, equity_source = equity_base()
     heat = heat_used()
     heat_pct = float(heat) / float(equity) * 100 if equity > 0 else 0.0
@@ -2112,6 +2140,9 @@ def polizas_view(request: HttpRequest) -> HttpResponse:
             heat_max=PORTFOLIO_HEAT_MAX_PCT,
             heat_pct=round(heat_pct, 2),
             heat_over=heat_pct > float(PORTFOLIO_HEAT_MAX_PCT),
+            vivas_n=vivas_n,
+            abort_events=abort_events,
+            abort_n=abort_n,
         ),
     )
 

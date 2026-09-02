@@ -30,6 +30,44 @@
             .heat-bar { height: 8px; background: rgba(0, 0, 0, 0.4); border: 1px solid var(--nerv-dark-gray, #1A1A1A); margin-top: 0.4rem; }
             .heat-bar__fill { height: 100%; background: var(--data-green, #50FF50); }
             .heat-bar__fill--over { background: var(--alert-red, #FF3030); }
+
+            /* KPI tiles — patrón MONITOR/RENDIMIENTO (kpi-cell DS-Digital) */
+            .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+            .kpi-cell {
+                background: var(--nerv-dark-gray);
+                border: 1px solid rgba(200, 200, 192, 0.18);
+                padding: 0.65rem 0.85rem;
+                display: flex;
+                flex-direction: column;
+                gap: 0.2rem;
+            }
+            .kpi-cell .m-label {
+                font-family: var(--font-mono);
+                font-size: 0.56rem;
+                letter-spacing: 0.16em;
+                text-transform: uppercase;
+                color: var(--nerv-orange);
+            }
+            .kpi-cell .m-value {
+                font-family: 'DS-Digital', var(--font-mono);
+                font-size: 2.3rem;
+                font-weight: bold;
+                line-height: 1;
+                color: #39FF14;
+                text-shadow: 0 0 7px rgba(57, 255, 20, 0.4);
+            }
+            .kpi-cell .m-sub {
+                font-family: var(--font-mono);
+                font-size: 0.56rem;
+                line-height: 1.35;
+                color: var(--nerv-mid-gray);
+            }
+            .kpi-cell.dim-zero .m-value { color: var(--nerv-mid-gray); text-shadow: none; }
+            .kpi-cell.highlight-red { border-color: var(--nerv-accent-red); }
+            .kpi-cell.highlight-red .m-value {
+                color: #FF2B1D;
+                text-shadow: 0 0 7px rgba(255, 43, 29, 0.45);
+            }
         </style>
 
         <article class="nerv-pilot mb-6">
@@ -45,17 +83,26 @@
                     <span class="cam-live">relay</span>
                 </div>
             </header>
-            <div class="p-4 font-mono text-xs" style="color: var(--steel, #D8D8D0);">
-                CALOR {{ heat_pct }}% DE ${{ equity|floatformat:"2" }} ({{ equity_source }}) · TECHO {{ heat_max }}%
-                <div class="heat-bar"><div class="heat-bar__fill {% if heat_over %}heat-bar__fill--over{% endif %}" style="width: {% widthratio heat_pct 100 100 %}%;"></div></div>
-            </div>
         </article>
+
+        <!-- KPI tiles — 4+0, patrón conciliado -->
+        <div class="kpi-grid mb-4">
+            <div class="kpi-cell"><span class="m-label">EQUITY</span><span class="m-value" style="font-size:1.7rem;">${{ equity|floatformat:"0" }}</span><span class="m-sub">fuente: {{ equity_source }}</span></div>
+            <div class="kpi-cell {% if heat_over %}highlight-red{% elif not heat_pct %}dim-zero{% endif %}">
+                <span class="m-label">CALOR</span>
+                <span class="m-value" style="font-size:1.7rem;">{{ heat_pct }}%</span>
+                <div class="heat-bar"><div class="heat-bar__fill {% if heat_over %}heat-bar__fill--over{% endif %}" style="width: {% widthratio heat_pct 100 100 %}%;"></div></div>
+                <span class="m-sub">de ${{ heat|floatformat:"2" }} en riesgo</span>
+            </div>
+            <div class="kpi-cell {% if not vivas_n %}dim-zero{% endif %}"><span class="m-label">PÓLIZAS VIVAS</span><span class="m-value">{{ vivas_n }}</span><span class="m-sub">GENERATED sin orden cancelada/rechazada</span></div>
+            <div class="kpi-cell dim-zero"><span class="m-label">TECHO</span><span class="m-value">{{ heat_max }}%</span><span class="m-sub">presupuesto global de cartera</span></div>
+        </div>
 
         <section class="nerv-panel mb-6">
             <header class="nerv-panel__header">
                 <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
                 <h2 class="nerv-panel__title">LIBRO DE PÓLIZAS</h2>
-                <span class="nerv-panel__meta">ÚLTIMAS {{ polizas|length }}</span>
+                <span class="nerv-panel__meta">ÚLTIMAS {{ polizas|length }} · CAP 200</span>
             </header>
             <div class="p-4 overflow-x-auto">
                 {% if polizas %}
@@ -82,13 +129,39 @@
                             {% endfor %}
                         </tbody>
                     </table>
-                {% else %}
+                {% elif not abort_n %}
                     <p class="text-font-subtle">
                         Sin pólizas aún. Se generan para veredictos BUY vigentes con margen
                         de seguridad — WF 08 (domingo 18:00) o el botón del dossier de cada empresa.
                     </p>
+                {% else %}
+                    <p class="text-font-subtle">Libro vacío — la protección del capital abortó las generaciones. Auditoría abajo.</p>
                 {% endif %}
             </div>
         </section>
+
+        {% if abort_events %}
+            <section class="nerv-panel mb-6">
+                <header class="nerv-panel__header">
+                    <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                    <h2 class="nerv-panel__title">ABORTS — POR QUÉ NO HAY PÓLIZA</h2>
+                    <span class="nerv-panel__meta">{{ abort_n }} ABORTS · ÚLTIMAS 10</span>
+                </header>
+                <div class="p-4">
+                    <table class="polizas-table">
+                        <thead><tr><th>FECHA</th><th>TICKER</th><th>RAZÓN</th></tr></thead>
+                        <tbody>
+                            {% for a in abort_events %}
+                                <tr>
+                                    <td>{{ a.date }}</td>
+                                    <td><a href="/admin/tactica/{{ a.ticker }}/">{{ a.ticker }}</a></td>
+                                    <td style="color: var(--nerv-mid-gray);">{{ a.reason }}</td>
+                                </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+        {% endif %}
     {% endcomponent %}
 {% endblock %}
