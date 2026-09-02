@@ -2555,3 +2555,17 @@ Monitor de inflexiones XBRL (múltiplos vs crecimiento, márgenes secuenciales, 
 - **Auditoría post-corrida**: Loki — web 7 errores en 2h = FMP UnauthorizedError ×7 (cuota agotada, issue conocido §49; degradación con gracia, bloques registrados) · mcp 0 · alerta web-errors NO disparó (ráfaga <2m — anti-ruido OK). GlitchTip — drill AUDIT DRILL visible como SLOW-INVESTOR-D.
 - **Hallazgo menor**: query de auditoría con `[ERROR]` sin escapar = clase de caracteres que matchea todo (1697 falsos) — las reglas provisionadas SÍ están bien escapadas (`\\[ERROR\\]`).
 - **Falta (M2)**: Kuma requiere credenciales del operador para automatizar los 6 latidos.
+
+## §64 — DRILL1 póliza + SESIÓN DE QUEMA OpenRouter (2026-09-02) [EN CURSO]
+### P1 — DRILL1 [DONE]
+- Primera póliza GENERATED de la historia: DRILL1 LIMIT 52.75 × 1sh · SL 46.75 (ATR×2) · TP 61.75 ≤ techo FV 70 · spec OCO completa · riesgo $6 · CALOR 0.0%→0.18% · VIVAS 0→1. Verificado en PÓLIZAS + SystemEvent GENERATED + WF08 idempotente (re-run → skipped:1, sin doble gasto).
+- Semilla v1 abortada por el margen de seguridad (TP 61.75 > FV 60 — ATR mayor al planeado): la protección funcionó antes del ajuste de FV. Ajustada a 70 → generó.
+- Purga verificada: cascada Company (18 objetos, blueprint protegido por FK hay que borrarlo primero) → VIVAS 0 · CALOR 0.0 · 0 residuos · WF08 limpio.
+### P0 — Guard de presupuesto [DONE]
+- `_process_candidates`: error 402/cuota (regex sobre LLMError + causa) → **re-encola PENDING** (no REJECTED terminal) + línea 💡 en Telegram. Test test_process_budget_error_requeues_not_rejects. commit 5aba153.
+### P2 — Sweep S&P 400/600 [EN CURSO]
+- Runner desacoplado en web (`/tmp/sweep_runner.py`, log `/tmp/sweep.log`): 1001 tickers, `evaluate_and_record(source="sweep")`, skip de veredictos existentes + IngestionBlocks, parada en saldo <$2 o 402 real.
+- **Monitor del operador**: `docker exec slow_investor-web-1 tail -5 /tmp/sweep.log` · créditos: `curl -s https://openrouter.ai/api/v1/credits -H "Authorization: Bearer $OPENROUTER_API_KEY"`.
+- Saldo inicial: $8.17 · ETA total ~13h (≈50s/ticker, SEC ingest domina) · el "quemar presupuesto" con deepseek-flash ($0.004/veredicto) es imposible de agotar en una sesión — el límite real es reloj.
+### P3 — Vuelta a normal [AL CIERRO DEL SWEEP]
+- Informe coste vs veredictos (`/tmp/sweep_verdicts.json`) · el runner auto-para en reserva · caps ya eran efímeros.
