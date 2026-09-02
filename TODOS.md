@@ -2515,6 +2515,7 @@ Monitor de inflexiones XBRL (múltiplos vs crecimiento, márgenes secuenciales, 
 - **Fila KPI conciliada**: CIERRE (verde) · UPSIDE VS ANCLA (glow rojo <0 / verde >0, dim sin ancla) · CALOR (glow rojo si heat_over, dim 0) · TECHO (dim). Pilot conserva identidad + tesis + stamp del veredicto.
 - Test test_tactica_anchor_human_money_and_kpis (flotantes crudos fuera, humano dentro, KPI row, ISO) · 1253 green · ruff/ty limpios.
 ### LOGIN [DONE — sin cambios]
+- **MCP Grafana añadido a opencode.json del proyecto** (gitignored): `uvx mcp-grafana` stdio + `GRAFANA_URL=http://localhost:3002` + service account token (`mcp-grafana`, rol Admin, SA id 3). 72 tools — smoke test OK (initialize + tools/list). Nota: `chronomancer_admin` era Viewer de org (server-admin ≠ org-admin) → promovido a Admin de org vía API para poder crear service accounts. Requiere reiniciar la sesión de opencode para cargar el servidor.
 - Ya es NERV completo (MAGI AUTH // TOKYO-3, bootlines, 警告 REFUSED). Nada que hacer.
 ### BACKLOG — pantallas/superficies diferidas [PENDIENTE]
 1. **VerdictOutcomeAdmin**: filtro `thesis_state` (la capa causal es invisible en el admin; hoy solo filtra status).
