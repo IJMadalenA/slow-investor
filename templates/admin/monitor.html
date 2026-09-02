@@ -135,19 +135,20 @@
 
         <!-- KPI tiles -->
         <div class="kpi-grid mb-4">
-            <div class="kpi-cell"><span class="m-label">EMPRESAS</span><span class="m-value">{{ kpis.total }}</span><span class="m-sub">en catálogo</span></div>
+            <div class="kpi-cell"><span class="m-label">UNIVERSO ACTIVO</span><span class="m-value">{{ universe.total }}</span><span class="m-sub">{% for k, v in universe.sources.items %}{{ v }} {{ k }}{% if not forloop.last %} · {% endif %}{% endfor %}</span></div>
+            <div class="kpi-cell dim-zero"><span class="m-label">CATÁLOGO</span><span class="m-value">{{ kpis.total }}</span><span class="m-sub">{{ kpis.critical }} stubs sin ingesta prevista</span></div>
             <div class="kpi-cell {% if not kpis.ok %}dim-zero{% endif %}"><span class="m-label">OK</span><span class="m-value">{{ kpis.ok }}</span><span class="m-sub">precios ≤ sem</span></div>
             <div class="kpi-cell {% if kpis.stale %}highlight-red{% endif %}"><span class="m-label">STALE</span><span class="m-value">{{ kpis.stale }}</span><span class="m-sub">&gt; trimestre</span></div>
             <div class="kpi-cell {% if kpis.nostmt %}highlight-red{% endif %}"><span class="m-label">SIN BALANCE</span><span class="m-value">{{ kpis.nostmt }}</span><span class="m-sub">XBRL FY ausente</span></div>
             <div class="kpi-cell {% if kpis.critical %}highlight-red{% endif %}"><span class="m-label">CRÍTICAS</span><span class="m-value">{{ kpis.critical }}</span><span class="m-sub">sin precios o &gt;año</span></div>
-            <div class="kpi-cell {% if kpis.blocked %}highlight-red{% endif %}"><span class="m-label">BLOQUEADAS</span><span class="m-value">{{ kpis.blocked }}</span><span class="m-sub">ledger estructural</span></div>
+            <div class="kpi-cell {% if kpis.blocked %}highlight-red{% endif %}"><span class="m-label">BLOQUEADAS</span><span class="m-value">{{ kpis.blocked }}</span><span class="m-sub">{% for b in telemetry.blocks_by_reason %}{{ b.count }} {{ b.reason|lower }}{% if not forloop.last %} · {% endif %}{% endfor %}</span></div>
         </div>
 
         <!-- Ventanas acumulativas -->
         <section class="nerv-panel mb-6">
             <header class="nerv-panel__header">
                 <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
-                <h2 class="nerv-panel__title">RECENTED WINDOWS — ACUMULATIVO POR EMPRESA</h2>
+                <h2 class="nerv-panel__title">RECENT WINDOWS — ACUMULATIVO POR EMPRESA</h2>
                 <span class="nerv-panel__meta">SEMANA · MES · TRIMESTRE · SEMESTRE · AÑO</span>
             </header>
             <div class="win-grid p-3">
@@ -175,7 +176,26 @@
                     <div>FILINGS INGERIDOS</div><div style="color:#39FF14;font-weight:700;">{{ ingestion_week.filings }}</div>
                     <div>PUNTOS DE PRECIO</div><div style="color:#39FF14;font-weight:700;">{{ ingestion_week.prices }}</div>
                 </div>
-            </div>
+        </section>
+
+        <!-- Corridas de ingesta -->
+        <section class="nerv-panel mb-6">
+            <header class="nerv-panel__header">
+                <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                <h2 class="nerv-panel__title">CORRIDAS DE INGESTA</h2>
+                <span class="nerv-led" data-state="{{ runs_state }}"></span>
+                <span class="nerv-panel__meta">24H · 7D — RUN / FALLIDAS / STATEMENTS</span>
+            </header>
+            <div class="p-3 ing-grid">
+                <div class="win-grid" style="grid-template-columns: auto auto;">
+                    <div>RUN 24H</div><div style="color:#39FF14;font-weight:700;">{{ telemetry.last_24h.runs }}</div>
+                    <div>FALLIDAS 24H</div><div style="{% if telemetry.last_24h.failed_runs %}color:#FF2B1D;{% else %}color:var(--nerv-mid-gray);{% endif %}font-weight:700;">{{ telemetry.last_24h.failed_runs }}</div>
+                    <div>STATEMENTS 24H</div><div style="color:#39FF14;font-weight:700;">{{ telemetry.last_24h.statements_created }}</div>
+                    <div>RUN 7D</div><div style="color:#39FF14;font-weight:700;">{{ telemetry.last_7d.runs }}</div>
+                    <div>FALLIDAS 7D</div><div style="{% if telemetry.last_7d.failed_runs %}color:#FF2B1D;{% else %}color:var(--nerv-mid-gray);{% endif %}font-weight:700;">{{ telemetry.last_7d.failed_runs }}</div>
+                    <div>STATEMENTS 7D</div><div style="color:#39FF14;font-weight:700;">{{ telemetry.last_7d.statements_created }}</div>
+                    <div>RECHAZOS CORRUPTOS 7D</div><div style="{% if telemetry.last_7d.corrupt_rejections %}color:#FF9900;{% else %}color:var(--nerv-mid-gray);{% endif %}font-weight:700;">{{ telemetry.last_7d.corrupt_rejections }}</div>
+                </div>
             </div>
         </section>
 
@@ -185,7 +205,7 @@
                 <header class="nerv-panel__header">
                     <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
                     <h2 class="nerv-panel__title">ALERTAS DE INGESTA</h2>
-                    <span class="nerv-panel__meta">MOSTRANDO {{ table_shown|length }} DE {{ kpis.total|add:kpis.blocked }} · FILTRA POR TICKER</span>
+                    <span class="nerv-panel__meta">MOSTRANDO {{ table_shown|length }} DE {{ table_rows|length }} · {{ kpis.total }} EN CATÁLOGO · FILTRA POR TICKER</span>
                 </header>
                 <div class="monitor-filter px-4 pt-3">
                     <input id="monitor-filter-input" type="text" placeholder="filtrar por ticker…" autocomplete="off"/>

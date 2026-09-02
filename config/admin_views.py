@@ -1305,11 +1305,37 @@ def _monitor_payload() -> dict[str, Any]:
 
 
 def monitor_view(request: HttpRequest) -> HttpResponse:
-    """F6.B: salud operativa de ingesta — diagnóstico local, cero red."""
+    """F6.B v2: salud operativa — universo activo protagonista, telemetría
+    de corridas (ingestion_telemetry) y alertas completas con cap."""
+    from apps.core.services.ingestion_telemetry import build_report
+    from apps.core.services.universe import active_universe
+
     payload = _monitor_payload()
+    telemetry = build_report()
+    universe = active_universe()
+    universe_set = set(universe["tickers"])
+
+    alerts = payload["alerts"]
+    for entry in alerts:
+        entry["in_universe"] = entry["ticker"] in universe_set
+    # el universo activo manda: sus alertas primero, luego severidad
+    alerts.sort(key=lambda e: (not e["in_universe"], e["severity"]))
+    table_rows = [e for e in alerts if e["state"] != "OK"]
+    cap = 80
+
+    failed_7d = telemetry["last_7d"]["failed_runs"]
+    runs_state = "bad" if failed_7d else ("warn" if telemetry["last_24h"]["runs"] == 0 else "ok")
+
     context: dict[str, Any] = {
         "title": "MONITOR",
         **payload,
+        "alerts": alerts,
+        "table_rows": table_rows,
+        "table_shown": table_rows[:cap],
+        "hidden_count": max(0, len(table_rows) - cap),
+        "universe": universe,
+        "telemetry": telemetry,
+        "runs_state": runs_state,
     }
     return render(request, "admin/monitor.html", _ctx(request, **context))
 

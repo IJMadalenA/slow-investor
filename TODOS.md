@@ -2476,3 +2476,15 @@ Monitor de inflexiones XBRL (múltiplos vs crecimiento, márgenes secuenciales, 
 - Fuera duplicación de quant_context (MAGI + tarjeta Precisión); `brief["news"]` ahora se renderiza (panel RADAR // NOTICIAS cuando hay datos).
 - Tarjetas kv → 6 nerv-panels con LED `data-state` (doctrina v2); fix semántico: payout/edad eran invertidos (marcaban rojo en verde).
 - Tests: chart v2 (ancla/volumen/fechas/cyan), tiers (semántica + legacy intacto), barra divergente (clamp/flecha/signo), banco N/A (BANK9 SIC 6022). 1248 green · ruff/ty limpios.
+
+## §55 — MONITOR v2: salud operativa honesta (2026-09-02) [DONE]
+### Bugs corregidos [DONE]
+- **Panel ALERTAS estaba VACÍO**: el template iteraba `table_shown`/`hidden_count`, claves inexistentes en el contexto (la vista pasaba `alerts`/`table_rows`) → 0 filas y meta absurda "0 DE 10546". La vista ahora pasa `table_shown` (cap 80) y `hidden_count`; meta real "80 DE 7799 · 10406 EN CATÁLOGO".
+- `</div>` doble rompía el HTML del panel INGESTA SEMANAL; typo "RECENTED WINDOWS".
+### Universo activo protagonista [DONE]
+- KPI principal = `active_universe()` (39: watchlist+posiciones+buys, verdicts<180d, sweep<90d); el catálogo (10.406) baja a celda dim con "7655 stubs sin ingesta prevista" — las CRÍTICAS eran ruido de stubs 13F/sweep.
+- Alertas del universo primero (orden por `in_universe` + severidad) y marcadas con ★ (hoy ninguna: el universo está OK, la fila existe para cuando degrade).
+### Telemetría de corridas [DONE]
+- Panel CORRIDAS DE INGESTA reusando `ingestion_telemetry.build_report()` (ya existía para PANORAMA/MCP): run/fallidas 24h y 7d, statements creados, rechazos corruptos. LED data-state: bad si fallos 7d (hoy 24/64 = 38%), warn si 24h sin corridas, ok resto.
+- BLOQUEADAS con desglose `blocks_by_reason` (100 sec_vacio · 26 not_found · 14 validation_failed).
+- Purga BANK9 (stub de debug en prod, 7 objetos en cascada). Tests +1 (tabla con universo/telemetría/LED) · 1249 green · ruff/ty limpios.

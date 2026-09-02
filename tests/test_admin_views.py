@@ -514,6 +514,27 @@ class TestMonitorView:
             "no_sentiment": 1,
         }
 
+    def test_alert_table_renders_with_universe_priority(self, client: Client, admin_user) -> None:
+        """v2: table_shown/hidden_count reales (antes: panel vacío), telemetría
+        de corridas en contexto y alertas del universo primero."""
+        stale = _company("MALRT", sic="0000")
+        _price(stale, days_ago=400)  # CRITICAL (fuera del año)
+
+        client.force_login(admin_user)
+        response = client.get("/admin/monitor/")
+        assert response.status_code == 200
+        # M1: la tabla de alertas ya no está vacía
+        assert response.context["table_shown"]
+        assert response.context["hidden_count"] == 0
+        shown = response.context["table_shown"]
+        assert shown[0]["ticker"] == "MALRT"
+        # M3/M4: universo + telemetría cableados
+        assert "UNIVERSO ACTIVO" in response.content.decode()
+        assert "CORRIDAS DE INGESTA" in response.content.decode()
+        assert response.context["telemetry"]["last_7d"]["runs"] == 0
+        # 0 corridas en 24h → LED warn (no bad, sin fallos)
+        assert response.context["runs_state"] == "warn"
+
 
 class TestPerformanceView:
     """F6.A rendimiento del Tribunal — maduración y scorecard desde BD."""
