@@ -18,44 +18,53 @@
             .pano-grid { grid-template-columns: 1fr; }
         }
 
-        /* Metrics grid denso (cada celda = un número del sistema) */
+        /* Metrics grid — kpi-cell DS-Digital (patrón MONITOR/RENDIMIENTO):
+           glow verde/rojo, UNA sola fila a cualquier ancho (6 columnas fijas). */
         .pano-metrics {
             display: grid;
             grid-template-columns: repeat(6, 1fr);
-            gap: 1px;
-            background: rgba(200, 200, 192, 0.12);
-            border: 1px solid rgba(200, 200, 192, 0.18);
+            gap: 4px;
         }
         .pano-metric {
-            background: var(--void-panel, #0C0C0A);
-            padding: 0.5rem 0.7rem;
+            background: var(--nerv-dark-gray);
+            border: 1px solid rgba(200, 200, 192, 0.18);
+            padding: 0.65rem 0.85rem;
             display: flex;
             flex-direction: column;
-            gap: 0.15rem;
+            gap: 0.2rem;
+            min-width: 0;
         }
         .pano-metric__label {
             font-family: var(--font-mono);
-            font-size: 0.52rem;
-            letter-spacing: 0.14em;
+            font-size: 0.56rem;
+            letter-spacing: 0.16em;
             text-transform: uppercase;
-            color: var(--nerv-mid-gray);
+            color: var(--nerv-orange);
         }
         .pano-metric__value {
-            font-family: var(--font-mono);
-            font-size: 1.05rem;
-            font-weight: 700;
-            color: var(--data-green, #50FF50);
+            font-family: 'DS-Digital', var(--font-mono);
+            font-size: 1.7rem;
+            font-weight: bold;
+            line-height: 1;
+            color: #39FF14;
+            text-shadow: 0 0 7px rgba(57, 255, 20, 0.4);
             font-variant-numeric: tabular-nums;
+            white-space: nowrap;
         }
-        .pano-metric__value--warn { color: var(--nerv-orange); }
-        .pano-metric__value--bad { color: var(--alert-red, #FF3030); }
+        .pano-metric__value--warn {
+            color: var(--nerv-orange);
+            text-shadow: 0 0 7px rgba(255, 153, 0, 0.4);
+        }
+        .pano-metric__value--bad {
+            color: #FF2B1D;
+            text-shadow: 0 0 7px rgba(255, 43, 29, 0.45);
+        }
+        .pano-metric:has(.pano-metric__value--bad) { border-color: var(--nerv-accent-red); }
         .pano-metric__sub {
             font-family: var(--font-mono);
-            font-size: 0.52rem;
+            font-size: 0.56rem;
+            line-height: 1.35;
             color: var(--nerv-mid-gray);
-        }
-        @media (max-width: 1280px) {
-            .pano-metrics { grid-template-columns: repeat(3, 1fr); }
         }
 
         /* Distribución de cartera: 1 track, segmentos de color, leyenda.
