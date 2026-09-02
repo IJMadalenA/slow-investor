@@ -2488,3 +2488,9 @@ Monitor de inflexiones XBRL (múltiplos vs crecimiento, márgenes secuenciales, 
 - Panel CORRIDAS DE INGESTA reusando `ingestion_telemetry.build_report()` (ya existía para PANORAMA/MCP): run/fallidas 24h y 7d, statements creados, rechazos corruptos. LED data-state: bad si fallos 7d (hoy 24/64 = 38%), warn si 24h sin corridas, ok resto.
 - BLOQUEADAS con desglose `blocks_by_reason` (100 sec_vacio · 26 not_found · 14 validation_failed).
 - Purga BANK9 (stub de debug en prod, 7 objetos en cascada). Tests +1 (tabla con universo/telemetría/LED) · 1249 green · ruff/ty limpios.
+
+## §56 — RENDIMIENTO v2: capa causal en superficie (2026-09-02) [DONE]
+- **Fixes**: typo "HORIENTE 6M" → "HORIZONTE {{ horizon_months }}M"; horizonte dinámico en los 5 sitios (estaba hardcodeado); MADURADOS con dim-zero cuando 0 (brillaba en verde sin datos); nota "…Y N VEREDICTOS PENDIENTES MÁS" en el cap 12.
+- **KPI INMEDIBLES** (UNMEASURABLE, dim cuando 0) — el tercer estado del outcome no existía en la vista.
+- **Panel TESIS — BACKTEST CAUSAL** (F57 en superficie): contadores por estado (VIGENTE/CUMPLIDA/VENCIDA/INVALIDADA con semáforo), tabla de últimas 10 ThesisTransition (fecha · ticker enlazado · salto coloreado · razón) y bloque de PROPUESTAS 💡 con texto completo (VENCIDA + premisas intactas + upside ≥25% → doblar, decisión del operador). Empty honesto. Datos reales: 41 VIGENTE · 3 INVALIDADA · 37 transiciones · 1 propuesta.
+- Test test_thesis_causal_panel (contexto causal, typo muerto, horizonte dinámico) · 1250 green · ruff/ty limpios.

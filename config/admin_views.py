@@ -1343,7 +1343,7 @@ def monitor_view(request: HttpRequest) -> HttpResponse:
 def performance_view(request: HttpRequest) -> HttpResponse:
     """F6.A: rendimiento histórico del Tribunal — scorecard por fuente,
     nivel y modelo + próximas maduraciones. Solo lectura de BD local."""
-    from apps.supply_chain.models import VerdictOutcome
+    from apps.supply_chain.models import ThesisTransition, VerdictOutcome
     from apps.supply_chain.services.outcomes import (
         DEFAULT_HORIZON_MONTHS,
         add_months,
@@ -1358,6 +1358,9 @@ def performance_view(request: HttpRequest) -> HttpResponse:
     )
     pending_n = pending_qs.count()
     matured_n = VerdictOutcome.objects.filter(status=VerdictOutcome.Status.MATURED).count()
+    unmeasurable_n = VerdictOutcome.objects.filter(
+        status=VerdictOutcome.Status.UNMEASURABLE
+    ).count()
 
     pend_rows = [
         {
@@ -1414,6 +1417,31 @@ def performance_view(request: HttpRequest) -> HttpResponse:
         if d.get("n")
     ]
 
+    # Capa causal (F57): estados de tesis, últimas transiciones y propuestas 💡
+    from apps.core.models import SystemEvent
+
+    thesis_counts = {
+        row["thesis_state"]: row["n"]
+        for row in VerdictOutcome.objects.values("thesis_state").annotate(n=Count("id"))
+    }
+    recent_transitions = [
+        {
+            "date": t.created_at.date().isoformat(),
+            "ticker": t.outcome.verdict.company.ticker,
+            "from": t.from_state,
+            "to": t.to_state,
+            "reason": t.reason,
+        }
+        for t in ThesisTransition.objects.select_related("outcome__verdict__company").order_by(
+            "-created_at"
+        )[:10]
+    ]
+    proposal_qs = SystemEvent.objects.filter(kind=SystemEvent.Kind.PROPOSAL).order_by("-created_at")
+    proposal_n = proposal_qs.count()
+    proposals = [
+        {"date": e.created_at.date().isoformat(), "text": e.message} for e in proposal_qs[:5]
+    ]
+
     context: dict[str, Any] = {
         "title": "RENDIMIENTO",
         "horizon_months": DEFAULT_HORIZON_MONTHS,
@@ -1421,9 +1449,14 @@ def performance_view(request: HttpRequest) -> HttpResponse:
         "empty": matured_n == 0,
         "matured_n": matured_n,
         "pending_n": pending_n,
+        "unmeasurable_n": unmeasurable_n,
         "next_due": next_due,
         "oracle_sources": oracle_sources,
         "levels_svg": levels_svg,
+        "thesis_counts": thesis_counts,
+        "recent_transitions": recent_transitions,
+        "proposals": proposals,
+        "proposal_n": proposal_n,
         "by_level_rows": [
             {
                 "level": lv,

@@ -555,6 +555,43 @@ class TestPerformanceView:
         assert "SIN OUTCOMES MADURADOS" in response.content.decode()
 
     @pytest.mark.django_db
+    def test_thesis_causal_panel(self, client: Client, admin_user) -> None:
+        """F57 en superficie: estados de tesis, transición reciente y propuesta 💡."""
+        from apps.core.models import SystemEvent
+        from apps.supply_chain.models import ThesisTransition, VerdictOutcome
+
+        verdict = self._verdict("TESIS")
+        outcome = VerdictOutcome.objects.create(verdict=verdict)
+        ThesisTransition.objects.create(
+            outcome=outcome,
+            from_state="VIGENTE",
+            to_state="INVALIDADA",
+            reason="corrupción de premisas: margen -4.2pp",
+            evidence={"violations": ["margen"]},
+        )
+        SystemEvent.objects.create(
+            company=verdict.company,
+            kind=SystemEvent.Kind.PROPOSAL,
+            message="Doblar posición en TESIS: VENCIDA + upside +30.0%",
+            payload={"upside_pct": 30.0},
+        )
+
+        client.force_login(admin_user)
+        response = client.get("/admin/performance/")
+        assert response.status_code == 200
+        content = response.content.decode()
+        assert "TESIS — BACKTEST CAUSAL" in content
+        assert response.context["thesis_counts"] == {"VIGENTE": 1}
+        assert response.context["proposal_n"] == 1
+        assert "corrupción de premisas: margen -4.2pp" in content
+        assert "Doblar posición en TESIS" in content
+        # typo muerto + horizonte dinámico
+        assert "HORIENTE" not in content
+        assert "HORIZONTE 6M" in content
+        # INMEDIBLES dim cuando 0
+        assert "INMEDIBLES" in content
+
+    @pytest.mark.django_db
     def test_pending_outcome_lists_estimated_due(self, client: Client, admin_user) -> None:
         # PENDING → fila en PRÓXIMAS MADURACIONES con due = created_at + 6 meses
         from apps.supply_chain.models import VerdictOutcome

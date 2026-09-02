@@ -146,10 +146,11 @@
 
         <!-- KPI tiles -->
         <div class="kpi-grid mb-4">
-            <div class="kpi-cell"><span class="m-label">MADURADOS</span><span class="m-value">{{ matured_n }}</span><span class="m-sub">outcomes medidos</span></div>
+            <div class="kpi-cell {% if not matured_n %}dim-zero{% endif %}"><span class="m-label">MADURADOS</span><span class="m-value">{{ matured_n }}</span><span class="m-sub">outcomes medidos</span></div>
             <div class="kpi-cell {% if not global_card.hit_rate_pct %}dim-zero{% endif %}"><span class="m-label">HIT RATE</span><span class="m-value">{% if global_card.hit_rate_pct is not None %}{{ global_card.hit_rate_pct }}%{% else %}—{% endif %}</span><span class="m-sub">global · {{ global_card.n }} medidos</span></div>
             <div class="kpi-cell"><span class="m-label">ALFA MEDIANO</span><span class="m-value">{% if global_card.median_alpha_pct is not None %}{{ global_card.median_alpha_pct }}%{% else %}—{% endif %}</span><span class="m-sub">vs universo local</span></div>
-            <div class="kpi-cell"><span class="m-label">PENDIENTES</span><span class="m-value">{{ pending_n }}</span><span class="m-sub">en horizonte 6m</span></div>
+            <div class="kpi-cell"><span class="m-label">PENDIENTES</span><span class="m-value">{{ pending_n }}</span><span class="m-sub">en horizonte {{ horizon_months }}m</span></div>
+            <div class="kpi-cell {% if not unmeasurable_n %}dim-zero{% endif %}"><span class="m-label">INMEDIBLES</span><span class="m-value">{{ unmeasurable_n }}</span><span class="m-sub">sin precio base estructural</span></div>
             <div class="kpi-cell"><span class="m-label">PRÓXIMA MED.</span><span class="m-value" style="font-size:1.15rem;">{{ next_due|default:"—" }}</span><span class="m-sub">fecha estimada</span></div>
         </div>
 
@@ -158,7 +159,7 @@
                 <header class="nerv-panel__header">
                     <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
                     <h2 class="nerv-panel__title">PRÓXIMAS MADURACIONES</h2>
-                    <span class="nerv-panel__meta">{{ pending_n }} PENDIENTES · HORIENTE 6M</span>
+                    <span class="nerv-panel__meta">{{ pending_n }} PENDIENTES · HORIZONTE {{ horizon_months }}M</span>
                 </header>
                 <div class="p-3">
                     <table class="perf-table">
@@ -174,6 +175,9 @@
                             {% endfor %}
                         </tbody>
                     </table>
+                    {% if pending_n > pend_rows|length %}
+                        <p style="padding: 0.4rem 0.8rem; font-family: var(--font-mono); font-size: 0.62rem; color: var(--nerv-mid-gray);">…Y {{ pending_n|add:"-12" }} VEREDICTOS PENDIENTES MÁS</p>
+                    {% endif %}
                 </div>
             </section>
         {% endif %}
@@ -183,11 +187,11 @@
                 <header class="nerv-panel__header">
                     <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
                     <h2 class="nerv-panel__title">SIN OUTCOMES MADURADOS</h2>
-                    <span class="nerv-panel__meta">HORIZONTE 6 MESES</span>
+                    <span class="nerv-panel__meta">HORIZONTE {{ horizon_months }} MESES</span>
                 </header>
                 <div class="perf-empty">
                     <span class="pe-title">MODO ESPERA — 対待</span><br>
-                    Los veredictos se miden contra el mercado 6 meses después de su
+                    Los veredictos se miden contra el mercado {{ horizon_months }} meses después de su
                     fecha. La primera medición estimada es
                     <span style="color:#39FF14;font-weight:700;">{{ next_due|default:"—" }}</span>.<br>
                     El scoring diario corre vía n8n o CLI: <span style="color:var(--nerv-cyan);">manage.py score_verdicts</span>
@@ -214,6 +218,49 @@
                             <span class="oc-status {% if s.status == 'HIT' %}hit{% elif s.status == 'MISS' %}miss{% else %}none{% endif %}">{{ s.status }}</span>
                         </div>
                     {% endfor %}
+                </div>
+            </section>
+        {% endif %}
+
+        {% if thesis_counts or recent_transitions or proposal_n %}
+            <section class="nerv-panel mb-6">
+                <header class="nerv-panel__header">
+                    <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                    <h2 class="nerv-panel__title">TESIS — BACKTEST CAUSAL</h2>
+                    <span class="nerv-panel__meta">ÚLTIMAS 10 TRANSICIONES · {{ proposal_n }} PROPUESTAS 💡</span>
+                </header>
+                <div class="p-3">
+                    <div class="oc-nums" style="margin-bottom: 0.6rem; display: flex; gap: 1.2rem; flex-wrap: wrap;">
+                        <span>VIGENTE = <b style="color:#39FF14;">{{ thesis_counts.VIGENTE|default:0 }}</b></span>
+                        <span>CUMPLIDA = <b style="color:#39FF14;">{{ thesis_counts.CUMPLIDA|default:0 }}</b></span>
+                        <span>VENCIDA = <b style="color:#FF9900;">{{ thesis_counts.VENCIDA|default:0 }}</b></span>
+                        <span>INVALIDADA = <b style="color:#FF2B1D;">{{ thesis_counts.INVALIDADA|default:0 }}</b></span>
+                    </div>
+                    {% if recent_transitions %}
+                        <table class="perf-table">
+                            <thead><tr><th>FECHA</th><th>TICKER</th><th>SALTO</th><th>RAZÓN</th></tr></thead>
+                            <tbody>
+                                {% for t in recent_transitions %}
+                                    <tr>
+                                        <td>{{ t.date }}</td>
+                                        <td><a href="/admin/panorama/empresa/{{ t.ticker }}/" style="color: var(--nerv-cyan); text-decoration: underline; text-underline-offset: 3px;">{{ t.ticker }}</a></td>
+                                        <td>{{ t.from }} → <b style="color:{% if t.to == 'INVALIDADA' %}#FF2B1D{% elif t.to == 'CUMPLIDA' %}#39FF14{% else %}#FF9900{% endif %};">{{ t.to }}</b></td>
+                                        <td style="color: var(--nerv-mid-gray);">{{ t.reason }}</td>
+                                    </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                    {% else %}
+                        <p class="oc-nums" style="color: var(--nerv-mid-gray);">Sin transiciones aún — las tesis se juzgan a diario (scoring + backtest causal).</p>
+                    {% endif %}
+                    {% if proposals %}
+                        <div class="perf-empty" style="margin-top: 0.8rem;">
+                            <span class="pe-title">PROPUESTAS 💡 — DECISIÓN DEL OPERADOR</span><br>
+                            {% for pr in proposals %}
+                                <span style="color: var(--nerv-mid-gray);">{{ pr.date }}</span> · {{ pr.text }}<br>
+                            {% endfor %}
+                        </div>
+                    {% endif %}
                 </div>
             </section>
         {% endif %}
