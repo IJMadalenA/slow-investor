@@ -5,12 +5,52 @@
 {% block extrastyle %}
     {{ block.super }}
     <style>
-        /* ---- F6.B monitor de ingesta — page-local (KPIs ahora globales en nerv_unfold.css) ---- */
+        /* ---- F6.B monitor de ingesta — page-local ---- */
 
-        /* Ventanas acumulativas: columnas 1fr que llenan el ancho */
+        .kpi-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+            gap: 4px;
+        }
+        .kpi-cell {
+            background: var(--nerv-dark-gray);
+            border: 1px solid rgba(200, 200, 192, 0.18);
+            padding: 0.65rem 0.85rem;
+            display: flex;
+            flex-direction: column;
+            gap: 0.2rem;
+        }
+        .kpi-cell .m-label {
+            font-family: var(--font-mono);
+            font-size: 0.56rem;
+            letter-spacing: 0.16em;
+            text-transform: uppercase;
+            color: var(--nerv-orange);
+        }
+        .kpi-cell .m-value {
+            font-family: 'DS-Digital', var(--font-mono);
+            font-size: 2.3rem;
+            font-weight: bold;
+            line-height: 1;
+            color: #39FF14;
+            text-shadow: 0 0 7px rgba(57, 255, 20, 0.4);
+        }
+        .kpi-cell .m-sub {
+            font-family: var(--font-mono);
+            font-size: 0.56rem;
+            color: var(--nerv-mid-gray);
+        }
+        .kpi-cell.highlight-red { border-color: var(--nerv-accent-red); }
+        .kpi-cell.highlight-red .m-value {
+            color: #FF2B1D;
+            text-shadow: 0 0 7px rgba(255, 43, 29, 0.45);
+        }
+        .kpi-cell.dim-zero .m-value { color: var(--nerv-mid-gray); text-shadow: none; }
+
+        /* Ventanas acumulativas: tabla simple 3 col × (1 header + 5 ventanas) */
         .win-grid {
             display: grid;
-            grid-template-columns: repeat(3, 1fr);
+            grid-template-columns: repeat(3, minmax(120px, 220px));
             font-family: var(--font-mono);
             font-variant-numeric: tabular-nums;
         }
@@ -111,24 +151,31 @@
                 <h2 class="nerv-panel__title">RECENT WINDOWS — ACUMULATIVO POR EMPRESA</h2>
                 <span class="nerv-panel__meta">SEMANA · MES · TRIMESTRE · SEMESTRE · AÑO</span>
             </header>
-<div class="p-3" style="display: flex; gap: 1.5rem; flex-wrap: wrap; align-items: flex-start;">
-                <div class="win-grid" style="flex: 2 1 20rem;">
-                    <div class="w-head">VENTANA</div><div class="w-head">CON PRECIO ≤</div><div class="w-head">BALANCE FY ≤</div>
-                    {% for w in windows %}
-                        <div>{{ w.label|upper }}</div>
-                        <div style="color:#39FF14;font-weight:700;">{{ w.prices }}</div>
-                        <div style="color:#39FF14;font-weight:700;">{{ w.stmts }}</div>
-                    {% endfor %}
-                    <div>SIN DATOS NUNCA</div>
-                    <div style="color:#FF2B1D;font-weight:700;">{{ gaps.no_prices }}</div>
-                    <div style="color:#FF2B1D;font-weight:700;">{{ gaps.no_balance }}</div>
-                </div>
-                <div class="win-grid" style="flex: 1 1 12rem; grid-template-columns: 1fr auto;">
-                    <div class="w-head" style="grid-column: 1 / 3;">INGESTA SEMANAL · 7D</div>
+            <div class="win-grid p-3">
+                <div class="w-head">VENTANA</div><div class="w-head">CON PRECIO ≤</div><div class="w-head">CON BALANCE FY ≤</div>
+                {% for w in windows %}
+                    <div>{{ w.label|upper }}</div>
+                    <div style="color:#39FF14;font-weight:700;">{{ w.prices }}</div>
+                    <div style="color:#39FF14;font-weight:700;">{{ w.stmts }}</div>
+                {% endfor %}
+                <div>SIN DATOS NUNCA</div>
+                <div style="color:#FF2B1D;font-weight:700;">{{ gaps.no_prices }}</div>
+                <div style="color:#FF2B1D;font-weight:700;">{{ gaps.no_balance }}</div>
+            </div>
+        </section>
+
+        <!-- Ingesta 30d -->
+        <section class="nerv-panel mb-6">
+            <header class="nerv-panel__header">
+                <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                <h2 class="nerv-panel__title">INGESTA SEMANAL</h2>
+                <span class="nerv-panel__meta">FILINGS · PUNTOS DE PRECIO · 7D</span>
+            </header>
+            <div class="p-3 ing-grid">
+                <div class="win-grid" style="grid-template-columns: auto auto;">
                     <div>FILINGS INGERIDOS</div><div style="color:#39FF14;font-weight:700;">{{ ingestion_week.filings }}</div>
                     <div>PUNTOS DE PRECIO</div><div style="color:#39FF14;font-weight:700;">{{ ingestion_week.prices }}</div>
                 </div>
-            </div>
         </section>
 
         <!-- Corridas de ingesta -->
@@ -139,28 +186,15 @@
                 <span class="nerv-led" data-state="{{ runs_state }}"></span>
                 <span class="nerv-panel__meta">24H · 7D — RUN / FALLIDAS / STATEMENTS</span>
             </header>
-            <div class="p-3" style="display: flex; flex-direction: column; gap: 0.9rem;">
-                <div>
-                    <div style="font-family: var(--font-mono); font-size: 0.62rem; letter-spacing: 0.12em; color: var(--nerv-orange); margin-bottom: 0.3rem;">ÚLTIMAS 24H</div>
-                    <div class="ratio-bar" style="margin-bottom: 0.35rem;">
-                        {% if telemetry.last_24h.runs %}
-                            <i class="ratio-ok" style="width: {% widthratio telemetry.last_24h.successful_runs telemetry.last_24h.runs 100 %}%;"></i><i class="ratio-fail" style="width: {% widthratio telemetry.last_24h.failed_runs telemetry.last_24h.runs 100 %}%;"></i>
-                        {% else %}<i class="ratio-idle" style="width: 100%;"></i>{% endif %}
-                    </div>
-                    <div style="font-family: var(--font-mono); font-size: 0.66rem; color: var(--nerv-mid-gray);">
-                        {% widthratio telemetry.last_24h.successful_runs telemetry.last_24h.runs 100 %}% OK · {{ telemetry.last_24h.successful_runs }} ✓ / {{ telemetry.last_24h.failed_runs }} ✗ · {{ telemetry.last_24h.runs }} corridas · {{ telemetry.last_24h.statements_created }} statements
-                    </div>
-                </div>
-                <div>
-                    <div style="font-family: var(--font-mono); font-size: 0.62rem; letter-spacing: 0.12em; color: var(--nerv-orange); margin-bottom: 0.3rem;">ÚLTIMOS 7 DÍAS</div>
-                    <div class="ratio-bar" style="margin-bottom: 0.35rem;">
-                        {% if telemetry.last_7d.runs %}
-                            <i class="ratio-ok" style="width: {% widthratio telemetry.last_7d.successful_runs telemetry.last_7d.runs 100 %}%;"></i><i class="ratio-fail" style="width: {% widthratio telemetry.last_7d.failed_runs telemetry.last_7d.runs 100 %}%;"></i>
-                        {% else %}<i class="ratio-idle" style="width: 100%;"></i>{% endif %}
-                    </div>
-                    <div style="font-family: var(--font-mono); font-size: 0.66rem; color: var(--nerv-mid-gray);">
-                        {% widthratio telemetry.last_7d.successful_runs telemetry.last_7d.runs 100 %}% OK · {{ telemetry.last_7d.successful_runs }} ✓ / <span style="color:#FF2B1D;font-weight:700;">{{ telemetry.last_7d.failed_runs }} ✗</span> · {{ telemetry.last_7d.runs }} corridas · {{ telemetry.last_7d.statements_created }} statements · <span style="{% if telemetry.last_7d.corrupt_rejections %}color:#FF9900;{% endif %}">{{ telemetry.last_7d.corrupt_rejections }} rechazos corruptos</span>
-                    </div>
+            <div class="p-3 ing-grid">
+                <div class="win-grid" style="grid-template-columns: auto auto;">
+                    <div>RUN 24H</div><div style="color:#39FF14;font-weight:700;">{{ telemetry.last_24h.runs }}</div>
+                    <div>FALLIDAS 24H</div><div style="{% if telemetry.last_24h.failed_runs %}color:#FF2B1D;{% else %}color:var(--nerv-mid-gray);{% endif %}font-weight:700;">{{ telemetry.last_24h.failed_runs }}</div>
+                    <div>STATEMENTS 24H</div><div style="color:#39FF14;font-weight:700;">{{ telemetry.last_24h.statements_created }}</div>
+                    <div>RUN 7D</div><div style="color:#39FF14;font-weight:700;">{{ telemetry.last_7d.runs }}</div>
+                    <div>FALLIDAS 7D</div><div style="{% if telemetry.last_7d.failed_runs %}color:#FF2B1D;{% else %}color:var(--nerv-mid-gray);{% endif %}font-weight:700;">{{ telemetry.last_7d.failed_runs }}</div>
+                    <div>STATEMENTS 7D</div><div style="color:#39FF14;font-weight:700;">{{ telemetry.last_7d.statements_created }}</div>
+                    <div>RECHAZOS CORRUPTOS 7D</div><div style="{% if telemetry.last_7d.corrupt_rejections %}color:#FF9900;{% else %}color:var(--nerv-mid-gray);{% endif %}font-weight:700;">{{ telemetry.last_7d.corrupt_rejections }}</div>
                 </div>
             </div>
         </section>
