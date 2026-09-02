@@ -101,9 +101,10 @@ services:
       - slow_investor_default
 
   # --- Fase 3: Stack PLG (Loki + Promtail + Grafana) ------------------------
-  # Centralización de logs: Promtail raspe el stdout/stderr de TODOS los
-  # contenedores compose vía docker.sock (solo lectura) y Loki los indexa.
-  # Mínima superficie: solo Grafana expone puerto al host (3002).
+  # MIGRADO al docker-compose.yml principal (2026-09-02): un solo
+  # `docker compose up -d` levanta todo el sistema. NO levantar estos
+  # servicios aquí — conflicto de puerto 3002 con el proyecto principal.
+  # Volúmenes compartidos como external (slow-investor-observability_*).
   loki:
     image: grafana/loki:3.4
     command: -config.file=/etc/loki/loki-config.yml

@@ -2523,3 +2523,10 @@ Monitor de inflexiones XBRL (múltiplos vs crecimiento, márgenes secuenciales, 
 4. §49: campaña Caza Total (cuota FMP 429) + re-run sanitación con referencia FMP.
 5. DiscoveryQueue (F57-C): panel NERV solo si se activa la campaña de descubrimiento (YAGNI hoy).
 6. Changelists estándar restantes: quedan como capa de archivo con unfold — no personalizar sin necesidad.
+
+## §61 — Recuperación Grafana + PLG al compose principal (2026-09-02) [DONE]
+- **Causa**: grafana/loki/promtail (proyecto observability) parados desde 31-08 (stop manual → `restart: unless-stopped` no los re-levanta). 0 pólizas/nada relacionado — solo stack de logs.
+- **Migración**: loki+promtail+grafana ahora viven en `docker-compose.yml` principal — un solo `docker compose up -d` levanta todo el sistema. Volúmenes EXTERNOS (`slow-investor-observability_grafana_data/loki_data`) — estado intacto. `restart: always`.
+- **Gotchas documentados**: (1) el grafana viejo se auto-reinicio al tocar docker y retuvo el 3002 → `docker rm -f` de los 3 huérfanos; (2) el primer arranque falló el bind y el auto-restart del daemon NO re-atacha red/puerto → `up -d --force-recreate grafana` para recrear limpio.
+- **Verificado**: loki ready · grafana /api/health 200 (db ok) · login :3002 HTTP 200 · Loki ya ingiere stdout de web (query con streams vivas) · regla de alerta web-errors evaluando OK · provisioning (datasources/dashboards/alerting) desde infrastructure/observability/ intacto.
+- Compose observability: cabecera de migración — NO levantar PLG ahí (conflicto 3002). Glitchtip sigue en ese compose, sin tocar.

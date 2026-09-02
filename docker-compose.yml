@@ -202,6 +202,62 @@ services:
       retries: 5
       start_period: 30s
 
+
+  # --- Fase 3: Stack PLG (Loki + Promtail + Grafana) ------------------------
+  # Centralización de logs: Promtail raspa el stdout/stderr de TODOS los
+  # contenedores compose vía docker.sock (solo lectura) y Loki los indexa.
+  # Migrado del compose de observabilidad: un solo `up -d` levanta todo.
+  # Volúmenes EXTERNOS del proyecto antiguo — sin pérdida de estado.
+  loki:
+    image: grafana/loki:3.4
+    command: -config.file=/etc/loki/loki-config.yml
+    volumes:
+      - ./infrastructure/observability/loki-config.yml:/etc/loki/loki-config.yml:ro
+      - loki_data:/loki
+    restart: always
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3100/ready >/dev/null 2>&1 || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  promtail:
+    image: grafana/promtail:latest
+    command: -config.file=/etc/promtail/promtail-config.yml
+    volumes:
+      - ./infrastructure/observability/promtail-config.yml:/etc/promtail/promtail-config.yml:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+    depends_on:
+      loki:
+        condition: service_healthy
+    restart: always
+
+  grafana:
+    # Pin exacto: el provisioning (dashboards + alerting) se valida contra
+    # esta versión — evitar sorpresas con :latest.
+    image: grafana/grafana:13.2.0
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      # First login: Grafana obliga a cambiarla (admin/admin por defecto)
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    ports:
+      - "3002:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./infrastructure/observability/grafana-datasources.yml:/etc/grafana/provisioning/datasources/datasources.yml:ro
+      - ./infrastructure/observability/grafana-dashboards-provider.yml:/etc/grafana/provisioning/dashboards/provider.yml:ro
+      - ./infrastructure/observability/dashboards:/etc/grafana/provisioning/dashboards/dashboards:ro
+      - ./infrastructure/observability/grafana-alerting.yml:/etc/grafana/provisioning/alerting/alerting.yml:ro
+    depends_on:
+      loki:
+        condition: service_healthy
+    # Grafana EMITE los webhooks de alerta hacia n8n (contact point n8n-relay):
+    # misma red por defecto que n8n — sin esta red, "bad address".
+    restart: always
+
   searxng:
     image: searxng/searxng:latest
     # Sin `ports`: solo red interna Docker (web/mcp lo consumen en http://searxng:8080)
@@ -220,3 +276,10 @@ volumes:
   n8n_data:
   searxng_cache:
   nlp_models:
+  # Externos del proyecto observability (migración PLG): estado intacto.
+  loki_data:
+    external: true
+    name: slow-investor-observability_loki_data
+  grafana_data:
+    external: true
+    name: slow-investor-observability_grafana_data

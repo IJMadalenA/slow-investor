@@ -239,3 +239,46 @@ def test_obb_fetch_real_body_with_fake_router(monkeypatch) -> None:
     assert len(rows) == 1
     assert rows[0]["amount"] == 0.48
     assert calls[0]["provider"] == "yfinance"  # SIEMPRE explícito: fmp está muerto
+
+
+@pytest.mark.django_db
+def test_obb_fetch_no_dividend_data_returns_empty(monkeypatch) -> None:
+    """Empresa sin dividendo: 'No dividend data' es respuesta determinista,
+    no fallo transitorio — devuelve [] sin reintentos ni UpstreamError."""
+    from types import SimpleNamespace
+
+    import openbb
+
+    def fake_dividends(**kwargs):
+        raise RuntimeError(
+            "[Error] -> Error getting data for TSLA: No dividend data found for TSLA"
+        )
+
+    fake_obb = SimpleNamespace(
+        equity=SimpleNamespace(fundamental=SimpleNamespace(dividends=fake_dividends))
+    )
+    monkeypatch.setattr(openbb, "obb", fake_obb)
+
+    assert dividends_svc.fetch_dividends("TSLA") == []
+    created, updated = ingest_dividends("TSLA")
+    assert (created, updated) == (0, 0)
+
+
+@pytest.mark.django_db
+def test_obb_fetch_other_errors_still_raise(monkeypatch) -> None:
+    """Otros fallos del proveedor (red, rate-limit) siguen lanzando."""
+    from types import SimpleNamespace
+
+    import openbb
+    from apps.core.services.client import UpstreamError
+
+    def fake_dividends(**kwargs):
+        raise ConnectionError("network down")
+
+    fake_obb = SimpleNamespace(
+        equity=SimpleNamespace(fundamental=SimpleNamespace(dividends=fake_dividends))
+    )
+    monkeypatch.setattr(openbb, "obb", fake_obb)
+
+    with pytest.raises(UpstreamError):
+        dividends_svc.fetch_dividends("KO")

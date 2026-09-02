@@ -32,11 +32,18 @@ CACHE_TTL = 3 * 86_400
 def _obb_fetch(symbol: str) -> list[dict[str, Any]]:
     from openbb import obb
 
-    result = obb.equity.fundamental.dividends(  # ty: ignore[unresolved-attribute]
-        symbol=symbol,
-        start_date=(date.today() - timedelta(days=365 * 60)).isoformat(),
-        provider="yfinance",
-    )
+    try:
+        result = obb.equity.fundamental.dividends(  # ty: ignore[unresolved-attribute]
+            symbol=symbol,
+            start_date=(date.today() - timedelta(days=365 * 60)).isoformat(),
+            provider="yfinance",
+        )
+    except Exception as exc:
+        # Empresa sin dividendo: "no data" es respuesta determinista del
+        # proveedor, no fallo transitorio — reintentar 3x es quemar red.
+        if "No dividend data" in str(exc) or "EmptyDataError" in type(exc).__name__:
+            return []
+        raise
     return [to_json_safe(dict(item)) for item in (result.results or [])]
 
 
