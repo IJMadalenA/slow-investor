@@ -2539,3 +2539,19 @@ Monitor de inflexiones XBRL (múltiplos vs crecimiento, márgenes secuenciales, 
 - **M4 — Dashboard "Slow Investor — Salud de Flujo"** (`/d/slow-investor-flow`, provisionado desde `infrastructure/observability/dashboards/slow-investor-flow.json`): errores reales por servicio, ensure-data vs fallidas por hora, latido de crons (score/anchors/blueprints/alerts/weekly por 6h), stats 24h (errores web/mcp, ensure-data vs universo 38/día).
 - **M2 — Kuma**: script automatizador listo en /tmp/opencode/kuma_monitors.py (6 monitores: Grafana/Loki/n8n/web/MCP/Teable con keyword check) — pendiente credenciales Kuma del operador (API socket.io, no REST).
 - Cadena completa operativa: Kuma (¿vivo?) → Loki/Grafana (¿errores?) → GlitchTip/n8n-relay (¿autopsia?) → MONITOR NERV (¿embudo?).
+
+## §63 — AUDIT DRILL: flujo completo ejecutado de inicio a fin (2026-09-02) [DONE]
+- Ejecución manual completa de los 12 workflows vía MCP n8n con retorno inspeccionado. Evidencia por WF:
+  - **WF01 Ingesta**: exec 133 · success · 5min00s · 38/38 ensure-data 200 · 0 fallidas ✓
+  - **WF02 Radar**: exec 137 · `{universe_total:38, analyzed:32, skipped_no_headlines:6, failed:0}` 57.2s
+  - **WF03 Scoring**: exec 139 · `{pending:46, measured:0}` + margin `{watched:25, evaluated:24, alerts:[]}`
+  - **WF04 Alertas**: exec 140 · Teable `{ok:true, updated:1}` + digest con 8 señales 🐋 alerted:true
+  - **WF05 Recheck**: exec 142 · stale_buys=[] (cero caducados — sin coste LLM, correcto)
+  - **WF06 Reporte**: exec 141 · payload completo (embudo 135/85.9%, drift XTNT, stress AAPL +71.7% + breach cap) alerted:true
+  - **WF07 Prudencia**: gate quincenal OK (semana par → silencio) + endpoint probado directo: propuesta XTNT CONSIDER_TRIM_OR_SELL (margen -8.2pp)
+  - **WF08 Valor/Táctica**: exec 145 · anclas `{skipped:22 frescas, failed:3}` → blueprints `{aborted:22}` protección de margen operando por diseño
+  - **WF09 Descubrimiento**: exec 146 · 16m14s < deadline — SCAN con rechazos auditables · FEED 8 empresas con LLM (HRMY/JNJ/JPM/LIN/LMT/LUMN/META/NEE — la cobertura que faltaba) · cap ok · DRAIN silencioso por doctrina
+  - **Relay 10**: drill GlitchTip→n8n 38s, success (exec de 18:01) · **Relay 11**: drill webhook Grafana→n8n success · **WF99**: drill Django `{"sent":true}` + SystemEvent ERROR persistido (ruta n8n probada en vivo 31-08)
+- **Auditoría post-corrida**: Loki — web 7 errores en 2h = FMP UnauthorizedError ×7 (cuota agotada, issue conocido §49; degradación con gracia, bloques registrados) · mcp 0 · alerta web-errors NO disparó (ráfaga <2m — anti-ruido OK). GlitchTip — drill AUDIT DRILL visible como SLOW-INVESTOR-D.
+- **Hallazgo menor**: query de auditoría con `[ERROR]` sin escapar = clase de caracteres que matchea todo (1697 falsos) — las reglas provisionadas SÍ están bien escapadas (`\\[ERROR\\]`).
+- **Falta (M2)**: Kuma requiere credenciales del operador para automatizar los 6 latidos.
