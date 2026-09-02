@@ -4,7 +4,11 @@
 
 {% block extrastyle %}
     <style>
-        /* fila de señal: menos padding lateral para 4 columnas a 614px */
+        /* fila de señal: menos padding lateral para 4 columnas a 614px.
+           Centrado por CSS local: justify-items-center no existe en el
+           Tailwind compilado de unfold (computa "normal" → celda pegada
+           a la izquierda de su columna con margen muerto). */
+        .signal-row { justify-items: center; }
         .signal-row .measurement-overlay { padding: 0.25rem; }
     </style>
 {% endblock %}
@@ -47,7 +51,7 @@
         </article>
 
         {% if piotroski_gauge or altman_gauge or upside_bar or roe_gauge or payout_gauge or age_gauge or hitrate_gauge %}
-            <div class="grid grid-cols-4 gap-1 mb-6 justify-items-center signal-row">
+            <div class="grid grid-cols-4 gap-1 mb-6 signal-row">
                 {% if piotroski_gauge %}
                     <div class="measurement-overlay w-fit">
                         <span class="crosshair" style="top:4px; left:4px"></span>
