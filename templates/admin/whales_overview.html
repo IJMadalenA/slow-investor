@@ -23,13 +23,22 @@
             padding: 0.55rem 0.75rem;
             font-family: var(--font-mono);
         }
-        .wh-card__top { display: flex; align-items: center; gap: 0.5rem; }
+        /* W1: 2 líneas FIJAS — línea 1 = identidad + power, línea 2 = badges.
+           Nada envuelve: el único que cede es el nombre (ellipsis). */
+        .wh-card__top {
+            display: grid;
+            grid-template-columns: auto 1fr auto;
+            gap: 0.4rem;
+            align-items: center;
+        }
+        .wh-card__id { display: flex; gap: 0.4rem; align-items: baseline; min-width: 0; }
         .wh-ticker {
             font-weight: 700;
             font-size: 0.95rem;
             letter-spacing: 0.06em;
             color: var(--nerv-purple, #C060FF);
             text-decoration: none;
+            white-space: nowrap;
         }
         .wh-ticker:hover { text-decoration: underline; }
         .wh-name {
@@ -38,21 +47,27 @@
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
-            max-width: 11rem;
         }
-        .wh-plain { font-weight: 700; font-size: 0.95rem; letter-spacing: 0.06em; color: var(--steel, #D8D8D0); }
+        .wh-plain { font-weight: 700; font-size: 0.95rem; letter-spacing: 0.06em; color: var(--steel, #D8D8D0); white-space: nowrap; }
         .wh-badge {
             font-size: 0.58rem;
             font-weight: 700;
             padding: 0.1rem 0.45rem;
             background: rgba(192, 96, 255, 0.16);
             color: var(--nerv-purple, #C060FF);
+            white-space: nowrap;
         }
         .wh-badge--cluster { background: var(--data-green, #50FF50); color: #000; }
-        .wh-power { margin-left: auto; font-size: 0.78rem; color: var(--steel, #D8D8D0); font-variant-numeric: tabular-nums; }
+        .wh-power { font-size: 0.78rem; color: var(--steel, #D8D8D0); font-variant-numeric: tabular-nums; white-space: nowrap; }
         .wh-power .est { color: var(--nerv-orange, #FF9900); }
-        .wh-card__who {
+        .wh-card__badges {
+            display: flex;
+            gap: 0.4rem;
+            align-items: center;
             margin-top: 0.3rem;
+        }
+        .wh-card__badges .wh-tele { margin-left: auto; color: var(--nerv-mid-gray); text-decoration: none; }
+        .wh-card__who {
             font-size: 0.6rem;
             color: var(--nerv-mid-gray);
             white-space: nowrap;
@@ -70,29 +85,29 @@
         }
         .wh-grid2 { display: grid; grid-template-columns: minmax(0, 2fr) 3fr; gap: 1rem; align-items: start; }
         @media (max-width: 1280px) { .wh-grid2 { grid-template-columns: 1fr; } }
-        /* Los partidos son 2-3 bloques cortos: en fila, no apilados — la
-           columna izquierda no debe sobrar ancho que nadie usa. */
-        .wh-party-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 0.6rem; }
-        .wh-party { margin-bottom: 0 !important; }
+        /* W3: flex con wrap + grow — si caben los 3, tres iguales; si el
+           ancho obliga al salto, el último crece llenando la línea. */
+        .wh-party-row { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+        .wh-party { flex: 1 1 9rem; margin-bottom: 0 !important; }
         .wh-party { border: 1px solid rgba(200, 200, 192, 0.2); background: var(--void-panel, #0C0C0A); padding: 0.7rem 0.9rem; font-family: var(--font-mono); }
         .wh-party__name { font-size: 0.8rem; font-weight: 700; color: var(--nerv-orange); letter-spacing: 0.14em; }
         .wh-party__stats { margin-top: 0.35rem; font-size: 0.66rem; color: var(--steel, #D8D8D0); }
         .wh-party__stats .b { color: var(--data-green, #50FF50); }
         .wh-party__stats .s { color: var(--alert-red, #FF3030); }
         .wh-chips {
-            /* Estándar compacto (F61): 3 columnas de celdas a 2 líneas —
-               línea 1 = cargo + contador, línea 2 = nombre. */
+            /* W2: 3 columnas a viewport del operador — celda 2 líneas:
+               línea 1 = badge + cargo + contador, línea 2 = nombre. */
             display: grid;
-            grid-template-columns: repeat(auto-fill, minmax(12.5rem, 1fr));
+            grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr));
             gap: 5px;
         }
         .wh-chip {
             display: grid;
-            grid-template-columns: 1.35rem 7.2rem 1fr auto;
-            gap: 0.4rem;
+            grid-template-columns: 1.6rem 1fr auto;
+            grid-template-rows: auto auto;
+            gap: 0.1rem 0.4rem;
             align-items: center;
-            height: 1.8rem;
-            padding: 0 0.5rem;
+            padding: 0.25rem 0.5rem;
             border: 1px solid rgba(200, 200, 192, 0.2);
             background: var(--void-panel, #0C0C0A);
             font-family: var(--font-mono);
@@ -102,6 +117,7 @@
         .wh-chip:hover { background: rgba(255, 152, 48, 0.06); }
         .wh-chip > * { min-width: 0; }
         .wh-chip__party {
+            grid-area: 1 / 1;
             font-weight: 700;
             text-align: center;
             padding: 0.08rem 0;
@@ -109,6 +125,7 @@
             color: #fff;
         }
         .wh-chip__post {
+            grid-area: 1 / 2;
             color: var(--nerv-mid-gray);
             font-size: 0.52rem;
             white-space: nowrap;
@@ -116,12 +133,14 @@
             text-overflow: ellipsis;
         }
         .wh-chip__name {
+            grid-area: 2 / 2 / 3 / 4;
             color: var(--steel, #D8D8D0);
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
         }
         .wh-chip__count {
+            grid-area: 1 / 3;
             color: var(--nerv-purple, #C060FF);
             text-align: right;
             white-space: nowrap;
@@ -170,18 +189,22 @@
                         {% for c in top_conviction %}
                             <div class="wh-card">
                                 <div class="wh-card__top">
-                                    {% if c.ticker in ticker_links %}
-                                        <a href="/admin/panorama/empresa/{{ c.ticker }}/" class="wh-ticker">{{ c.ticker }} ↗</a>
-                                    {% else %}
-                                        <span class="wh-plain">{{ c.ticker }}</span>
-                                    {% endif %}
-                                    <span class="wh-name" title="{{ c.company_name|default:c.ticker }}">{{ c.company_name|default:"" }}</span>
-                                    <span class="wh-badge">{{ c.whale_count }} filers</span>
-                                    {% if c.has_cluster %}<span class="wh-badge wh-badge--cluster">CLUSTER INSIDER</span>{% endif %}
+                                    <span class="wh-card__id">
+                                        {% if c.ticker in ticker_links %}
+                                            <a href="/admin/panorama/empresa/{{ c.ticker }}/" class="wh-ticker">{{ c.ticker }} ↗</a>
+                                        {% else %}
+                                            <span class="wh-plain">{{ c.ticker }}</span>
+                                        {% endif %}
+                                        <span class="wh-name" title="{{ c.company_name|default:c.ticker }}">{{ c.company_name|default:"" }}</span>
+                                    </span>
                                     <span class="wh-power" title="insiders + 13F exactos{% if c.power_estimated %} + políticos estimados por punto medio de tramo{% endif %}">
                                         {% if c.power_estimated %}<span class="est">~</span>{% endif %}${{ c.total_buying_power|floatformat:"0" }}
                                     </span>
-                                    <a href="/admin/whales/filertransaction/?ticker={{ c.ticker }}" title="ver transacciones" class="text-font-subtle text-xs">🔭</a>
+                                    <a href="/admin/whales/filertransaction/?ticker={{ c.ticker }}" title="ver transacciones" class="wh-tele">🔭</a>
+                                </div>
+                                <div class="wh-card__badges">
+                                    <span class="wh-badge">{{ c.whale_count }} filers</span>
+                                    {% if c.has_cluster %}<span class="wh-badge wh-badge--cluster">CLUSTER INSIDER</span>{% endif %}
                                 </div>
                                 <div class="wh-card__who" title="{% for r in c.insiders.reporters %}{{ r }} {% endfor %}{% for f in c.superinvestors.filers %}{{ f.filer }} {% endfor %}{% for p in c.politicians.filers %}{{ p.filer }} {% endfor %}">
                                     {% if c.insiders.reporters %}👤 {{ c.insiders.reporters|join:", "|truncatechars:50 }}{% endif %}
