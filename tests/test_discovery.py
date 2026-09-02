@@ -18,6 +18,7 @@ from apps.supply_chain.services.discovery import (
     resolve_companies,
     run_discovery_scanner,
 )
+from apps.supply_chain.services.llm import LLMError
 
 # --- fixtures ---------------------------------------------------------------
 
@@ -366,6 +367,28 @@ def test_process_rejected_on_technical_failure(monkeypatch, silence_alerts) -> N
     assert row.processed_at is not None
     assert SystemEvent.objects.filter(kind="discovery").count() == 0
     assert "⛔ DISC0" in result["message"]
+
+
+@pytest.mark.django_db
+def test_process_budget_error_requeues_not_rejects(monkeypatch, silence_alerts) -> None:
+    """402/cuota agotada → PENDING (no terminal): el refill retoma la cola."""
+    _enqueued(1)
+
+    def broke(ticker: str, model: str | None = None, *, source: str = "mcp") -> dict:
+        raise LLMError("LLM call failed after 3 attempts") from RuntimeError(
+            "Unauthorized FMP request -> 402 -> Insufficient credits"
+        )
+
+    monkeypatch.setattr("apps.supply_chain.services.tribunal.evaluate_and_record", broke)
+    result = process_discovery_queue()
+    row = DiscoveryQueue.objects.first()
+    assert row is not None
+    assert row.status == DiscoveryQueue.Status.PENDING  # NO terminal
+    assert row.processed_at is None
+    assert "budget_error" in row.detail
+    assert result["requeued"] == ["DISC0"]
+    assert row.company.ticker in result["message"]
+    assert "re-encolados" in result["message"]
 
 
 @pytest.mark.django_db

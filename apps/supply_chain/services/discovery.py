@@ -609,6 +609,21 @@ def process_discovery_queue(limit: int = DISCOVERY_RUN_CAP) -> dict[str, Any]:
         return _process_candidates(candidates)
 
 
+_BUDGET_ERROR_RE = re.compile(r"402|insufficient credits|insufficient_quota", re.IGNORECASE)
+
+
+def _is_budget_error(exc: Exception) -> bool:
+    """¿El fallo es por presupuesto agotado (OpenRouter 402 / cuota)?"""
+    from apps.supply_chain.services.llm import LLMError
+
+    if isinstance(exc, LLMError):
+        # El cliente envuelve el 402 tras 3 reintentos; el mensaje original
+        # viaja en la causa (HTTPStatusError con el texto del proveedor).
+        cause = str(exc.__cause__ or "")
+        return bool(_BUDGET_ERROR_RE.search(str(exc)) or _BUDGET_ERROR_RE.search(cause))
+    return False
+
+
 def _process_candidates(candidates: list[Any]) -> dict[str, Any]:
     """Evalúa los candidatos ya reclamados (bajo single-flight, F-1)."""
     from apps.core.models import SystemEvent
@@ -617,12 +632,22 @@ def _process_candidates(candidates: list[Any]) -> dict[str, Any]:
 
     evaluated: list[dict[str, Any]] = []
     rejected: list[dict[str, Any]] = []
+    requeued: list[str] = []
     for row in candidates:
         ticker = row.company.ticker
         try:
             result = evaluate_and_record(ticker, source="discovery")
         except Exception as exc:
             logger.warning("discovery: %s evaluación falló: %s", ticker, exc)
+            if _is_budget_error(exc):
+                # Presupuesto agotado: estado TERMINAL sería pérdida de
+                # información — el candidato vuelve a PENDING y el refill
+                # de créditos lo retoma. La cola no se quema.
+                row.status = DiscoveryQueue.Status.PENDING
+                row.detail = {**row.detail, "budget_error": str(exc)[:500]}
+                row.save(update_fields=["detail", "updated_at"])
+                requeued.append(ticker)
+                continue
             row.status = DiscoveryQueue.Status.REJECTED
             row.detail = {**row.detail, "error": str(exc)[:500]}
             row.processed_at = timezone.now()
@@ -673,7 +698,18 @@ def _process_candidates(candidates: list[Any]) -> dict[str, Any]:
                 "source": "discovery",
             },
         )
+    if requeued:
+        lines.append(
+            f"💰 presupuesto agotado — {len(requeued)} candidatos re-encolados: "
+            f"{', '.join(requeued)}"
+        )
     lines.extend(f"⛔ {r['ticker']}: evaluación falló — {r['error']}" for r in rejected)
     message = "\n".join(lines)
     alerted = bool(message) and send_telegram_alert(message)
-    return {"evaluated": evaluated, "rejected": rejected, "message": message, "alerted": alerted}
+    return {
+        "evaluated": evaluated,
+        "rejected": rejected,
+        "requeued": requeued,
+        "message": message,
+        "alerted": alerted,
+    }
