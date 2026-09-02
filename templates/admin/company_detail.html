@@ -4,12 +4,18 @@
 
 {% block extrastyle %}
     <style>
-        /* fila de señal: menos padding lateral para 4 columnas a 614px.
-           Centrado por CSS local: justify-items-center no existe en el
-           Tailwind compilado de unfold (computa "normal" → celda pegada
-           a la izquierda de su columna con margen muerto). */
-        .signal-row { justify-items: center; }
-        .signal-row .measurement-overlay { padding: 0.25rem; }
+        /* fila de señal: overlay llena la columna, gauge centrado dentro
+           y fluido hasta 180px — grande en pantallas anchas, sin overflow
+           a 614px (el % resuelve contra el overlay, no contra w-fit). */
+        .signal-row .measurement-overlay {
+            width: 100%;
+            padding: 0.25rem;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        .signal-row .nerv-gauge { width: min(180px, 100%) !important; }
+        .signal-row .nerv-gauge__svg { width: 100% !important; height: auto !important; }
     </style>
 {% endblock %}
 
