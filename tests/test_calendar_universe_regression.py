@@ -110,3 +110,46 @@ def test_universe_filters_verdict_level_by_strong_buy(db) -> None:
     )
     assert "OKBUY1" not in set(active_universe()["tickers"])
     assert {"STRONG_BUY", "BUY"} == BUY_LEVELS_STRONG
+
+
+@pytest.mark.django_db
+def test_upcoming_events_queries_constant_independent_of_watchlist_size(db) -> None:
+    """C1: el N+1 (4 queries x empresa) muere — el conteo de queries es
+    idéntico con 10 o con 100 empresas de watchlist."""
+    from django.db import connection, reset_queries
+    from django.test.utils import CaptureQueriesContext
+
+    from apps.filings.models import Company
+    from apps.market.models import DividendPayment
+
+    def seed(n: int) -> None:
+        for i in range(n):
+            ticker = f"BULK{i:03d}"
+            c, _ = Company.objects.get_or_create(ticker=ticker, defaults={"exchange": "NASDAQ"})
+            DividendPayment.objects.get_or_create(
+                company=c, ex_date=date(2026, 5, 1), defaults={"amount": 1.0}
+            )
+            DividendPayment.objects.get_or_create(
+                company=c, ex_date=date(2025, 5, 1), defaults={"amount": 1.0}
+            )
+
+    def measure() -> int:
+        reset_queries()
+        with CaptureQueriesContext(connection) as ctx:
+            upcoming_events(days_ahead=45)
+        return len(ctx.captured_queries)
+
+    # watchlist externa (manual): SOLO1 + 10 BULK — measure() con 10
+    seed(10)
+    n_small = measure()
+
+    # 90 más → watchlist 101
+    seed(90)
+    reset_queries()
+    with CaptureQueriesContext(connection) as ctx:
+        upcoming_events(days_ahead=45)
+    n_big = len(ctx.captured_queries)
+
+    assert n_big == n_small, f"N+1 vivo: {n_small} queries con 10 vs {n_big} con 100"
+    # la carga completa (incluida build_watchlist) cabe en un puñado fijo
+    assert n_small <= 8

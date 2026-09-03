@@ -7,6 +7,7 @@ contiene "402") y shutdown(wait=True) que siguió gastando LLM tras el abort.
 from unittest.mock import patch
 
 import pytest
+from django.conf import settings
 from django.test import Client
 
 from apps.core.models import SystemEvent
@@ -190,3 +191,42 @@ def test_sweep_api_endpoints(admin_client: Client, monkeypatch) -> None:
     r2 = admin_client.get("/api/v1/sweep/status")
     assert r2.status_code == 200
     assert "running" in r2.json()
+
+
+@pytest.mark.django_db
+def test_sweep_tickers_falls_back_on_partial_scrape(monkeypatch, tmp_path) -> None:
+    """C2: scrape <300 → CRITICAL + fallback al universo persistido."""
+    from django.conf import settings
+
+    monkeypatch.setattr(
+        "apps.market.management.commands.fetch_universe.build_universe",
+        lambda: {"merged": ["AAP", "ABR", "ACHC"]},  # raspado parcial: 3
+    )
+    fallback = tmp_path / "universe_mid_small.txt"
+    fallback.write_text("\n".join(f"T{i:03d}" for i in range(350)) + "\n")
+    # el servicio lee settings.BASE_DIR/universe_mid_small.txt → tmp_path real
+    monkeypatch.setattr(settings, "BASE_DIR", tmp_path)
+
+    tickers = sweep._sweep_tickers()
+    assert len(tickers) == 350
+    assert "T000" in tickers
+
+
+@pytest.mark.django_db
+def test_sweep_tickers_healthy_scrape_no_fallback(monkeypatch) -> None:
+    monkeypatch.setattr(
+        "apps.market.management.commands.fetch_universe.build_universe",
+        lambda: {"merged": [f"T{i:03d}" for i in range(400)]},
+    )
+    assert len(sweep._sweep_tickers()) == 400
+
+
+@pytest.mark.django_db
+def test_sweep_tickers_raises_when_no_fallback(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(
+        "apps.market.management.commands.fetch_universe.build_universe",
+        lambda: {"merged": ["AAP", "ABR"]},
+    )
+    monkeypatch.setattr(settings, "BASE_DIR", tmp_path)  # sin universe_mid_small.txt
+    with pytest.raises(RuntimeError, match="no fiable"):
+        sweep._sweep_tickers()

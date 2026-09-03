@@ -10,6 +10,7 @@ workflow consolida en Telegram.
 from __future__ import annotations
 
 import logging
+import threading
 from typing import Any
 
 from ninja import Router
@@ -45,6 +46,9 @@ def _fail(operation: str, exc: Exception) -> HttpError:
     return HttpError(500, f"{operation} falló: {exc}")
 
 
+_ingest_universe_running = threading.Event()
+
+
 @router.post("/ingest-universe")
 def ingest_universe(request):
     """Ingesta diaria del universo activo, en paralelo (F62).
@@ -52,7 +56,8 @@ def ingest_universe(request):
     Sustituye al loop serial de WF01 (GET /universe → ensure-data xN): un
     solo POST que reparte ensure_data entre 4 workers. I/O-bound (SEC +
     yfinance): 4 workers ≈ 8-10 req/s — dentro de la política de SEC.
-    Telegram solo si hay fallos (la ingesta silenciosa es la norma).
+    C3: single-flight — un doble disparo del orquestador no duplica la
+    ingesta. Telegram solo si hay fallos (la ingesta silenciosa es la norma).
     """
     from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -60,6 +65,9 @@ def ingest_universe(request):
 
     from apps.core.services.universe import active_universe
 
+    if _ingest_universe_running.is_set():
+        return {"skipped": True, "reason": "ingesta del universo ya en curso"}
+    _ingest_universe_running.set()
     try:
         tickers = active_universe()["tickers"]
 
@@ -89,6 +97,8 @@ def ingest_universe(request):
                     results["ok"] += 1
     except Exception as exc:
         raise _fail("ingesta del universo", exc) from None
+    finally:
+        _ingest_universe_running.clear()
     if results["failed"]:
         _notify(
             f"⚠️ INGESTA · {results['ok']}/{results['total']} ok · "

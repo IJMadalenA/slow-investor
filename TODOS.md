@@ -2602,3 +2602,12 @@ Monitor de inflexiones XBRL (múltiplos vs crecimiento, márgenes secuenciales, 
 ### Deuda conexa
 - El mismo escalado en miles puede aparecer en balance/cash — la normalización cubre los campos de shares en cualquier tipo automáticamente.
 - Los 74 tickers del sweep #1 sin statements quedan para el sweep mensual del día 1 (o el lote de reparación en curso).
+
+## §67 — Sello C1-C4: vigilancia pasiva blindada (2026-09-03) [DONE]
+- **C1 — N+1 erradicado en `upcoming_events`**: 4 queries FIJAS (bulk-fetch de pagos, filings, posiciones y empresas) independiente del tamaño de watchlist — antes 4×220=880 queries por carga. Certificado con test de conteo: idéntico con 10 vs 100 empresas (`test_upcoming_events_queries_constant_independent_of_watchlist_size`).
+- **C2 — Red de seguridad del scrape**: `_sweep_tickers` — scrape <300 tickers → CRITICAL log + fallback al `universe_mid_small.txt` persistido; sin fallback → RuntimeError duro (el smoke #1 raspó 107/1001 silenciosamente). 3 tests (fallback, scrape sano, error duro).
+- **C3 — Single-flight en `ingest_universe`**: doble disparo del orquestador → `{skipped: true}` sin tocar ensure_data (threading.Event). Test con 2º POST durante corrida.
+- **C4 — `SWEEP_MAX_RUNTIME_S` 4h→8h**: el sweep #1 real tardó 7h44m — 4h truncaba el barrido mensual.
+- Relanzamiento del sweep CANCELADO (resolución del operador): el mercado ya tiene veredictos <24h (893 del sweep #1 + reparación en curso) — el guard de frescura <7d haría el relanzamiento un no-op. Próximo sweep: WF10, 1-oct 09:30 Madrid.
+- Lote de reparación: corriendo (15-20/62, ~8.5/h, ETA ~5h — monitor: `docker exec slow_investor-web-1 tail -3 /tmp/repair.log`).
+- Suite 1287 green · ruff/ty limpios · 9/9 páginas 200 (calendar 0.08s post-fix).

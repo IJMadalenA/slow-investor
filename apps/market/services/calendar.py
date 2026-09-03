@@ -58,45 +58,55 @@ def upcoming_events(days_ahead: int = 45) -> dict[str, list[dict[str, Any]]]:
     today = date.today()
     horizon = today + timedelta(days=days_ahead)
 
+    # C1: bulk-fetch — 4 queries FIJAS para cualquier tamaño de watchlist
+    # (el N+1 con 220 empresas eran ~880 queries por carga de página).
+    companies_by_ticker: dict[str, Company] = {
+        c.ticker: c for c in Company.objects.filter(ticker__in=watchlist)
+    }
+    payments_by_ticker: dict[str, list[date]] = {}
+    for ticker, ex_date in (
+        DividendPayment.objects.filter(company__ticker__in=watchlist)
+        .exclude(ex_date__isnull=True)
+        .order_by("ex_date")
+        .values_list("company__ticker", "ex_date")
+    ):
+        payments_by_ticker.setdefault(ticker, []).append(ex_date)
+    latest_filing: dict[tuple[str, str], date] = {}
+    for ticker, form_type, filing_date in (
+        Filing.objects.filter(company__ticker__in=watchlist, form_type__in=("10-K", "10-Q"))
+        .order_by("filing_date")
+        .values_list("company__ticker", "form_type", "filing_date")
+    ):
+        latest_filing[(ticker, form_type)] = filing_date
+    with_position: set[str] = set(
+        Position.objects.filter(
+            status=Position.Status.ACTIVE, company__ticker__in=watchlist
+        ).values_list("company__ticker", flat=True)
+    )
+
     dividends: list[dict[str, Any]] = []
     filings: list[dict[str, Any]] = []
 
     for symbol in watchlist:
-        company = Company.objects.filter(ticker=symbol).first()
-        if company is None:
+        if symbol not in companies_by_ticker:
             continue
 
-        payments_dates = list(
-            DividendPayment.objects.filter(company=company)
-            .order_by("ex_date")
-            .values_list("ex_date", flat=True)
-        )
+        payments_dates = payments_by_ticker.get(symbol, [])
         projected, gap = _projected_ex_date(payments_dates)
         if projected is not None and today <= projected <= horizon:
-            has_position = Position.objects.filter(
-                status=Position.Status.ACTIVE, company=company
-            ).exists()
             dividends.append(
                 {
                     "ticker": symbol,
                     "estimated_ex_date": str(projected),
                     "median_annual_gap_days": gap,
                     "last_actual_ex_date": str(max(payments_dates)),
-                    "has_position": has_position,
+                    "has_position": symbol in with_position,
                     "estimated": True,
                 }
             )
 
-        latest_by_form: dict[str, date | None] = {}
         for form_type in ("10-K", "10-Q"):
-            row = (
-                Filing.objects.filter(company=company, form_type=form_type)
-                .order_by("-filing_date")
-                .values_list("filing_date", flat=True)
-                .first()
-            )
-            latest_by_form[form_type] = row
-        for form_type, last_date in latest_by_form.items():
+            last_date = latest_filing.get((symbol, form_type))
             expected, tolerance = _filing_window(last_date, form_type)
             if (
                 expected is not None

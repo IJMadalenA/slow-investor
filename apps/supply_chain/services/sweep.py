@@ -19,6 +19,7 @@ import time
 from collections import deque
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import timedelta
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -29,7 +30,8 @@ logger = logging.getLogger(__name__)
 
 SWEEP_RESERVE_USD = 2.0
 SWEEP_WORKERS = 5
-SWEEP_MAX_RUNTIME_S = 4 * 3600
+SWEEP_MAX_RUNTIME_S = 8 * 3600  # C4: el sweep #1 real tardó 7h44m — 4h truncaba
+SWEEP_MIN_TICKERS = 300  # C2: scrape parcial de Wikipedia = sweep silenciosamente inútil
 SWEEP_RECENT_DAYS = 7  # un veredicto de esta semana no se re-paga
 
 _state: dict[str, Any] = {"running": False}
@@ -65,10 +67,34 @@ def _is_budget_error(exc: BaseException) -> bool:
 
 
 def _sweep_tickers() -> list[str]:
-    """Universo del barrido: S&P 400+600 desde Wikipedia (fuente viva)."""
+    """Universo del barrido: S&P 400+600 desde Wikipedia (fuente viva).
+
+    C2: red de seguridad contra el raspado parcial silencioso (el smoke #1
+    obtuvo 107/1001) — si el scrape trae <300 tickers, se cae al último
+    universe_mid_small.txt persistido y si tampoco existe, es un error duro:
+    barrer 107 creyendo que son 1000 es un sweep inútil disfrazado.
+    """
     from apps.market.management.commands.fetch_universe import build_universe
 
-    return build_universe()["merged"]
+    merged = build_universe()["merged"]
+    if len(merged) >= SWEEP_MIN_TICKERS:
+        return merged
+    logger.critical(
+        "sweep: scrape de Wikipedia devolvió %d tickers (<%d) — raspado parcial; "
+        "cayendo al universo persistido",
+        len(merged),
+        SWEEP_MIN_TICKERS,
+    )
+    fallback = Path(settings.BASE_DIR) / "universe_mid_small.txt"
+    if fallback.exists():
+        cached = sorted(t.strip().upper() for t in fallback.read_text().split() if t.strip())
+        if len(cached) >= SWEEP_MIN_TICKERS:
+            logger.warning("sweep: fallback al universo persistido (%d tickers)", len(cached))
+            return cached
+    raise RuntimeError(
+        f"universo del sweep no fiable: scrape={len(merged)} <{SWEEP_MIN_TICKERS} "
+        f"y sin fallback válido en {fallback}"
+    )
 
 
 def sweep_status() -> dict[str, Any]:
