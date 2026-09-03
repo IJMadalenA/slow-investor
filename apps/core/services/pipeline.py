@@ -123,7 +123,10 @@ def ensure_data_detail(ticker: str) -> tuple[list[str], list[str]]:
     from apps.filings.services.document import get_latest_annual_context
     from apps.filings.services.ingestion import ingest_company
     from apps.filings.services.insider import ingest_insiders
-    from apps.fundamentals.services.statements import ingest_statements
+    from apps.fundamentals.services.statements import (
+        ingest_statements,
+        normalize_statement_history,
+    )
     from apps.market.services.dividends import ingest_dividends
     from apps.market.services.prices import ingest_prices
 
@@ -132,6 +135,9 @@ def ensure_data_detail(ticker: str) -> tuple[list[str], list[str]]:
         ("financials annual", lambda: ingest_statements(symbol, "income", period="annual")),
         ("financials annual", lambda: ingest_statements(symbol, "balance", period="annual")),
         ("financials annual", lambda: ingest_statements(symbol, "cash", period="annual")),
+        # Fase N-Deep: la historia recién ingesta nace limpia (splits y
+        # unidades del proveedor retro-ajustados; idempotente por marcador).
+        ("ndeep history", lambda: normalize_statement_history(symbol)),
         ("prices", lambda: ingest_prices(symbol)),
     ]
     soft_steps = [

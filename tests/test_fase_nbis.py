@@ -160,7 +160,7 @@ def test_anchor_purged_when_fv_25x_off_market(admin_client: Client, monkeypatch)
     monkeypatch.setattr(
         intrinsic,
         "calculate_intrinsic_value",
-        lambda facts, sic="": {
+        lambda facts, sic="", **_: {
             "dcf_value": Decimal("3000.0000"),
             "graham_value": Decimal("3000.0000"),
             "fair_value": Decimal("3000.0000"),

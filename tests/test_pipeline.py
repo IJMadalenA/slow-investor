@@ -23,6 +23,10 @@ def ingest_calls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         "apps.fundamentals.services.statements.ingest_statements",
         lambda ticker, stype, *, period="annual": calls.append(f"statements:{stype}"),
     )
+    monkeypatch.setattr(
+        "apps.fundamentals.services.statements.normalize_statement_history",
+        ok("ndeep history"),
+    )
     monkeypatch.setattr("apps.market.services.prices.ingest_prices", ok("prices"))
     monkeypatch.setattr("apps.filings.services.document.get_latest_annual_context", ok("10-K"))
     monkeypatch.setattr("apps.filings.services.insider.ingest_insiders", ok("insiders"))
@@ -39,6 +43,7 @@ def test_ensure_data_happy_path_runs_all_steps_in_order(ingest_calls, funnel_log
         "statements:income",
         "statements:balance",
         "statements:cash",
+        "ndeep history",
         "prices",
         "10-K",
         "insiders",
@@ -46,13 +51,13 @@ def test_ensure_data_happy_path_runs_all_steps_in_order(ingest_calls, funnel_log
     ]
     messages = [r.message for r in funnel_logs.records if r.message.startswith("MSFT")]
     assert "MSFT - Ingesta OK: filings" in messages
-    assert "MSFT - Ingesta completa (8/8 pasos, 0 avisos soft)" in messages
+    assert "MSFT - Ingesta completa (9/9 pasos, 0 avisos soft)" in messages
     assert all(r.levelname == "INFO" for r in funnel_logs.records)
     # Fase 37.3: telemetría de corrida persistida
     from apps.core.models import IngestionRun
 
     run = IngestionRun.objects.get(ticker="MSFT")
-    assert run.ok_steps == 8
+    assert run.ok_steps == 9
     assert run.corrupt_rejections == 0
 
 
@@ -94,13 +99,13 @@ def test_ensure_data_partial_failure_collects_error_and_continues(monkeypatch, f
     ]
     messages = [r.message for r in funnel_logs.records if r.message.startswith("ROTO")]
     assert "ROTO - Ingesta fallida en prices: yfinance caído" in messages
-    assert "ROTO - Ingesta incompleta (7/8 pasos OK)" in messages
+    assert "ROTO - Ingesta incompleta (8/9 pasos OK)" in messages
     failed = [r for r in funnel_logs.records if "Ingesta fallida" in r.message]
     assert all(r.levelname == "ERROR" for r in failed)
     from apps.core.models import IngestionRun
 
     run = IngestionRun.objects.get(ticker="ROTO")
-    assert run.ok_steps == 7  # filings+3 statements+10-K+insiders+dividends; prices falló
+    assert run.ok_steps == 8  # filings+3 statements+ndeep+10-K+insiders+dividends; prices falló
     assert "financials annual" not in run.errors or "prices" in run.errors
 
 
@@ -204,7 +209,7 @@ def test_soft_step_failure_lands_in_warnings_not_errors(monkeypatch, funnel_logs
     from apps.core.models import IngestionRun
 
     run = IngestionRun.objects.get(ticker="RDDT")
-    assert run.ok_steps == 7
+    assert run.ok_steps == 8
 
 
 @pytest.mark.django_db

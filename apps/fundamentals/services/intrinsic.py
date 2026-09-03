@@ -30,6 +30,12 @@ logger = logging.getLogger(__name__)
 # Parámetros firmados por el operador (Fase 59). ponytail: doctrina fija;
 # si algún día dependen del perfil de riesgo, moverlos a settings.
 DCF_GROWTH = Decimal("0.03")  # crecimiento base perpetuo
+# Fase N-Deep: clamp del CAGR del FCF que alimenta el DCF (firmado por el
+# operador). Negativo -> 0% (prudencia, no castigo); techo 50% (proyectar
+# mas alla a 10 años es fantasía). Terminal queda 2.5% fijo.
+GROWTH_CLAMP_MIN = Decimal("0.00")
+GROWTH_CLAMP_MAX = Decimal("0.50")
+NDEEP_MIN_YEARS = 3
 DCF_DISCOUNT = Decimal("0.10")  # tasa exigida estricta
 DCF_TERMINAL_GROWTH = Decimal("0.025")  # Gordon terminal (< r)
 DCF_YEARS = 10
@@ -132,21 +138,70 @@ def _is_heavy_sic(sic: str) -> bool:
     return is_financial_sic(value) or 6500 <= code <= 6599
 
 
-def calculate_intrinsic_value(facts: dict[str, Any], sic: str = "") -> dict[str, Any]:
-    """Asignación ontológica del ancla (Fase Z): cada negocio, su modelo.
+def fcf_growth_rate(company: Any) -> tuple[Decimal | None, str]:
+    """CAGR del FCF histórico (Fase N-Deep) sobre la serie FY ya normalizada.
+
+    Requiere >= 3 FY con FCF positivo en ambos extremos y span temporal real.
+    Clamp [0%, 50%]: el CAGR negativo no castiga más allá de la prudencia
+    (0%) y el techo evita proyectar fantasía a 10 años. Devuelve
+    (growth o None, nota de auditoría) — None => el DCF usa el crecimiento
+    base (3%) y la nota explica el porqué, jamás silenciosa.
+    """
+    from apps.fundamentals.models import Statement
+
+    rows = Statement.objects.filter(
+        company=company, statement_type="cash", fiscal_period="FY"
+    ).order_by("period_end")
+    series: list[tuple[Any, Decimal]] = []
+    for row in rows:
+        data = row.data or {}
+        ocf = _dec(data.get("net_cash_from_operating_activities"))
+        capex = _dec(data.get("purchase_of_plant_property_and_equipment"))
+        if ocf is not None and capex is not None:
+            series.append((row.period_end, ocf - abs(capex)))
+    if len(series) < NDEEP_MIN_YEARS:
+        return None, (
+            f"serie FCF insuficiente ({len(series)} FY < {NDEEP_MIN_YEARS}) -> crecimiento base 3%"
+        )
+    start, end = series[0], series[-1]
+    if start[1] <= 0 or end[1] <= 0:
+        return None, "FCF base o final no positivo -> crecimiento base 3%"
+    years = (end[0] - start[0]).days / 365.25
+    if years <= 0:
+        return None, "span temporal inválido -> crecimiento base 3%"
+    raw = (float(end[1]) / float(start[1])) ** (1.0 / years) - 1.0
+    clamped = min(max(raw, float(GROWTH_CLAMP_MIN)), float(GROWTH_CLAMP_MAX))
+    note = (
+        f"CAGR FCF {len(series) - 1}Y = {raw * 100:.1f}% "
+        f"(serie normalizada N-Deep, clamp [0%, 50%] -> {clamped * 100:.1f}%)"
+    )
+    return Decimal(str(round(clamped, 4))).quantize(Decimal("0.0001")), note
+
+
+def calculate_intrinsic_value(
+    facts: dict[str, Any], sic: str = "", growth: Decimal | None = None
+) -> dict[str, Any]:
+    """Asignación ontológica del ancla (Fase Z) con crecimiento N-Deep.
 
     Ligera/moderna (tech, farma, servicios, consumo): fair_value = DCF —
     un modelo de 1934 no gobierna un negocio de 2026; Graham queda como
     dato estadístico secundario. Pesada (banca, seguros, REITs,
     inmobiliarias): mixto min(dcf, graham) — el libro tangible domina.
 
-    Devuelve {dcf_value, graham_value, fair_value, model_used, warnings}.
-    fair_value None solo si NINGÚN modelo es computable: sin ancla no hay
-    operación (doctrina F58, abuela de esta fase).
+    growth: CAGR del FCF histórico limpio (N-Deep) o None para el
+    crecimiento base (3% firmado Fase 59).
+
+    Devuelve {dcf_value, graham_value, fair_value, model_used, growth_used,
+    warnings}. fair_value None solo si NINGÚN modelo es computable: sin
+    ancla no hay operación (doctrina F58, abuela de esta fase).
     """
+    growth_used = growth if growth is not None else DCF_GROWTH
     warnings: list[str] = []
     dcf = dcf_value(
-        facts.get("fcf"), facts.get("net_debt"), facts.get("shares_outstanding_diluted")
+        facts.get("fcf"),
+        facts.get("net_debt"),
+        facts.get("shares_outstanding_diluted"),
+        growth=growth_used,
     )
     if dcf is None:
         warnings.append("DCF inválido: FCF no positivo o equity negativo tras deuda neta")
@@ -167,6 +222,7 @@ def calculate_intrinsic_value(facts: dict[str, Any], sic: str = "") -> dict[str,
             "graham_value": None,
             "fair_value": None,
             "model_used": "",
+            "growth_used": growth_used,
             "warnings": warnings,
         }
     if _is_heavy_sic(sic):
@@ -180,6 +236,7 @@ def calculate_intrinsic_value(facts: dict[str, Any], sic: str = "") -> dict[str,
         "graham_value": graham,
         "fair_value": fair,
         "model_used": model_used,
+        "growth_used": growth_used,
         "warnings": warnings,
     }
 
@@ -513,12 +570,15 @@ def upsert_valuation_fact(company: Any, *, force: bool = False) -> ValuationFact
     if reference is not None and fact.shares_outstanding_diluted != Decimal(reference):
         fact.shares_outstanding_diluted = Decimal(reference)
         fact.save(update_fields=["shares_outstanding_diluted", "updated_at"])
-    calc = calculate_intrinsic_value(frozen, sic=getattr(company, "sic", "") or "")
+    # Fase N-Deep: el CAGR del FCF histórico limpio alimenta el DCF y la
+    # nota de auditoría queda en warnings (jamás silenciosa).
+    _growth, _growth_note = fcf_growth_rate(company)
+    calc = calculate_intrinsic_value(frozen, sic=getattr(company, "sic", "") or "", growth=_growth)
     fact.dcf_value = calc["dcf_value"]
     fact.graham_value = calc["graham_value"]
     fact.fair_value = calc["fair_value"]
     fact.model_used = calc["model_used"]
-    fact.warnings = calc["warnings"]
+    fact.warnings = [*calc["warnings"], _growth_note]
     fact.save(
         update_fields=[
             "dcf_value",

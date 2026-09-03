@@ -1,7 +1,7 @@
 """Fase O — entrada limitada al valor y órdenes de reposo.
 
 Doctrina: la Ley 3 (TP ≤ FV) se satisface POR CONSTRUCCIÓN despejando el
-entry_limit = FV − RRxATR_MULTxATR. Si el cierre ya da margen, la póliza
+entry_limit = FV - RRxATR_MULTxATR. Si el cierre ya da margen, la póliza
 nace GENERATED (llenada inmediata); si no, nace RESTING — un LIMIT de
 reposo bajo el precio que NO consume heat ni cap del nivel hasta que el
 mercado cruza el LIMIT (check_resting_fills).
@@ -161,7 +161,8 @@ def test_resting_does_not_consume_heat() -> None:
     _anchor("REST1", 41.35)
     outcome = _verdict("REST1", "SPECULATIVE_BUY")
     bp = generate_blueprint(outcome)
-    assert bp is not None and bp.status == TradeBlueprint.Status.RESTING
+    assert bp is not None
+    assert bp.status == TradeBlueprint.Status.RESTING
     assert heat_used() == Decimal("0.00")
 
 
@@ -176,9 +177,11 @@ def test_resting_does_not_consume_level_cap() -> None:
     _anchor("R2B", 37.1)
     _verdict("R2B", "SPECULATIVE_BUY")
     bp_a = generate_blueprint(VerdictOutcome.objects.get(verdict__company__ticker="R2A"))
-    assert bp_a is not None and bp_a.status == TradeBlueprint.Status.RESTING
+    assert bp_a is not None
+    assert bp_a.status == TradeBlueprint.Status.RESTING
     bp_b = generate_blueprint(VerdictOutcome.objects.get(verdict__company__ticker="R2B"))
-    assert bp_b is not None and bp_b.status == TradeBlueprint.Status.RESTING
+    assert bp_b is not None
+    assert bp_b.status == TradeBlueprint.Status.RESTING
     # ninguna amputada por cap: ambas con shares ≥ 1
     assert bp_a.shares >= 1
     assert bp_b.shares >= 1
@@ -191,7 +194,8 @@ def test_check_resting_fills_transitions_when_price_crosses() -> None:
     _anchor("FILL1", 41.35)
     outcome = _verdict("FILL1", "SPECULATIVE_BUY")
     bp = generate_blueprint(outcome)
-    assert bp is not None and bp.status == TradeBlueprint.Status.RESTING
+    assert bp is not None
+    assert bp.status == TradeBlueprint.Status.RESTING
     # el mercado cae al LIMIT
     DailyPrice.objects.create(
         company=Company.objects.get(ticker="FILL1"),
@@ -245,7 +249,8 @@ def test_stale_hits_resting_too() -> None:
     _anchor("DEADR", 41.35)
     outcome = _verdict("DEADR", "SPECULATIVE_BUY")
     bp = generate_blueprint(outcome)
-    assert bp is not None and bp.status == TradeBlueprint.Status.RESTING
+    assert bp is not None
+    assert bp.status == TradeBlueprint.Status.RESTING
     outcome.thesis_state = VerdictOutcome.ThesisState.INVALIDADA
     outcome.save(update_fields=["thesis_state"])
     run_blueprint_engine()
@@ -317,5 +322,6 @@ def test_sizing_aborts_when_stop_goes_negative() -> None:
         weight_cap_pct=Decimal("1.5"),
     )
     assert result.abort_reason is not None
-    assert "ABORTED_BY_RISK" in result.abort_reason and "por debajo de cero" in result.abort_reason
+    assert "ABORTED_BY_RISK" in result.abort_reason
+    assert "por debajo de cero" in result.abort_reason
     assert result.sl_price is None

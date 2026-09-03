@@ -150,6 +150,216 @@ def _normalize_shares_scaling(items: list[dict[str, Any]]) -> tuple[list[dict[st
     return keep, skipped
 
 
+# --- Fase N-Deep: normalización histórica total ------------------------------
+
+# factores enteros limpios de split (y sus inversos, splits inversos)
+_NDEEP_SPLIT_FACTORS = (2, 3, 4, 5, 7, 10, 20)
+_NDEEP_SPLIT_TOL = 0.05
+# defectos de unidades del proveedor (miles/millones)
+_NDEEP_SCALE_FACTORS = (1_000.0, 1_000_000.0)
+_NDEEP_SCALE_TOL = 0.10
+_NDEEP_SHARE_FIELDS = ("weighted_ave_diluted_shares_os", "weighted_ave_basic_shares_os")
+_NDEEP_EPS_FIELDS = ("diluted_eps", "basic_eps")
+_NDEEP_DOLLAR_FIELDS = {
+    "income": ("total_revenue", "net_income"),
+    "balance": ("total_assets", "total_equity", "cash_and_equivalents"),
+    "cash": (
+        "net_cash_from_operating_activities",
+        "purchase_of_plant_property_and_equipment",
+    ),
+}
+
+
+def _ndeep_clean_factor(value: float, bases: tuple[float, ...], tol: float) -> float | None:
+    """El factor limpio (base o inverso) al que `value` se apega, o None.
+
+    Devuelve el ratio EXACTO (no la base redondeada): el ajuste conserva la
+    señal del proveedor en vez de imponer un entero.
+    """
+    for base in bases:
+        for candidate in (base, 1 / base):
+            if abs(value - candidate) / candidate <= tol:
+                return value
+    return None
+
+
+def _ndeep_dollar_ratio(data: dict[str, Any], medians: dict[str, float]) -> float | None:
+    """Ratio $ del periodo vs la mediana de su propia serie, si delata el
+    defecto de unidades (x1000/x1e6 en cualquier dirección). None si los $
+    están sanos o no hay serie suficiente."""
+    for field, median in medians.items():
+        value = data.get(field)
+        if not isinstance(value, (int, float)) or isinstance(value, bool) or float(value) == 0:
+            continue
+        ratio = abs(float(value)) / median
+        factor = _ndeep_clean_factor(ratio, _NDEEP_SCALE_FACTORS, _NDEEP_SCALE_TOL)
+        if factor is not None:
+            return factor
+    return None
+
+
+def normalize_statement_history(ticker: str) -> dict[str, int]:
+    """Fase N-Deep: retro-ajuste de TODA la serie histórica de statements.
+
+    Por periodo FY, la escala de shares del filing se contrasta contra la
+    referencia de hoy (Oráculo Externo):
+    - Split (factor entero limpio 2..20 o inverso): shares x f, EPS / f.
+      Los $ absolutos quedan intactos: un split no destruye valor.
+    - Escala (miles/millones): si la serie de $ del periodo delata el MISMO
+      defecto (ratio limpio), $ y shares se re-expresan juntos y el EPS
+      queda (ratio de dos cantidades igual de rotas); si los $ están sanos,
+      solo shares/EPS se reparan (defecto mixto, como en Fase N).
+    - $ corruptos sin señal de shares: $ se re-expresan solos.
+
+    Auditoría F59 dentro del propio data: _ndeep_factor, _ndeep_reason y
+    _pre_ndeep (snapshot de los campos tocados). Idempotente: un periodo
+    marcado jamás se vuelve a tocar. Nunca lanza.
+    """
+    stats = {"periods": 0, "split_adjusted": 0, "scale_adjusted": 0, "skipped": 0}
+    try:
+        symbol = ticker.upper().strip()
+        company = Company.objects.filter(ticker=symbol).first()
+        if company is None:
+            return stats
+        rows = list(
+            Statement.objects.filter(company=company, fiscal_period="FY").order_by("period_end")
+        )
+        if not rows:
+            return stats
+        by_period: dict[Any, dict[str, Statement]] = {}
+        for row in rows:
+            by_period.setdefault(row.period_end, {})[row.statement_type] = row
+        # medianas de $ por campo sobre la serie propia (>= 3 periodos)
+        medians: dict[str, float] = {}
+        for stype, fields in _NDEEP_DOLLAR_FIELDS.items():
+            for field in fields:
+                values = [
+                    abs(float((types[stype].data or {})[field]))
+                    for period, types in by_period.items()
+                    if stype in types
+                    and isinstance((types[stype].data or {}).get(field), (int, float))
+                    and not isinstance((types[stype].data or {}).get(field), bool)
+                    and float((types[stype].data or {})[field]) != 0
+                ]
+                if len(values) >= 3:
+                    medians[field] = statistics.median(values)
+        try:
+            from apps.market.services.reference_shares import reference_shares
+
+            reference = reference_shares(symbol)
+        except Exception:
+            reference = None
+
+        adjusted_any = 0
+        for _period, types in sorted(by_period.items()):
+            stats["periods"] += 1
+            income = types.get("income")
+            if income is not None and "_ndeep_factor" in (income.data or {}):
+                stats["skipped"] += 1
+                continue
+            factor: float | None = None
+            reason = ""
+            income_data = dict(income.data or {}) if income is not None else {}
+            reported = next(
+                (
+                    float(income_data[field])
+                    for field in _NDEEP_SHARE_FIELDS
+                    if isinstance(income_data.get(field), (int, float))
+                    and not isinstance(income_data.get(field), bool)
+                    and float(income_data[field]) > 0
+                ),
+                None,
+            )
+            if reference and reported:
+                candidate = reference / reported
+                split = _ndeep_clean_factor(candidate, _NDEEP_SPLIT_FACTORS, _NDEEP_SPLIT_TOL)
+                if split is not None:
+                    factor, reason = split, "split"
+                else:
+                    scale = _ndeep_clean_factor(candidate, _NDEEP_SCALE_FACTORS, _NDEEP_SCALE_TOL)
+                    if scale is not None:
+                        factor, reason = scale, "scale"
+            if factor is None:
+                # sin señal de shares: solo el detector de $ (defecto puro de $)
+                merged = dict(income_data)
+                if "cash" in types:
+                    merged.update(types["cash"].data or {})
+                dollar_ratio = _ndeep_dollar_ratio(merged, medians)
+                if dollar_ratio is None:
+                    continue
+                factor, reason = dollar_ratio, "scale"
+            stats[("split_adjusted" if reason == "split" else "scale_adjusted")] += 1
+            adjusted_any += 1
+            # ontología del ajuste para los $ de este periodo:
+            # - split: intactos (invariancia al split)
+            # - scale vía shares + $ con el MISMO defecto: x factor (statement
+            #   entero en unidades rotas; el EPS, ratio de dos cantidades
+            #   igual de rotas, queda como está)
+            # - scale vía shares + $ sanos (mixto): intactos, solo shares/EPS
+            # - $ corruptos detectados sin señal de shares: / factor
+            dollar_mode = ""
+            if reason == "scale":
+                income_ratio = _ndeep_dollar_ratio(income_data, medians)
+                if income_ratio is not None or (
+                    "cash" in types and _ndeep_dollar_ratio(types["cash"].data or {}, medians)
+                ):
+                    dollar_mode = "multiply"
+                else:
+                    dollar_mode = "eps_only"
+            for stype, row in types.items():
+                data = dict(row.data or {})
+                touched: dict[str, Any] = {}
+                fields = _NDEEP_DOLLAR_FIELDS.get(stype, ())
+                for field in fields:
+                    value = data.get(field)
+                    if not isinstance(value, (int, float)) or isinstance(value, bool):
+                        continue
+                    touched[field] = value
+                    if dollar_mode == "multiply":
+                        data[field] = float(value) * factor
+                    elif reason == "split" or dollar_mode == "eps_only":
+                        continue  # invariancia al split / $ sanos en el mixto
+                    else:
+                        data[field] = float(value) / factor
+                if stype == "income":
+                    for field in _NDEEP_SHARE_FIELDS:
+                        value = data.get(field)
+                        if not isinstance(value, (int, float)) or isinstance(value, bool):
+                            continue
+                        touched[field] = value
+                        data[field] = float(value) * factor
+                    for field in _NDEEP_EPS_FIELDS:
+                        value = data.get(field)
+                        if not isinstance(value, (int, float)) or isinstance(value, bool):
+                            continue
+                        touched[field] = value
+                        if reason == "split" or dollar_mode == "eps_only":
+                            data[field] = float(value) / factor
+                        # escala whole-statement: EPS invariante (ratio de
+                        # dos cantidades igual de rotas)
+                data["_ndeep_factor"] = factor
+                data["_ndeep_reason"] = reason
+                data["_pre_ndeep"] = touched
+                row.data = data
+                row.save(update_fields=["data", "updated_at"])
+        if adjusted_any:
+            from apps.core.models import SystemEvent
+
+            SystemEvent.objects.create(
+                company=company,
+                kind=SystemEvent.Kind.RESTATEMENT,
+                message=(
+                    f"{symbol}: N-Deep normalizó historia — "
+                    f"{stats['split_adjusted']} split, {stats['scale_adjusted']} escala "
+                    f"de {stats['periods']} periodos FY"
+                ),
+                payload={"stats": stats},
+            )
+    except Exception:
+        logger.exception("ndeep: normalización de historia falló para %s", ticker)
+    return stats
+
+
 # Fase B (B-2): variables críticas cuya re-expresión por la SEC es un
 # restatement material. La doctrina es CONGELACIÓN: la historia contable no se
 # reescribe (el sistema operó con la verdad pública disponible en la ingesta
