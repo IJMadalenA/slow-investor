@@ -151,6 +151,10 @@ def test_upsert_light_company_anchors_at_dcf(admin_client: Client) -> None:
 # --- Z-3: get_human_summary --------------------------------------------------
 
 
+def _company(ticker: str) -> Company:
+    return Company.objects.create(ticker=ticker, name=f"{ticker} Corp", exchange="NASDAQ")
+
+
 def _blueprint(**kw) -> TradeBlueprint:
     """Blueprint en memoria (sin DB): la frase no depende de la persistencia."""
     company = Company(ticker="ZTEST", name="Z Corp")
@@ -212,3 +216,94 @@ def test_human_summary_atr_pct_uses_spoken_entry_not_frozen_entry() -> None:
         atr_value=D("0.5000"),
     )
     assert "del 2.5%;" in bp.get_human_summary
+
+
+# --- precio de mercado y brecha (petición del operador, Fase N-Deep) ---------
+
+
+@pytest.mark.django_db
+def test_market_price_returns_latest_close(admin_client: Client) -> None:
+    from datetime import date as _date
+
+    from apps.market.models import DailyPrice
+
+    company = _company("MKT1")
+    DailyPrice.objects.create(
+        company=company,
+        trade_date=_date(2026, 9, 1),
+        open=80.0,
+        high=83.0,
+        low=79.0,
+        close=82.36,
+        volume=1_000_000,
+    )
+    DailyPrice.objects.create(
+        company=company,
+        trade_date=_date(2026, 9, 2),
+        open=81.0,
+        high=84.0,
+        low=80.0,
+        close=83.10,
+        volume=1_000_000,
+    )
+    bp = _blueprint(outcome=VerdictOutcome(verdict=TribunalVerdict(company=company, verdict="BUY")))
+    assert bp.market_price == D("83.10")  # el último, no el primero
+
+
+@pytest.mark.django_db
+def test_market_price_none_without_prices(admin_client: Client) -> None:
+    company = _company("NOPX")
+    bp = _blueprint(outcome=VerdictOutcome(verdict=TribunalVerdict(company=company, verdict="BUY")))
+    assert bp.market_price is None
+    assert bp.gap_to_entry_pct is None
+
+
+@pytest.mark.django_db
+def test_gap_to_entry_negative_when_market_above_limit(admin_client: Client) -> None:
+    from datetime import date as _date
+
+    from apps.market.models import DailyPrice
+
+    company = _company("GAP1")
+    DailyPrice.objects.create(
+        company=company,
+        trade_date=_date(2026, 9, 2),
+        open=80.0,
+        high=83.0,
+        low=79.0,
+        close=82.36,
+        volume=1_000_000,
+    )
+    bp = _blueprint(
+        outcome=VerdictOutcome(verdict=TribunalVerdict(company=company, verdict="BUY")),
+        status=TradeBlueprint.Status.RESTING,
+        entry_price=D("40.0000"),
+        limit_price=D("40.0000"),
+    )
+    # (40.00 - 82.36) / 82.36 x 100 = -51.4%: el precio debe CAER 51.4% para comprar
+    assert bp.gap_to_entry_pct == D("-51.4")
+
+
+@pytest.mark.django_db
+def test_gap_to_entry_positive_when_market_below_limit(admin_client: Client) -> None:
+    from datetime import date as _date
+
+    from apps.market.models import DailyPrice
+
+    company = _company("GAP2")
+    DailyPrice.objects.create(
+        company=company,
+        trade_date=_date(2026, 9, 2),
+        open=80.0,
+        high=83.0,
+        low=79.0,
+        close=82.36,
+        volume=1_000_000,
+    )
+    bp = _blueprint(
+        outcome=VerdictOutcome(verdict=TribunalVerdict(company=company, verdict="BUY")),
+        status=TradeBlueprint.Status.GENERATED,
+        entry_price=D("83.00"),
+        limit_price=D("83.00"),
+    )
+    assert bp.gap_to_entry_pct == D("0.8")  # el mercado ya cotiza bajo la entrada

@@ -19,6 +19,9 @@
             .polizas-table a { color: var(--wire-cyan, #20F0FF); }
             .polizas-price--sl { color: var(--alert-red, #FF3030); }
             .polizas-price--tp { color: var(--wire-cyan, #20F0FF); }
+            .polizas-price--market { color: var(--nerv-mid-gray, #888); }
+            .polizas-gap--buyable { color: var(--data-green, #50FF50); }
+            .polizas-gap--wait { color: var(--nerv-orange, #FF9900); }
             .polizas-chip {
                 font-size: 0.6rem;
                 letter-spacing: 0.1em;
@@ -112,7 +115,7 @@
                         <thead>
                             <tr>
                                 <th>Ticker</th><th>Veredicto</th><th>Estado</th><th>Orden</th>
-                                <th>Entrada</th><th>SL</th><th>TP</th><th>Riesgo</th><th></th>
+                                <th>Mercado</th><th>Brecha</th><th>Entrada</th><th>SL</th><th>TP</th><th>Riesgo</th><th></th>
                             </tr>
                         </thead>
                         <tbody>
@@ -122,6 +125,8 @@
                                     <td>{{ p.verdict }}</td>
                                     <td><span class="polizas-chip {% if p.is_stale %}polizas-chip--stale{% elif p.status == 'RESTING' %}polizas-chip--resting{% else %}polizas-chip--live{% endif %}">{{ p.status }}</span></td>
                                     <td>{{ p.order_status }}</td>
+                                    <td class="polizas-price--market">{% if p.market_price %}${{ p.market_price|floatformat:"2" }}{% else %}—{% endif %}</td>
+                                    <td class="{% if p.gap_pct and p.gap_pct > 0 %}polizas-gap--buyable{% elif p.gap_pct %}polizas-gap--wait{% endif %}">{% if p.gap_pct != None %}{{ p.gap_pct|floatformat:"1" }}%{% else %}—{% endif %}</td>
                                     <td>${{ p.entry_price|floatformat:"2" }}</td>
                                     <td class="polizas-price--sl">${{ p.sl_price|floatformat:"2" }}</td>
                                     <td class="polizas-price--tp">${{ p.tp_price|floatformat:"2" }}</td>

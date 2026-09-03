@@ -16,6 +16,7 @@ import logging
 import math
 from collections import Counter
 from datetime import date
+from decimal import Decimal
 from typing import Any
 
 from django.contrib import admin, messages
@@ -2093,23 +2094,45 @@ def polizas_view(request: HttpRequest) -> HttpResponse:
     """
 
     from apps.core.models import SystemEvent
+    from apps.market.models import DailyPrice
     from apps.tactics.models import TradeBlueprint
     from apps.tactics.services.blueprint import equity_base, heat_used
     from apps.tactics.services.sizing import PORTFOLIO_HEAT_MAX_PCT
 
-    rows = []
-    for bp in TradeBlueprint.objects.select_related("outcome__verdict__company").order_by(
+    blueprints = TradeBlueprint.objects.select_related("outcome__verdict__company").order_by(
         "-created_at"
-    )[:200]:
+    )[:200]
+    # un solo query para el último cierre de cada ticker (DISTINCT ON Postgres):
+    # la property market_price del modelo queda para acceso one-off (CLI/dossier)
+    tickers = list({bp.outcome.verdict.company.ticker for bp in blueprints})
+    closes: dict[str, Any] = {}
+    if tickers:
+        latest_rows = (
+            DailyPrice.objects.filter(company__ticker__in=tickers, close__isnull=False)
+            .order_by("company__ticker", "-trade_date")
+            .distinct("company__ticker")
+        )
+        closes = {row.company.ticker: row.close for row in latest_rows}
+
+    rows = []
+    for bp in blueprints:
         company = bp.outcome.verdict.company
+        close = closes.get(company.ticker)
+        gap = None
+        if close is not None and close > 0:
+            price = Decimal(str(close))
+            entry = bp.limit_price if bp.status == TradeBlueprint.Status.RESTING else bp.entry_price
+            gap = ((entry - price) / price * 100).quantize(Decimal("0.1"))
         rows.append(
             {
                 "ticker": company.ticker,
-                "company_name": company.name or company.ticker,
+                "company_name": company.name,
                 "verdict": bp.outcome.verdict.verdict,
                 "status": bp.status,
                 "is_resting": bp.status == TradeBlueprint.Status.RESTING,
                 "order_status": bp.order_status or "—",
+                "market_price": close,
+                "gap_pct": gap,
                 "entry_price": bp.entry_price,
                 "sl_price": bp.sl_price,
                 "tp_price": bp.tp_price,

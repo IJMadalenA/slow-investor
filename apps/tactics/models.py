@@ -114,6 +114,35 @@ class TradeBlueprint(TimeStampedUUIDModel):
         ]
 
     @property
+    def market_price(self) -> Decimal | None:
+        """Último cierre conocido de la acción (None sin precios: jamás inventado).
+
+        DailyPrice.close vive como float en DB — la frontera del modelo lo
+        sube a Decimal (disciplina de la casa: todo dinero que sale del
+        blueprint es Decimal).
+        """
+        from apps.market.services.prices import latest_price
+
+        row = latest_price(self.outcome.verdict.company.ticker)
+        if row is None or row.close is None:
+            return None
+        return Decimal(str(row.close))
+
+    @property
+    def gap_to_entry_pct(self) -> Decimal | None:
+        """Brecha mercado vs entrada en % (Fase N-Deep, petición del operador).
+
+        Negativo: lo que debe CAER el precio para alcanzar el LIMIT. Positivo:
+        el mercado ya cotiza bajo la entrada (orden comprable). None sin
+        precio de mercado.
+        """
+        price = self.market_price
+        if price is None or price <= 0:
+            return None
+        entry = self.limit_price if self.status == self.Status.RESTING else self.entry_price
+        return ((entry - price) / price * Decimal("100")).quantize(Decimal("0.1"))
+
+    @property
     def get_human_summary(self) -> str:
         """Fase Z: la tesis de ejecución en lenguaje humano, directa y exacta.
 

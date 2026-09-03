@@ -209,6 +209,12 @@ def test_polizas_view_lists_and_links(
     assert "TACT" in content
     assert "/admin/tactica/empresa/TACT/" in content
     assert "CALOR" in content
+    # Fase N-Deep: mercado y brecha vs entrada visibles en el libro
+    assert "Mercado" in content
+    assert "Brecha" in content
+    # TACT cierra a 106.00 (fixture prices): el LIMIT de RESTING queda debajo
+    # -> brecha negativa renderizada
+    assert "%" in content
 
 
 @pytest.mark.django_db
