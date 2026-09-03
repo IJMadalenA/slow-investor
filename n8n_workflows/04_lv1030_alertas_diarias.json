@@ -1,0 +1,103 @@
+{
+  "active": true,
+  "connections": {
+    "Sync Teable Positions": {
+      "main": [
+        [
+          {
+            "node": "Build & send daily alerts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alerts Cron 14:00 L-V": {
+      "main": [
+        [
+          {
+            "node": "Sync Teable Positions",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "name": "04 · L-V 10:30 · Alertas Diarias",
+  "nodes": [
+    {
+      "id": "2b73cb6c-3734-4ffe-ad85-ec7622243278",
+      "name": "Alerts Cron 14:00 L-V",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "triggerAtDay": [
+                1,
+                2,
+                3,
+                4,
+                5
+              ],
+              "triggerAtHour": 10,
+              "triggerAtMinute": 30
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "a4c3cfcc-7214-4c9a-92dc-508e11f9ddd2",
+      "name": "Sync Teable Positions",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://web:8000/api/v1/portfolio/sync-teable",
+        "sendBody": false,
+        "options": {
+          "timeout": 120000
+        },
+        "onError": "continueRegularOutput"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "5b3b51ff-3df8-4769-b18a-6d6c081fe84c",
+      "name": "Build & send daily alerts",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://web:8000/api/v1/alerts/daily",
+        "sendBody": false,
+        "options": {
+          "timeout": 300000
+        },
+        "onError": "continueRegularOutput"
+      },
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "4akp3N42xDOWxbS2"
+  }
+}

@@ -1,0 +1,67 @@
+{
+  "active": true,
+  "connections": {
+    "Weekly Cron 16:00": {
+      "main": [
+        [
+          {
+            "node": "Build & send weekly digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "name": "06 · Lun 11:30 · Reporte Semanal",
+  "nodes": [
+    {
+      "id": "2b5e5184-3bd7-4e32-aaac-8c35b6eff405",
+      "name": "Weekly Cron 16:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 11,
+              "triggerAtMinute": 30
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "6f1e4209-a662-43ce-ad5c-46beb95f018e",
+      "name": "Build & send weekly digest",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://web:8000/api/v1/reports/weekly",
+        "sendBody": false,
+        "options": {
+          "timeout": 300000
+        }
+      },
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "4akp3N42xDOWxbS2"
+  }
+}

@@ -1,0 +1,100 @@
+{
+  "active": true,
+  "connections": {
+    "Score outcomes": {
+      "main": [
+        [
+          {
+            "node": "Check margins",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Scoring Cron 11:00 L-V": {
+      "main": [
+        [
+          {
+            "node": "Score outcomes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "name": "03 · L-V 10:00 · Outcome Scoring",
+  "nodes": [
+    {
+      "id": "fce17213-7037-4328-bf63-2ed136c29c7f",
+      "name": "Scoring Cron 11:00 L-V",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "triggerAtDay": [
+                1,
+                2,
+                3,
+                4,
+                5
+              ],
+              "triggerAtHour": 10,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "25e6bd5a-3bc2-4998-86d7-1090b8aec894",
+      "name": "Score outcomes",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://web:8000/api/v1/tribunal/score",
+        "sendBody": false,
+        "options": {
+          "timeout": 300000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "c5401375-8630-4625-b759-2309b41cc8a7",
+      "name": "Check margins",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "options": {
+          "timeout": 300000
+        },
+        "sendBody": false,
+        "url": "http://web:8000/api/v1/margin/check"
+      }
+    }
+  ],
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "4akp3N42xDOWxbS2"
+  }
+}

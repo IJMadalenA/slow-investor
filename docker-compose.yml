@@ -168,6 +168,10 @@ services:
     environment:
       # HOME debe apuntar al volumen n8n_data (el proceso dropea a uid 1000 tras el parche)
       HOME: /home/node
+      # F62: TZ explícita — los crons de 10:00 disparaban a las 14:00Z (TZ=UTC
+      # implícita). Madrid = horario local del operador.
+      GENERIC_TIMEZONE: Europe/Madrid
+      TZ: Europe/Madrid
       # SQLite interno por defecto; solo desactivamos cookies seguras para HTTP local
       N8N_SECURE_COOKIE: "false"
       # Sin esto n8n deriva su URL pública de N8N_PORT (5678) = puerto interno; OAuth/MCP fallarían

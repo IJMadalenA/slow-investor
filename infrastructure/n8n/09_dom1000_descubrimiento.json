@@ -1,18 +1,31 @@
 {
-  "name": "09 · Dom 19:30 · Descubrimiento Proactivo",
-  "description": "Ciclo maestro de descubrimiento (Fase W, ampliada Fase X): EXPAND (auto-ingesta SEC) → FEED (≤20 10-K con LLM, cap semanal + deadline 22 min) → SCAN (centralidad → sustancia → ruido → cola) → DRAIN (≤10 MAGI). Telegram solo cuando hay presas evaluadas.",
-  "settings": {
-    "executionOrder": "v1",
-    "errorWorkflow": "4akp3N42xDOWxbS2"
+  "active": true,
+  "connections": {
+    "Domingo 19:30": {
+      "main": [
+        [
+          {
+            "node": "1 · Cola de descubrimiento (F57-C)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
   },
+  "name": "09 · Dom 10:00 · Descubrimiento Proactivo",
   "nodes": [
     {
       "parameters": {
         "rule": {
           "interval": [
             {
-              "triggerAtHour": 19,
-              "triggerAtMinute": 30
+              "field": "days",
+              "triggerAtDay": [
+                0
+              ],
+              "triggerAtHour": 10,
+              "triggerAtMinute": 0
             }
           ]
         }
@@ -45,20 +58,10 @@
       ]
     }
   ],
-  "connections": {
-    "Domingo 19:30": {
-      "main": [
-        [
-          {
-            "node": "1 · Cola de descubrimiento (F57-C)",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    }
-  },
-  "meta": {
-    "slow-investor-id": "pk4UtalQJE5bwwYE"
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "4akp3N42xDOWxbS2",
+    "binaryMode": "separate"
   }
 }

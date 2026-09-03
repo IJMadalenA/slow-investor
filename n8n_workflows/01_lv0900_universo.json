@@ -1,0 +1,99 @@
+{
+  "active": true,
+  "connections": {
+    "Ingestion Cron 10:00 L-V": {
+      "main": [
+        [
+          {
+            "node": "GET Universe",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GET Universe": {
+      "main": [
+        [
+          {
+            "node": "1 · Ingesta paralela del universo (F62)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "name": "01 · L-V 09:00 · Ingesta del Universo",
+  "nodes": [
+    {
+      "id": "bf835fce-6742-4f5e-8a49-3ace1155847c",
+      "name": "Ingestion Cron 10:00 L-V",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "triggerAtDay": [
+                1,
+                2,
+                3,
+                4,
+                5
+              ],
+              "triggerAtHour": 9,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "3998a565-56e6-405b-8797-a9bd6524ba3a",
+      "name": "GET Universe",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "http://web:8000/api/v1/universe",
+        "sendBody": false,
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "abf0e645-235f-4624-a9e0-65822c3b4be7",
+      "name": "1 · Ingesta paralela del universo (F62)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "options": {
+          "timeout": 3600000
+        },
+        "url": "http://web:8000/api/v1/ingest-universe"
+      }
+    }
+  ],
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "4akp3N42xDOWxbS2"
+  }
+}

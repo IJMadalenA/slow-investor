@@ -1,13 +1,34 @@
 {
-  "name": "08 · Dom 18:00 · Ciclo de Valor y Táctica",
-  "description": "Slow Investor · ver TODOS.md §35 y docs/manual-operador.md",
-  "settings": {
-    "executionOrder": "v1",
-    "errorWorkflow": "4akp3N42xDOWxbS2"
+  "active": true,
+  "connections": {
+    "1 · Anclas intrínsecas (F59)": {
+      "main": [
+        [
+          {
+            "node": "2 · Blueprints tácticos (F58)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Domingo 09:00": {
+      "main": [
+        [
+          {
+            "node": "1 · Anclas intrínsecas (F59)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
   },
+  "name": "08 · Dom 09:00 · Ciclo de Valor y Táctica",
   "nodes": [
     {
-      "name": "Domingo 18:00",
+      "id": "9d46a357-e607-4d63-ac83-f3a0c211c32a",
+      "name": "Domingo 09:00",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
       "position": [
@@ -22,15 +43,15 @@
               "triggerAtDay": [
                 0
               ],
-              "triggerAtHour": 18,
+              "triggerAtHour": 9,
               "triggerAtMinute": 0
             }
           ]
         }
-      },
-      "id": "ADdzJEq8qAKu2fl1-node-1"
+      }
     },
     {
+      "id": "4fe0bcf5-035b-49a2-8cfd-f0926a80273a",
       "name": "1 · Anclas intrínsecas (F59)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -45,10 +66,10 @@
         "options": {
           "timeout": 600000
         }
-      },
-      "id": "ADdzJEq8qAKu2fl1-node-2"
+      }
     },
     {
+      "id": "c0969470-e742-4202-8973-32cfc78dd2f2",
       "name": "2 · Blueprints tácticos (F58)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
@@ -63,35 +84,12 @@
         "options": {
           "timeout": 600000
         }
-      },
-      "id": "ADdzJEq8qAKu2fl1-node-3"
+      }
     }
   ],
-  "connections": {
-    "Domingo 18:00": {
-      "main": [
-        [
-          {
-            "node": "1 · Anclas intrínsecas (F59)",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "1 · Anclas intrínsecas (F59)": {
-      "main": [
-        [
-          {
-            "node": "2 · Blueprints tácticos (F58)",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    }
-  },
-  "meta": {
-    "slow-investor-id": "ADdzJEq8qAKu2fl1"
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "4akp3N42xDOWxbS2"
   }
 }

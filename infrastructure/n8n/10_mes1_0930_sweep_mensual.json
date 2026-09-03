@@ -1,0 +1,66 @@
+{
+  "active": true,
+  "connections": {
+    "Sweep Cron · día 1 de mes 09:30": {
+      "main": [
+        [
+          {
+            "node": "1 · Arranque del sweep (background + guard de créditos)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "name": "10 · Día 1 09:30 · Sweep Mensual S&P",
+  "nodes": [
+    {
+      "id": "6a908e73-473d-4d27-afe8-6a4fa6fa2e43",
+      "name": "Sweep Cron · día 1 de mes 09:30",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "months",
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 9,
+              "triggerAtMinute": 30
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "76c98fba-cf37-4869-b4ef-b58b5003ddea",
+      "name": "1 · Arranque del sweep (background + guard de créditos)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://web:8000/api/v1/sweep/start",
+        "sendBody": false,
+        "options": {
+          "timeout": 60000
+        }
+      }
+    }
+  ],
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "4akp3N42xDOWxbS2"
+  }
+}

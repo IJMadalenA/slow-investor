@@ -19,11 +19,19 @@ from typing import Any
 
 
 def _projected_ex_date(payments_dates: list[date]) -> tuple[date | None, float | None]:
-    """Próximo ex-date proyectado + gap anual mediano en días."""
-    if not payments_dates:
+    """Próximo ex-date proyectado + gap anual mediano en días.
+
+     Guard <2 pagos: con un solo punto no hay gap que medir — statistics
+    .median([]) revienta el PANORAMA completo (hallazgo F62, 500 en vivo con
+     la watchlist post-sweep). Sin proyección posible → (None, None).
+    """
+    if len(payments_dates) < 2:
         return None, None
     ordered = sorted(payments_dates)
     gaps = [(later - earlier).days for earlier, later in pairwise(ordered) if later > earlier]
+    if not gaps:
+        # pagos con ex-dates idénticos: tampoco hay cadencia medible
+        return None, None
     annual_gaps = [g for g in gaps if g >= 300] or gaps
     median_gap = statistics.median(annual_gaps)
     last = ordered[-1]

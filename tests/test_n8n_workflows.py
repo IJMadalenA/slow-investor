@@ -47,15 +47,16 @@ def test_committed_workflows(workflows) -> None:
     n8n_workflows/legacy/ y no pasan por estos guards."""
     names = {name for name, _ in workflows}
     assert names == {
-        "01_lv1000_universo.json",
-        "02_lv1030_radar_semantico.json",
-        "03_lv1100_outcome_scoring.json",
-        "06_lun1600_reporte_semanal.json",
-        "04_lv1400_alertas_diarias.json",
-        "05_lv1430_recheck_buys.json",
-        "07_mie2200_monitor_prudencia.json",
-        "08_dom1800_valor_tactica.json",
-        "09_dom1930_descubrimiento.json",
+        "01_lv0900_universo.json",
+        "02_lv0930_radar_semantico.json",
+        "03_lv1000_outcome_scoring.json",
+        "06_lun1130_reporte_semanal.json",
+        "04_lv1030_alertas_diarias.json",
+        "05_lv1100_recheck_buys.json",
+        "07_mie1200_monitor_prudencia.json",
+        "08_dom0900_valor_tactica.json",
+        "09_dom1000_descubrimiento.json",
+        "10_mes1_0930_sweep_mensual.json",
         "10_247_relay_glitchtip.json",
         "11_247_relay_grafana.json",
         "99_error_handler.json",
@@ -79,7 +80,7 @@ def test_semantic_radar_is_complete_in_django() -> None:
     cron + un POST. Los nodos stub del esqueleto antiguo (RSS que solo
     logueaba, filtros passthrough, POST con payload inválido) están
     prohibidos: el radar nunca funcionó con ellos."""
-    wf = json.loads((WORKFLOWS_DIR / "02_lv1030_radar_semantico.json").read_text())
+    wf = json.loads((WORKFLOWS_DIR / "02_lv0930_radar_semantico.json").read_text())
     names = [n["name"] for n in wf["nodes"]]
     assert len(wf["nodes"]) == 2
     assert any(n["type"].endswith("scheduleTrigger") for n in wf["nodes"])
@@ -120,7 +121,10 @@ def test_grafana_relay_uses_env_credentials_and_never_blocks_reception() -> None
     # La alerta provisionada apunta a este webhook (contact point n8n-relay)
     alerting = (ORCHESTRATION_DIR.parent / "observability" / "grafana-alerting.yml").read_text()
     assert "http://n8n:5678/webhook/grafana-alert" in alerting
-    assert 'expr: \'sum(count_over_time({service="web"} |= "ERROR" [5m]))\'' in alerting
+    assert (
+        'expr: \'sum(count_over_time({service="web"} |~ "\\\\[ERROR\\\\]|Traceback" [5m]))\''
+        in alerting
+    )
 
 
 def test_glitchtip_relay_uses_env_credentials_and_never_blocks_reception() -> None:
@@ -139,9 +143,9 @@ def test_glitchtip_relay_uses_env_credentials_and_never_blocks_reception() -> No
 
 def test_valor_tactica_causal_chain() -> None:
     """WF 11: anclas → blueprints en secuencia inquebrantable (doctrina §35)."""
-    wf = json.loads((ORCHESTRATION_DIR / "08_dom1800_valor_tactica.json").read_text())
+    wf = json.loads((ORCHESTRATION_DIR / "08_dom0900_valor_tactica.json").read_text())
     connections = wf["connections"]
-    chain = [node["node"] for node in connections["Domingo 18:00"]["main"][0]]
+    chain = [node["node"] for node in connections["Domingo 09:00"]["main"][0]]
     assert chain == ["1 · Anclas intrínsecas (F59)"]
     follow = [node["node"] for node in connections["1 · Anclas intrínsecas (F59)"]["main"][0]]
     assert follow == ["2 · Blueprints tácticos (F58)"]
@@ -342,7 +346,7 @@ def test_prudence_gate_uses_canonical_iso_week() -> None:
     """Review entrega: el gate debe anclar en el JUEVES de la semana ISO con
     UTC y contar contra el primer jueves (fórmula round). La fórmula previa
     (miércoles + ceil) erraba la paridad en el 67% de los miércoles."""
-    wf = json.loads((ORCHESTRATION_DIR / "07_mie2200_monitor_prudencia.json").read_text())
+    wf = json.loads((ORCHESTRATION_DIR / "07_mie1200_monitor_prudencia.json").read_text())
     gate = next(n for n in wf["nodes"] if "semanas ISO impares" in n["name"])
     js = gate["parameters"]["jsCode"]
     assert "- dayNr + 3" in js  # jueves de la semana ISO, no miércoles

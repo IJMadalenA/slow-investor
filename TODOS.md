@@ -2575,3 +2575,20 @@ Monitor de inflexiones XBRL (múltiplos vs crecimiento, márgenes secuenciales, 
 - Bug del mini-test: import de evaluate_and_record apuntaba al módulo equivocado (NameError) — corregido a tribunal.py.
 - Ritmo medido: ~157/h (4.5× serial) · ETA ~6h para 961 pendientes · saldo $7.89 al cierre de esta sesión · auto-parada en $2.
 - Data-quality observada: guard Fase X bloquea numerosos tickers S&P por "shares implausibles" (unidades mal escaladas) — sin gasto LLM, reintentos futuros inútiles hasta normalizar escalado → candidato a backlog.
+
+## §65 — F62: calendar fix, universo (b), WF01 paralelo, WF10 sweep mensual, TZ Madrid (2026-09-03) [DONE]
+### F1 — Calendar 500 (root cause del incidente) [DONE]
+- `_projected_ex_date`: guard <2 pagos y ex-dates idénticos → (None, None). El sweep ingirió dividends de ~500 empresas nuevas y metió sus BUY en la watchlist → una empresa con UN solo pago revienta PANORAMA+CALENDARIO con `statistics.median([])`. Tests: 0/1/2 pagos, idénticos, mezcla de gaps. Regresión en vivo: 9/9 páginas 200.
+### F2 — Universo (b): BUY/STRONG_BUY last-wins [DONE]
+- `active_universe` fuente veredictos: last-wins por empresa + `BUY_LEVELS_STRONG` (SPECULATIVE_BUY exploratorio fuera de la ingesta diaria, queda en margin watch). La fuente 1 ya no reusa build_watchlist (su nivel incluye SPECULATIVE): manual+posiciones inline. Resultado: universo 931→125 (12 manual+posiciones · 116 BUY/STRONG). Test con last-wins SELL expulsa.
+- **Anomalía 927 resuelta**: no era bug — el sweep grabó 893 veredictos (el runner contaba 508; los completados tras el stop no se contaban) + 46 previos = 939 total, 927 empresas <180d.
+### F4 — WF01 paralelizado [DONE]
+- Nuevo endpoint `POST /api/v1/ingest-universe`: ThreadPool(4) sobre ensure_data del universo activo, contadores ok/failed, Telegram solo si fallos. WF01 simplificado a 3 nodos (cron → GET /universe → POST único). 3 tests (ok, parcial, vacío). Con universo 125: ~15-25 min/día.
+### F5 — WF10 Sweep mensual [DONE]
+- `apps/supply_chain/services/sweep.py`: corrección de los 2 bugs del runner v2 — (1) 402 detectado por `HTTPStatusError.status_code` (el substring "402" matcheaba "44020" y abortó la quema con $4.01), (2) sumisión acotada + drena contando lo in-flight (el shutdown(wait=True) siguió gastando ~5h tras el abort: 508 contados vs 893 reales). Guard de créditos (reserva $2), skip veredictos <7d, SystemEvent kind=SWEEP + resumen Telegram.
+- Endpoints POST /sweep/start (single-flight) + GET /sweep/status. WF10 creado vía SDK: día 1 de cada mes 09:30 Madrid, publicado, error handler asignado.
+### R1 — TZ Madrid + recalendarización [DONE]
+- `GENERIC_TIMEZONE=Europe/Madrid` + `TZ` en n8n (los crons de 10:00 disparaban a las 14:00Z). Nueva rejilla dentro de 9-17: WF01 09:00 · WF02 09:30 · WF03 10:00 · WF04 10:30 · WF05 11:00 · WF06 Lun 11:30 · WF07 Mié 12:00 · WF08 Dom 09:00 · WF09 Dom 10:00 · WF10 día 1 09:30. Todos publicados (activeVersion) y re-exportados a los JSON de contrato; suite de contrato actualizada (22/22).
+- Nota triggerAtDay: n8n usa 0=domingo (el original WF08 era [0]; mi [7] era inválido).
+### Sweep #1 (smoke real) [RESULTADO]
+- 33 evaluados · 74 fallos · **el 69% de fallos = guard "shares implausibles"** (unidades mal escaladas en statements SEC de mid-caps — sin gasto LLM). Créditos restantes $3.84. **Bloqueo de información dominante → siguiente prioridad: normalización de escalado de shares (Fase X-bis)** — hasta entonces el sweep mensual rinde ~30% .

@@ -1,0 +1,70 @@
+{
+  "active": true,
+  "connections": {
+    "Radar Cron 10:30 L-V": {
+      "main": [
+        [
+          {
+            "node": "Radar Scan (ciclo completo en Django)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "name": "02 · L-V 09:30 · Radar Semántico V2",
+  "nodes": [
+    {
+      "id": "a7a4e9a5-d588-4e01-8db2-6a8a11756d13",
+      "name": "Radar Cron 10:30 L-V",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "triggerAtDay": [
+                1,
+                2,
+                3,
+                4,
+                5
+              ],
+              "triggerAtHour": 9,
+              "triggerAtMinute": 30
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "32e035a8-c497-4499-abbd-d0c9ade0eea3",
+      "name": "Radar Scan (ciclo completo en Django)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "options": {
+          "timeout": 900000
+        },
+        "sendBody": false,
+        "url": "http://web:8000/api/v1/nlp/radar-scan"
+      }
+    }
+  ],
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "4akp3N42xDOWxbS2"
+  }
+}

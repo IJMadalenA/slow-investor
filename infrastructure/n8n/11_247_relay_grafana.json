@@ -1,50 +1,5 @@
 {
-  "name": "11 · 24/7 · Relay Grafana",
-  "description": "Slow Investor · ver TODOS.md §37-bis y docs/observabilidad-fase4.md · relay de alertas provisionadas de Grafana (patrones de logs) a Telegram vía webhook interno. Credenciales vía $env del compose de n8n; onError continue.",
-  "settings": {
-    "executionOrder": "v1",
-    "errorWorkflow": "4akp3N42xDOWxbS2"
-  },
-  "nodes": [
-    {
-      "name": "Webhook Grafana",
-      "type": "n8n-nodes-base.webhook",
-      "typeVersion": 2.1,
-      "position": [
-        0,
-        0
-      ],
-      "parameters": {
-        "httpMethod": "POST",
-        "path": "grafana-alert",
-        "responseMode": "onReceived",
-        "options": {}
-      },
-      "id": "M1nL489eRzUcuHBU-node-1"
-    },
-    {
-      "name": "Alerta Telegram",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.5,
-      "position": [
-        224,
-        0
-      ],
-      "parameters": {
-        "method": "POST",
-        "url": "=https://api.telegram.org/bot{{ $env.TELEGRAM_BOT_TOKEN }}/sendMessage",
-        "sendBody": true,
-        "contentType": "json",
-        "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ chat_id: String($env.TELEGRAM_CHAT_ID), text: '📉 GRAFANA [' + ($json.status || 'alerta') + '] ' + ($json.title || 'alerta de logs') }) }}",
-        "options": {
-          "timeout": 15000
-        }
-      },
-      "onError": "continueRegularOutput",
-      "id": "M1nL489eRzUcuHBU-node-2"
-    }
-  ],
+  "active": true,
   "connections": {
     "Webhook Grafana": {
       "main": [
@@ -58,7 +13,51 @@
       ]
     }
   },
-  "meta": {
-    "slow-investor-id": "M1nL489eRzUcuHBU"
+  "name": "11 · 24/7 · Relay Grafana",
+  "nodes": [
+    {
+      "id": "45553cbb-4fd0-4e74-8446-ae5567d78a57",
+      "name": "Webhook Grafana",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "grafana-alert",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "webhookId": "ad8337dc-8619-4cbd-b81a-5d5e2f39a7d5"
+    },
+    {
+      "id": "1ff73729-be37-4521-9a43-a4a7ad45dc21",
+      "name": "Alerta Telegram",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=https://api.telegram.org/bot{{ $env.TELEGRAM_BOT_TOKEN }}/sendMessage",
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "= {{ JSON.stringify({ chat_id: String($env.TELEGRAM_CHAT_ID), text: '📉 GRAFANA [' + ($json.status || 'alerta') + '] ' + ($json.title || 'alerta de logs') }) }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "4akp3N42xDOWxbS2"
   }
 }

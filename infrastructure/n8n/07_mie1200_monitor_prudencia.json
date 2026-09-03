@@ -1,0 +1,91 @@
+{
+  "active": true,
+  "connections": {
+    "Miércoles 22:00 (quincenal vía filtro ISO)": {
+      "main": [
+        [
+          {
+            "node": "Solo semanas ISO impares (quincenal determinista)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Solo semanas ISO impares (quincenal determinista)": {
+      "main": [
+        [
+          {
+            "node": "1 · Monitor de prudencia (F57-B)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "name": "07 · Mié 12:00 · Monitor de Prudencia (quincenal)",
+  "nodes": [
+    {
+      "id": "c8eb74f9-16e7-4c1a-9b24-a0078152b6bf",
+      "name": "Miércoles 22:00 (quincenal vía filtro ISO)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "triggerAtDay": [
+                3
+              ],
+              "triggerAtHour": 12,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "afc6852d-9e03-4d67-b17e-d163805f1c53",
+      "name": "Solo semanas ISO impares (quincenal determinista)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Quincenal determinista: corre solo en semanas ISO impares. En pares\n// devuelve 0 items y el resto de la cadena no se ejecuta.\n// Semana ISO canónica: anclar en el JUEVES de la semana (no el miércoles)\n// y contar contra el 4 de enero, que siempre cae en la semana 1.\n// Review entrega orquestador: la fórmula previa (miércoles + ceil) erraba\n// la paridad en el 67% de los miércoles y en las fronteras de año.\nconst now = new Date();\nconst t = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));\nconst dayNr = (t.getUTCDay() + 6) % 7;\nt.setUTCDate(t.getUTCDate() - dayNr + 3); // jueves de la semana ISO actual\nconst firstThursday = new Date(Date.UTC(t.getUTCFullYear(), 0, 4));\nconst isoWeek = 1 + Math.round((t - firstThursday) / (7 * 86400000));\nif (isoWeek % 2 === 0) { return []; }\nreturn [{ json: { isoWeek } }];",
+        "mode": "runOnceForAllItems"
+      }
+    },
+    {
+      "id": "f266a32c-e2ff-49d4-9a00-e4e22a2d68c4",
+      "name": "1 · Monitor de prudencia (F57-B)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "http://web:8000/api/v1/supply-chain/prudence-monitor",
+        "sendBody": false,
+        "options": {
+          "timeout": 900000
+        }
+      }
+    }
+  ],
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "4akp3N42xDOWxbS2"
+  }
+}

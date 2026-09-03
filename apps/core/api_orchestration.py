@@ -10,13 +10,15 @@ workflow consolida en Telegram.
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 from ninja import Router
 from ninja.errors import HttpError
 
+from apps.core.services import pipeline
 from apps.core.services.alerts import send_telegram_alert
 from apps.fundamentals.services.intrinsic import run_anchor_ingestion
-from apps.supply_chain.services import discovery
+from apps.supply_chain.services import discovery, sweep
 from apps.supply_chain.services.inflections import run_prudence_monitor
 from apps.tactics.services import blueprint as blueprint_svc
 
@@ -41,6 +43,80 @@ def _fail(operation: str, exc: Exception) -> HttpError:
     """500 con rastro completo en logs: n8n solo ve el mensaje, nosotros el stack."""
     logger.exception("%s falló", operation)
     return HttpError(500, f"{operation} falló: {exc}")
+
+
+@router.post("/ingest-universe")
+def ingest_universe(request):
+    """Ingesta diaria del universo activo, en paralelo (F62).
+
+    Sustituye al loop serial de WF01 (GET /universe → ensure-data xN): un
+    solo POST que reparte ensure_data entre 4 workers. I/O-bound (SEC +
+    yfinance): 4 workers ≈ 8-10 req/s — dentro de la política de SEC.
+    Telegram solo si hay fallos (la ingesta silenciosa es la norma).
+    """
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    from django.db import close_old_connections
+
+    from apps.core.services.universe import active_universe
+
+    try:
+        tickers = active_universe()["tickers"]
+
+        def task(ticker: str):
+            close_old_connections()
+            try:
+                errors = pipeline.ensure_data(ticker)
+                return ticker, errors
+            finally:
+                close_old_connections()
+
+        results: dict[str, Any] = {"ok": 0, "failed": 0, "errors": [], "total": len(tickers)}
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            futures = {pool.submit(task, t): t for t in tickers}
+            for fut in as_completed(futures):
+                ticker = futures[fut]
+                try:
+                    _, errors = fut.result()
+                except Exception as exc:
+                    results["failed"] += 1
+                    results["errors"].append(f"{ticker}: {str(exc)[:120]}")
+                    continue
+                if errors:
+                    results["failed"] += 1
+                    results["errors"].append(f"{ticker}: {errors[0]}")
+                else:
+                    results["ok"] += 1
+    except Exception as exc:
+        raise _fail("ingesta del universo", exc) from None
+    if results["failed"]:
+        _notify(
+            f"⚠️ INGESTA · {results['ok']}/{results['total']} ok · "
+            f"{results['failed']} fallidas: {', '.join(results['errors'][:5])}"
+        )
+    return results
+
+
+@router.post("/sweep/start")
+def sweep_start(request):
+    """Sweep mensual S&P 400/600 en background (F62).
+
+    Single-flight por servicio: el 2º POST con el sweep en curso devuelve
+    {started: false}. El resumen final llega por Telegram desde el servicio.
+    """
+    try:
+        return sweep.start_sweep()
+    except Exception as exc:
+        raise _fail("arranque del sweep", exc) from None
+
+
+@router.get("/sweep/status")
+def sweep_status_endpoint(request):
+    """Progreso del sweep en curso (o del último cerrado)."""
+    try:
+        return sweep.sweep_status()
+    except Exception as exc:
+        raise _fail("estado del sweep", exc) from None
 
 
 @router.post("/fundamentals/ingest-anchors")

@@ -1,0 +1,131 @@
+{
+  "active": true,
+  "connections": {
+    "Fetch Stale Buys": {
+      "main": [
+        [
+          {
+            "node": "Cap 5 Re-checks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cap 5 Re-checks": {
+      "main": [
+        [
+          {
+            "node": "Re-evaluate Ticker",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Recheck Cron 14:30 L-V": {
+      "main": [
+        [
+          {
+            "node": "Fetch Stale Buys",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "name": "05 · L-V 11:00 · Recheck de Buys Caducados",
+  "nodes": [
+    {
+      "id": "ac25eefd-a576-4f9e-a9ab-01e32ac79c3c",
+      "name": "Recheck Cron 14:30 L-V",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "triggerAtDay": [
+                1,
+                2,
+                3,
+                4,
+                5
+              ],
+              "triggerAtHour": 11,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "478ed40c-2abf-4f9b-b552-717339be7ef1",
+      "name": "Fetch Stale Buys",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "http://web:8000/api/v1/tribunal/stale-buys",
+        "sendBody": false,
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "1e04923d-7639-437a-a5c0-1bafe80896db",
+      "name": "Cap 5 Re-checks",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// F55.3-bis: segunda barrera — el presupuesto real lo dicta el\n// endpoint (429 cuando 5 re-chequeos n8n en 7 días). Aquí solo\n// cortamos si el propio ciclo ya devolvió presupuesto agotado.\nconst body = typeof $json.body === 'object' ? $json.body : $json;\nconst detail = body.detail || '';\nif (String(detail).includes('presupuesto')) {\n  return [];  // presupuesto agotado: detiene el ciclo\n}\nreturn $json;",
+        "parameters": {
+          "jsCode": "// F55.3-bis: segunda barrera — el presupuesto real lo dicta el\n// endpoint (429 cuando 5 re-chequeos n8n en 7 días). Aquí solo\n// cortamos si el propio ciclo ya devolvió presupuesto agotado.\nconst body = typeof $json.body === 'object' ? $json.body : $json;\nconst detail = body.detail || '';\nif (String(detail).includes('presupuesto')) {\n  return [];  // presupuesto agotado: detiene el ciclo\n}\nreturn $json;"
+        }
+      }
+    },
+    {
+      "id": "09038b07-2668-4d01-b677-c06d02e65fba",
+      "name": "Re-evaluate Ticker",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        672,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "=http://web:8000/api/v1/tribunal/evaluate",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ ticker: $json.ticker }) }}",
+        "options": {
+          "timeout": 300000
+        }
+      },
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true,
+    "errorWorkflow": "4akp3N42xDOWxbS2"
+  }
+}

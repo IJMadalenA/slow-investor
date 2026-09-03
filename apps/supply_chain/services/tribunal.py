@@ -23,6 +23,10 @@ from apps.supply_chain.services.llm import LLMError, complete_json
 SIX_LEVELS = ("STRONG_BUY", "BUY", "SPECULATIVE_BUY", "WEAK_SELL", "SELL", "TOXIC")
 
 BUY_LEVELS = {"STRONG_BUY", "BUY", "SPECULATIVE_BUY"}
+# F62: nivel de candidatura fuerte — el único que da derecho a ingesta
+# diaria (active_universe). SPECULATIVE_BUY queda vigilado (margin watch)
+# pero no ingiere: es exploratorio.
+BUY_LEVELS_STRONG = {"STRONG_BUY", "BUY"}
 SELL_LEVELS = {"WEAK_SELL", "SELL", "TOXIC"}
 # Fase E (E-4): el CIO solo puede emitir el set canónico. UNPARSEABLE se
 # conserva como sentinela auditable (excluido del ciclo de outcomes); cualquier

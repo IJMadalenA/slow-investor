@@ -1,42 +1,5 @@
 {
-  "name": "99 · Permanente · Error Handler",
-  "description": "Slow Investor · ver TODOS.md §35 y docs/manual-operador.md",
-  "settings": {
-    "executionOrder": "v1"
-  },
-  "nodes": [
-    {
-      "name": "Captura de errores globales",
-      "type": "n8n-nodes-base.errorTrigger",
-      "typeVersion": 1,
-      "position": [
-        0,
-        0
-      ],
-      "parameters": {},
-      "id": "4akp3N42xDOWxbS2-node-1"
-    },
-    {
-      "name": "Alerta técnica a Django/Telegram",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [
-        224,
-        0
-      ],
-      "parameters": {
-        "method": "POST",
-        "url": "http://web:8000/api/v1/alerts/error",
-        "sendBody": true,
-        "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ workflow: String($json.workflow?.name ?? 'desconocido'), node: String($json.execution?.lastNodeExecuted ?? 'desconocido'), error: String($json.execution?.error?.message ?? JSON.stringify($json.execution?.error ?? 'error sin mensaje')) }) }}",
-        "options": {
-          "timeout": 60000
-        }
-      },
-      "id": "4akp3N42xDOWxbS2-node-2"
-    }
-  ],
+  "active": true,
   "connections": {
     "Captura de errores globales": {
       "main": [
@@ -50,7 +13,42 @@
       ]
     }
   },
-  "meta": {
-    "slow-investor-id": "4akp3N42xDOWxbS2"
+  "name": "99 · Permanente · Error Handler",
+  "nodes": [
+    {
+      "id": "ca35f275-124c-41a6-a1ba-b1e86e9771ff",
+      "name": "Captura de errores globales",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "ba2cadb5-bb51-450b-8ea3-42c1dfdc7358",
+      "name": "Alerta técnica a Django/Telegram",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        224,
+        0
+      ],
+      "parameters": {
+        "jsonBody": "={{ JSON.stringify({ workflow: String($json.workflow?.name ?? 'desconocido'), node: String($json.execution?.lastNodeExecuted ?? 'desconocido'), error: String($json.execution?.error?.message ?? JSON.stringify($json.execution?.error ?? 'error sin mensaje')) }) }}",
+        "method": "POST",
+        "options": {
+          "timeout": 60000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "url": "http://web:8000/api/v1/alerts/error"
+      }
+    }
+  ],
+  "settings": {
+    "executionOrder": "v1",
+    "availableInMCP": true
   }
 }
