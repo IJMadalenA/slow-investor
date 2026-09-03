@@ -162,7 +162,8 @@ def _ticker_inputs(company: Any) -> dict[str, Any]:
 def fair_value(ticker: str) -> dict[str, Any]:
     """Precio justo determinista y descuento vs mercado para un ticker.
 
-    Jerarquía F59: el ancla INTRÍNSECA (ValuationFact: min entre DCF y
+    Jerarquía F59 con asignación Fase Z: el ancla INTRÍNSECA (ValuationFact:
+    DCF para el negocio ligero, mixto min entre DCF y
     Graham) gana sobre las medianas sectoriales — el valor deriva del
     negocio, no de la opinión del mercado sobre sus comparables. Sin ancla
     intrínseca se conserva el camino de múltiplos sectoriales. Nunca lanza

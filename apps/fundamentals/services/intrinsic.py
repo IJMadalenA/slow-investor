@@ -1,8 +1,11 @@
-"""Epistemología del valor intrínseco (Fase 59): facts crudos y ancla prudente.
+"""Epistemología del valor intrínseco (Fase 59, asignación Fase Z).
 
 El valor de un negocio deriva de su capacidad de generar flujos de efectivo
-(CFO - CapEx), no de la opinión del mercado sobre sus comparables. El ancla
-asignada es siempre la más prudente entre los modelos válidos: min(DCF, Graham).
+(CFO - CapEx), no de la opinión del mercado sobre sus comparables. La asignación
+es ONTOLÓGICA (Fase Z): el negocio ligero/moderno recibe su DCF como ancla
+principal absoluta; el negocio pesado (banca, seguros, REITs, inmobiliarias)
+retiene el mixto min(DCF, Graham) porque su libro tangible es la métrica
+predominante. Graham en el ligero queda como dato secundario.
 
 La extracción proyecta los facts XBRL ya ingeridos (cero red cuando el corpus
 existe) y JAMÁS usa total_liabilities para la deuda neta: el pasivo operativo
@@ -19,6 +22,7 @@ from apps.core.services.singleflight import SINGLE_FLIGHT_ANCHORS, single_flight
 from apps.filings.services.dei_shares import dei_shares_outstanding
 from apps.filings.services.profile import fetch_sic_from_edgar
 from apps.fundamentals.models import ValuationFact
+from apps.fundamentals.services.scoring import is_financial_sic
 from apps.fundamentals.services.statements import ingest_statements
 
 logger = logging.getLogger(__name__)
@@ -114,8 +118,27 @@ def graham_value(eps: Decimal | None, bvps: Decimal | None) -> Decimal | None:
     return _floor4((eps * bvps * _GRAHAM_FACTOR).sqrt())
 
 
-def calculate_intrinsic_value(facts: dict[str, Any]) -> dict[str, Any]:
-    """Cruce de modelos y prudencia: fair_value = min(modelos válidos).
+def _is_heavy_sic(sic: str) -> bool:
+    """Fase Z: negocio pesado — el libro tangible es la métrica predominante.
+
+    Bancos/seguros/holdings (is_financial_sic: 6000-6499 y 6700-6799) más
+    inmobiliarias/REITs (SIC 6500-6599): su activo es el balance, no los
+    flujos. SIC vacío o no numérico → no pesada (el default es ligera).
+    """
+    value = str(sic or "").strip()
+    if not value.isdigit():
+        return False
+    code = int(value)
+    return is_financial_sic(value) or 6500 <= code <= 6599
+
+
+def calculate_intrinsic_value(facts: dict[str, Any], sic: str = "") -> dict[str, Any]:
+    """Asignación ontológica del ancla (Fase Z): cada negocio, su modelo.
+
+    Ligera/moderna (tech, farma, servicios, consumo): fair_value = DCF —
+    un modelo de 1934 no gobierna un negocio de 2026; Graham queda como
+    dato estadístico secundario. Pesada (banca, seguros, REITs,
+    inmobiliarias): mixto min(dcf, graham) — el libro tangible domina.
 
     Devuelve {dcf_value, graham_value, fair_value, model_used, warnings}.
     fair_value None solo si NINGÚN modelo es computable: sin ancla no hay
@@ -146,7 +169,12 @@ def calculate_intrinsic_value(facts: dict[str, Any]) -> dict[str, Any]:
             "model_used": "",
             "warnings": warnings,
         }
-    fair, model_used = min(valid, key=lambda pair: pair[0])
+    if _is_heavy_sic(sic):
+        fair, model_used = min(valid, key=lambda pair: pair[0])
+    else:
+        # Fase Z: el DCF es la ancla principal absoluta del negocio ligero;
+        # Graham solo si el DCF no es computable (nunca inventar ancla).
+        fair, model_used = valid[0]
     return {
         "dcf_value": dcf,
         "graham_value": graham,
@@ -485,7 +513,7 @@ def upsert_valuation_fact(company: Any, *, force: bool = False) -> ValuationFact
     if reference is not None and fact.shares_outstanding_diluted != Decimal(reference):
         fact.shares_outstanding_diluted = Decimal(reference)
         fact.save(update_fields=["shares_outstanding_diluted", "updated_at"])
-    calc = calculate_intrinsic_value(frozen)
+    calc = calculate_intrinsic_value(frozen, sic=getattr(company, "sic", "") or "")
     fact.dcf_value = calc["dcf_value"]
     fact.graham_value = calc["graham_value"]
     fact.fair_value = calc["fair_value"]

@@ -10,6 +10,8 @@ blueprint abortado no es una póliza, es una decisión denegada. La historia
 del porqué vive en el ledger de eventos.
 """
 
+from decimal import Decimal
+
 from django.core.exceptions import ValidationError
 from django.db import models
 
@@ -110,6 +112,24 @@ class TradeBlueprint(TimeStampedUUIDModel):
                 condition=models.Q(shares__gte=1), name="tactics_shares_positive"
             ),
         ]
+
+    @property
+    def get_human_summary(self) -> str:
+        """Fase Z: la tesis de ejecución en lenguaje humano, directa y exacta.
+
+        La entrada hablada es el LIMIT de reposo cuando la orden espera
+        (RESTING) y el precio de mercado cuando ya se da (GENERATED). El
+        {atr_percentage} es lo que representa 1 ATR sobre esa entrada.
+        """
+        entry = self.limit_price if self.status == self.Status.RESTING else self.entry_price
+        atr_pct = (self.atr_value / entry * Decimal("100")).quantize(Decimal("0.1"))
+        return (
+            f"Compra {self.outcome.verdict.company.ticker} a {entry:.2f}. "
+            f"Asumimos una fluctuación del {atr_pct}%; "
+            f"si baja a {self.sl_price:.2f} mínimo, retiras para no perder más "
+            f"y si sube a {self.tp_price:.2f} máximos, retiras para no arriesgar "
+            f"las ganancias."
+        )
 
     def clean(self) -> None:
         """Máquina de estados del order_status (Fase D, D-1).

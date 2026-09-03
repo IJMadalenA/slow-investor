@@ -105,8 +105,10 @@ def test_fair_value_is_the_most_prudent_model() -> None:
 
 
 def test_fair_value_picks_graham_when_lower() -> None:
-    """Empresa con FCF alto pero poco book: Graham más prudente."""
-    result = calculate_intrinsic_value(_facts(fcf=D("1000")))
+    """Fase Z: empresa PESADA (banca 6021) con FCF alto pero poco book:
+    Graham más prudente → el mixto min() se conserva en el pesado. Para la
+    ligera el DCF manda (ver test_fase_z)."""
+    result = calculate_intrinsic_value(_facts(fcf=D("1000")), sic="6021")
     assert result["dcf_value"] is not None
     assert result["fair_value"] == result["graham_value"]
     assert result["model_used"] == "graham"

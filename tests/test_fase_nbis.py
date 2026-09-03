@@ -123,8 +123,12 @@ def test_anchor_uses_market_reference_for_over_scaled_statements(
     assert fact.shares_outstanding_diluted == Decimal("4163936762")
     # la basura x5.87 desaparece: el FV ya no está deprimido
     assert fact.fair_value is not None
-    # Graham = sqrt(22.5 x EPS(2.46 del filing) x BVPS(100B/4.164B = 24.02))
-    assert fact.fair_value == Decimal("36.4591")
+    # Fase Z: negocio ligero (sin SIC) → el DCF es el ancla (174.97);
+    # Graham = sqrt(22.5 x EPS(2.46) x BVPS(100B/4.164B = 24.02)) queda
+    # como dato secundario (36.4591, lo que el viejo min() aplastaba).
+    assert fact.fair_value == Decimal("174.9723")
+    assert fact.model_used == "dcf"
+    assert fact.graham_value == Decimal("36.4591")
 
 
 @pytest.mark.usefixtures("_no_telegram")
@@ -139,7 +143,11 @@ def test_anchor_keeps_statement_shares_when_yf_fails(admin_client: Client, monke
     # NB-3 no puede distinguir esta basura (x5.5 del mercado < 25x): la
     # degradacion honesta — la escala enferma persiste y queda auditada.
     assert fact.shares_outstanding_diluted == Decimal("24285000000")
-    assert fact.fair_value == Decimal("15.0969")  # Graham con shares enfermos
+    # Fase Z: ancla = DCF con shares enfermos (30.0009); el Graham 15.0969
+    # queda como dato secundario.
+    assert fact.fair_value == Decimal("30.0009")
+    assert fact.model_used == "dcf"
+    assert fact.graham_value == Decimal("15.0969")
 
 
 @pytest.mark.usefixtures("_no_telegram")
@@ -152,7 +160,7 @@ def test_anchor_purged_when_fv_25x_off_market(admin_client: Client, monkeypatch)
     monkeypatch.setattr(
         intrinsic,
         "calculate_intrinsic_value",
-        lambda facts: {
+        lambda facts, sic="": {
             "dcf_value": Decimal("3000.0000"),
             "graham_value": Decimal("3000.0000"),
             "fair_value": Decimal("3000.0000"),
@@ -171,13 +179,23 @@ def test_anchor_purged_when_fv_25x_off_market(admin_client: Client, monkeypatch)
 def test_anchor_persists_when_ratio_is_healthy(admin_client: Client, monkeypatch) -> None:
     """NVDA-like: statement y mercado cuadran (0.6%) → ancla persistida."""
     _company_with_statements("NVDAOK", statement_shares=24_285_000_000.0)
+    # Fase Z: el ancla del ligero es el DCF — el FCF del fixture se sube para
+    # que el DCF/share (229.71 con FCF 390B) viva cerca del cierre 224.65 y
+    # el ratio pase el guardián de 25x (con el FCF viejo, 2.07/share, el
+    # guardián lo purgaría legítimamente: un DCF a 0.009x del mercado ES
+    # basura de datos).
+    for st in Statement.objects.filter(company__ticker="NVDAOK"):
+        d = dict(st.data or {})
+        d["net_cash_from_operating_activities"] = 400_000_000_000.0
+        st.data = d
+        st.save(update_fields=["data", "updated_at"])
     _price("NVDAOK", 224.65)
     monkeypatch.setattr(ref_mod, "reference_shares", lambda ticker: 24_147_000_000)
 
     fact = upsert_valuation_fact(Company.objects.get(ticker="NVDAOK"), force=True)
     assert fact is not None
     assert fact.shares_outstanding_diluted == Decimal("24147000000")
-    assert fact.fair_value is not None  # ratio sano → persiste
+    assert fact.fair_value == Decimal("229.7128")  # DCF sano → persiste
 
 
 @pytest.mark.usefixtures("_no_telegram")
@@ -188,6 +206,9 @@ def test_rddt_aborted_by_risk_leaves_system_event(admin_client: Client, monkeypa
         d = dict(st.data or {})
         d["diluted_eps"] = 1.24
         d["total_equity"] = 6_060_000_000.0
+        # Fase Z: FCF negativo (RDDT pre-rentabilidad) → DCF inválido → la
+        # ancla cae al Graham (34.03) y el abort ABORTED_BY_RISK se conserva.
+        d["net_cash_from_operating_activities"] = -5_000_000_000.0
         st.data = d
         st.save(update_fields=["data", "updated_at"])
     _price("RDDTO", 156.10)
