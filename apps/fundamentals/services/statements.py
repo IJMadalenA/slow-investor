@@ -6,8 +6,10 @@ con FMP y se mapean sus nombres de campo a los canónicos de SEC.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import math
+import statistics
 import time
 from collections.abc import Callable
 from datetime import date
@@ -52,6 +54,100 @@ def _implausible_shares(item: dict[str, Any]) -> float | None:
         if 0 < number < MIN_PLAUSIBLE_SHARES:
             return number
     return None
+
+
+# Fase N: openbb-sec devuelve las weighted_ave_*_shares_os en MILES para
+# filings antiguos (era pre-2012) y en unidades para los recientes — un solo
+# periodo de 2010 no puede matar la ingesta entera (hallazgo del sweep del
+# 03-09: 74 tickers con ingesta muerta, 69% de las corridas).
+_SHARE_FIELDS = ("weighted_ave_diluted_shares_os", "weighted_ave_basic_shares_os")
+_SHARE_SCALE_FACTORS = (1_000, 1_000_000)
+# tolerancia del ratio ref/normalizado: buybacks y emisiones de 15 años
+# pueden mover las shares 10x en cualquiera de las direcciones
+_SHARE_RATIO_TOLERANCE = (0.1, 10.0)
+
+
+def _plausible_shares_values(items: list[dict[str, Any]]) -> list[float]:
+    values: list[float] = []
+    for item in items:
+        for field in _SHARE_FIELDS:
+            value = item.get(field)
+            if value is None or isinstance(value, bool):
+                continue
+            try:
+                number = float(value)
+            except (TypeError, ValueError):
+                continue
+            if number >= MIN_PLAUSIBLE_SHARES:
+                values.append(number)
+    return values
+
+
+def _normalize_shares_scaling(items: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int]:
+    """Fase N: deduce la escala de los periodos históricos por contexto.
+
+    Referencia = mediana de shares plausibles del PROPIO ticker en el fetch.
+    Un ofensor se normaliza in-place (x1000 o x1e6) si el ratio
+    referencia/normalizado cae en la tolerancia; si ningún factor deduce, el
+    periodo se amputa (skip). Devuelve (items persistibles, skipped).
+
+    El RAISE (doctrina B: proveedor sistemáticamente corrupto) queda en el
+    caller — solo procede si no existe NINGUNA referencia válida.
+    """
+    reference_values = _plausible_shares_values(items)
+    if not reference_values:
+        # sin referencia no hay desambiguación: amputa los ofensores y deja
+        # pasar el resto (el raise de doctrina B lo decide el caller)
+        keep = [it for it in items if _implausible_shares(it) is None]
+        return keep, len(items) - len(keep)
+    reference = statistics.median(reference_values)
+    keep: list[dict[str, Any]] = []
+    skipped = 0
+    for item in items:
+        corrupt = _implausible_shares(item)
+        if corrupt is None:
+            keep.append(item)
+            continue
+        fixed: dict[str, Any] | None = None
+        for factor in _SHARE_SCALE_FACTORS:
+            candidate = dict(item)
+            plausible = True
+            for field in _SHARE_FIELDS:
+                value = item.get(field)
+                if value is None or isinstance(value, bool):
+                    continue
+                try:
+                    scaled = float(value) * factor
+                except (TypeError, ValueError):
+                    continue
+                if scaled < MIN_PLAUSIBLE_SHARES:
+                    plausible = False
+                    break
+                ratio = reference / scaled
+                if not _SHARE_RATIO_TOLERANCE[0] <= ratio <= _SHARE_RATIO_TOLERANCE[1]:
+                    plausible = False
+                    break
+            if plausible:
+                for field in _SHARE_FIELDS:
+                    value = item.get(field)
+                    if value is None or isinstance(value, bool):
+                        continue
+                    with contextlib.suppress(TypeError, ValueError):
+                        candidate[field] = float(value) * factor
+                fixed = candidate
+                break
+        if fixed is not None:
+            keep.append(fixed)
+        else:
+            skipped += 1
+            logger.warning(
+                "statements: periodo %s amputado — shares %r sin escala deducible "
+                "(referencia %.0f)",
+                item.get("period_ending"),
+                corrupt,
+                reference,
+            )
+    return keep, skipped
 
 
 # Fase B (B-2): variables críticas cuya re-expresión por la SEC es un
@@ -258,18 +354,31 @@ def ingest_statements(
     symbol = ticker.upper().strip()
     company, _ = Company.objects.get_or_create(ticker=symbol)
     items = fetch_statements(symbol, statement_type, fetcher=fetcher, period=period)
+    # Fase N: normaliza filamentos históricos en miles/millones; amputa el
+    # periodo si nada deduce. Raise solo si el proveedor es basura completa
+    # (cero plausibles en todo el fetch — doctrina B intacta).
+    offenders = [it for it in items if _implausible_shares(it) is not None]
+    # doctrina B: raise solo si TODOS los items del fetch son ofensores
+    # (proveedor sistemáticamente corrupto, sin desambiguación posible).
+    if offenders and len(offenders) == len(items):
+        raise CorruptStatementError(
+            f"{symbol} {statement_type}: proveedor corrupto sistemático — "
+            "todas las filas con shares implausibles; ingesta abortada"
+        )
+    items, skipped = _normalize_shares_scaling(items)
+    if skipped:
+        logger.warning(
+            "%s %s: %d periodo(s) amputado(s) por shares sin escala deducible",
+            symbol,
+            statement_type,
+            skipped,
+        )
     created = 0
     existing = 0
     for item in items:
         period_end = parse_period_end(item)
         if period_end is None:
             continue
-        corrupt = _implausible_shares(item)
-        if corrupt is not None:
-            raise CorruptStatementError(
-                f"{symbol} {statement_type}: shares implausibles ({corrupt:.0f}) — "
-                "unidades mal escaladas; ingesta abortada"
-            )
         statement, was_created = Statement.objects.get_or_create(
             company=company,
             period_end=period_end,
@@ -282,6 +391,22 @@ def ingest_statements(
             },
         )
         if was_created:
+            created += 1
+        elif (
+            _implausible_shares(statement.data or {}) is not None
+            and _implausible_shares(item) is None
+        ):
+            # Excepción a la congelación B-2: la fila heredada es basura de
+            # escalado (pre-guard) y el item nuevo está sano → se repara.
+            # La congelación protege historia legítima, no basura de proveedor.
+            logger.warning(
+                "%s %s %s: fila heredada corrupta reparada con ingesta plausible",
+                symbol,
+                statement_type,
+                period_end,
+            )
+            statement.data = item
+            statement.save(update_fields=["data", "updated_at"])
             created += 1
         else:
             # Doctrina B-2 (congelación): el payload nuevo jamás reescribe la

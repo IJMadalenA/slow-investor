@@ -2592,3 +2592,13 @@ Monitor de inflexiones XBRL (múltiplos vs crecimiento, márgenes secuenciales, 
 - Nota triggerAtDay: n8n usa 0=domingo (el original WF08 era [0]; mi [7] era inválido).
 ### Sweep #1 (smoke real) [RESULTADO]
 - 33 evaluados · 74 fallos · **el 69% de fallos = guard "shares implausibles"** (unidades mal escaladas en statements SEC de mid-caps — sin gasto LLM). Créditos restantes $3.84. **Bloqueo de información dominante → siguiente prioridad: normalización de escalado de shares (Fase X-bis)** — hasta entonces el sweep mensual rinde ~30% .
+
+## §66 — Fase N: normalización de escalado de shares (2026-09-03) [DONE]
+- **Diagnóstico confirmado con datos crudos**: openbb-sec devuelve `weighted_ave_diluted/basic_shares_os` en MILES para filings antiguos (era pre-2012) y en unidades para los recientes — 1 ofensor por ticker (el periodo más antiguo del fetch de 60 años). El guard B abortaba la empresa COMPLETA por un periodo de 2010 que ni alimenta el fair value.
+- **Guard v2** (`_normalize_shares_scaling`): referencia = mediana de shares plausibles del PROPIO ticker; ofensor ×1000/×1e6 si el ratio ref/normalizado ∈ [0.1, 10] (buybacks/emisiones de 15 años); si nada deduce → amputa el periodo (skip, no fatal); raise solo si TODOS los items son ofensores (doctrina B intacta).
+- **Reparación de herencia**: 243 filas corruptas pre-guard en DB (algunas con periodos recientes) — excepción a la congelación B-2: fila heredada corrupta + re-ingesta plausible → se repara (auditada en log). La congelación protege historia legítima, no basura de proveedor.
+- Verificado en producción: COHR/MOH/ACHC **8/8 OK** con los periodos 2010-2011 normalizados (MOH fila heredada del 08-20 reparada: 46425 → 46,425,000). Lote de reparación de los 62 fallos del sweep #1 corriendo en background (/tmp/repair.log).
+- 10 tests nuevos (normalización ×1000/×1e6, skip, doctrina B, dual-field, idempotencia, reparación herencia, congelación intacta) · 1280 green · ruff/ty limpios.
+### Deuda conexa
+- El mismo escalado en miles puede aparecer en balance/cash — la normalización cubre los campos de shares en cualquier tipo automáticamente.
+- Los 74 tickers del sweep #1 sin statements quedan para el sweep mensual del día 1 (o el lote de reparación en curso).
