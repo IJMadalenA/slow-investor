@@ -19,12 +19,17 @@
             "node": "Score outcomes",
             "type": "main",
             "index": 0
+          },
+          {
+            "node": "1 · Llenadas de órdenes de reposo (Fase O)",
+            "type": "main",
+            "index": 0
           }
         ]
       ]
     }
   },
-  "name": "03 · L-V 10:00 · Outcome Scoring",
+  "name": "03 · L-V 10:00 · Outcome Scoring + Llenadas",
   "nodes": [
     {
       "id": "fce17213-7037-4328-bf63-2ed136c29c7f",
@@ -89,6 +94,23 @@
         },
         "sendBody": false,
         "url": "http://web:8000/api/v1/margin/check"
+      }
+    },
+    {
+      "id": "b58c13df-e9b0-4631-b107-1abfe06c834c",
+      "name": "1 · Llenadas de órdenes de reposo (Fase O)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        448,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "options": {
+          "timeout": 600000
+        },
+        "url": "http://web:8000/api/v1/tactics/check-fills"
       }
     }
   ],

@@ -129,6 +129,26 @@ def sweep_status_endpoint(request):
         raise _fail("estado del sweep", exc) from None
 
 
+@router.post("/tactics/check-fills")
+def tactics_check_fills(request):
+    """Fase O: llena órdenes de reposo cuyo precio cruzó el LIMIT.
+
+    Se invoca diariamente tras el scoring (WF03) — los precios están frescos
+    y las RESTING que el mercado alcanzó pasan a GENERATED (heat). Telegram
+    solo si hubo llenadas.
+    """
+    from apps.tactics.services.blueprint import check_resting_fills
+
+    try:
+        stats = check_resting_fills()
+    except Exception as exc:
+        raise _fail("chequeo de llenadas", exc) from None
+    if stats["count"]:
+        llenadas = ", ".join(stats["filled"][:8])
+        _notify(f"🎯 LLENADAS: {stats['count']} orden(es) de reposo llenadas: {llenadas}")
+    return stats
+
+
 @router.post("/fundamentals/ingest-anchors")
 def ingest_anchors(request):
     """Anclas intrínsecas del universo vigilado (F59). Chain-start WF 11.

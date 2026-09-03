@@ -2611,3 +2611,19 @@ Monitor de inflexiones XBRL (múltiplos vs crecimiento, márgenes secuenciales, 
 - Relanzamiento del sweep CANCELADO (resolución del operador): el mercado ya tiene veredictos <24h (893 del sweep #1 + reparación en curso) — el guard de frescura <7d haría el relanzamiento un no-op. Próximo sweep: WF10, 1-oct 09:30 Madrid.
 - Lote de reparación: corriendo (15-20/62, ~8.5/h, ETA ~5h — monitor: `docker exec slow_investor-web-1 tail -3 /tmp/repair.log`).
 - Suite 1287 green · ruff/ty limpios · 9/9 páginas 200 (calendar 0.08s post-fix).
+
+## §68 — Fase O: entrada limitada al valor + órdenes de reposo (2026-09-03) [DONE]
+- **La respuesta cuantitativa**: 0 de 22 BUY vigentes pasaban la Ley 3 — la doctrina exige upside ≥ ~4-9% (RR 1.5 x ATR_MULT 2 x ATR) y TODO el universo está por encima de su ancla (GS -34%, JPM -37%, TSM -2%). No era dato: era el diseño persiguiendo mercado.
+- **O-1**: `generate_blueprint` despeja `entry_limit = FV - RRxMULTxATR` → TP = FV exacto, Ley 3 satisfecha POR CONSTRUCCION. `entry = min(cierre, entry_limit)`: mercado da margen → GENERATED; no → RESTING (LIMIT de reposo bajo el precio).
+- **O-2**: `TradeBlueprint.Status.RESTING` + migración 0002.
+- **O-3**: heat/cap intactos — RESTING no consume nada (intención, no exposición). `_live_blueprints` ya filtraba GENERATED.
+- **O-4**: engine con dedup por EMPRESA (level_rank: STRONG_BUY > BUY > SPEC; empate → reciente) — TSM x2/GS x3 outcomes → 1 póliza. STALE extiende a RESTING. Stats +resting.
+- **O-5**: `check_resting_fills()` — cierre ≤ LIMIT → RESTING→GENERATED + evento LLENADA. Endpoint POST /tactics/check-fills, nodo en WF03 tras scoring (precios frescos). Contabilidad exacta: el fill re-crea GENERATED solo si no hay viva (carrera A-2).
+- **O-6**: PÓLIZAS — badge RESTING púrpura, KPI EN REPOSO (LIMIT esperando el ancla - sin heat).
+- **Ley nueva descubierta por O3**: entry de valor + ATR enorme → SL < 0 (RDDT) — `size_position` aborta "volatilidad incompatible: el stop 2xATR cae por debajo de cero". La ley 3 vieja nunca lo exponía.
+- **⚠️ HALLAZGO CRÍTICO — enfermedad en el lado ALTO**: las anclas de varias empresas del sweep son basura por shares sobre-escalados en statements (NFLX dil=4,261M — x10, FV 29.84 vs mercado ~900; NVDA FV 24.47 pre/post-split; RDDT idem). El guard Fase B/N solo caza el lado BAJO (<100k) — el lado ALTO necesita el mismo tratamiento de normalización (Fase N-bis, siguiente prioridad): los 10 LIMIT de reposo con anclas basura (NVDA 2.95, NFLX 23.37, RDDT 0.73) son imposibles de llenar y NO son operables hasta normalizar.
+- Verificado en vivo: WF08 → 10 RESTING con TP = FV exacto por construcción · heat $0.00 con 10 pólizas. 1302 green.
+### Siguiente (Fase N-bis)
+1. Normalización high-side de shares vía referencia intra-ticker (los statements tienen 60 años de historia: la escala correcta es la mediana de los periodos en que NI/rev cuadran).
+2. Recalc de anclas de los tickers con statement reparado + re-run WF08.
+3. Re-audit del guard de saneamiento para high-side.

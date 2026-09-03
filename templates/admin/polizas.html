@@ -27,6 +27,7 @@
             }
             .polizas-chip--stale { color: var(--nerv-orange, #FF9900); }
             .polizas-chip--live { color: var(--data-green, #50FF50); }
+            .polizas-chip--resting { color: var(--nerv-purple, #C060FF); }
             .heat-bar { height: 8px; background: rgba(0, 0, 0, 0.4); border: 1px solid var(--nerv-dark-gray, #1A1A1A); margin-top: 0.4rem; }
             .heat-bar__fill { height: 100%; background: var(--data-green, #50FF50); }
             .heat-bar__fill--over { background: var(--alert-red, #FF3030); }
@@ -95,6 +96,7 @@
                 <span class="m-sub">de ${{ heat|floatformat:"2" }} en riesgo</span>
             </div>
             <div class="kpi-cell {% if not vivas_n %}dim-zero{% endif %}"><span class="m-label">PÓLIZAS VIVAS</span><span class="m-value">{{ vivas_n }}</span><span class="m-sub">GENERATED sin orden cancelada/rechazada</span></div>
+            <div class="kpi-cell {% if not resting_n %}dim-zero{% endif %}"><span class="m-label">EN REPOSO</span><span class="m-value">{{ resting_n }}</span><span class="m-sub">LIMIT esperando el ancla — sin heat</span></div>
             <div class="kpi-cell dim-zero"><span class="m-label">TECHO</span><span class="m-value">{{ heat_max }}%</span><span class="m-sub">presupuesto global de cartera</span></div>
         </div>
 
@@ -118,7 +120,7 @@
                                 <tr>
                                     <td><a href="{{ p.url }}">{{ p.ticker }}</a> <span class="text-font-subtle">{{ p.company_name }}</span></td>
                                     <td>{{ p.verdict }}</td>
-                                    <td><span class="polizas-chip {% if p.is_stale %}polizas-chip--stale{% else %}polizas-chip--live{% endif %}">{{ p.status }}</span></td>
+                                    <td><span class="polizas-chip {% if p.is_stale %}polizas-chip--stale{% elif p.status == 'RESTING' %}polizas-chip--resting{% else %}polizas-chip--live{% endif %}">{{ p.status }}</span></td>
                                     <td>{{ p.order_status }}</td>
                                     <td>${{ p.entry_price|floatformat:"2" }}</td>
                                     <td class="polizas-price--sl">${{ p.sl_price|floatformat:"2" }}</td>

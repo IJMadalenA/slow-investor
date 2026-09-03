@@ -27,6 +27,9 @@ class TradeBlueprint(TimeStampedUUIDModel):
 
     class Status(models.TextChoices):
         GENERATED = "GENERATED"
+        # Fase O: LIMIT de reposo colocado sin llenar (limit_price < cierre).
+        # No consume heat ni cap del nivel — es intención, no exposición.
+        RESTING = "RESTING"
         STALE = "STALE"
 
     class OrderStatus(models.TextChoices):

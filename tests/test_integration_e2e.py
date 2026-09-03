@@ -132,13 +132,13 @@ def test_e2e_golden_path_is_idempotent(company: Company, prices, monkeypatch) ->
 
 
 @pytest.mark.django_db
-def test_e2e_value_trap_aborts_on_margin(
+def test_e2e_value_trap_becomes_resting_order_at_value(
     company: Company, prices, monkeypatch, nominal_equity
 ) -> None:
-    """BUY pero precio (106) sobre el ancla (50): aborto por falta de margen.
+    """Fase O: BUY con precio (106) sobre el ancla (50) → LIMIT de REPOSO.
 
-    Eficiencia de tabla: el aborto deja SystemEvent documental, JAMÁS una fila
-    con estado inventado.
+    La Ley 3 se satisface por construccion bajando el entry al valor:
+    la poliza nace RESTING (intencion, sin heat) esperando al ancla.
     """
     monkeypatch.setattr(mod, "fair_value_fn", lambda _t: {"fair_price": D("50.00")})
     verdict = _make_verdict(company, "BUY")
@@ -147,16 +147,17 @@ def test_e2e_value_trap_aborts_on_margin(
     stats = mod.run_blueprint_engine()
 
     assert stats["generated"] == 0
-    assert stats["aborted"] == 1
-    assert TradeBlueprint.objects.count() == 0
-    event = SystemEvent.objects.filter(
+    assert stats["resting"] == 1
+    assert stats["aborted"] == 0
+    bp = TradeBlueprint.objects.get()
+    assert bp.status == TradeBlueprint.Status.RESTING
+    assert bp.limit_price < D("50.00")  # el LIMIT espera bajo el ancla
+    assert bp.tp_price <= D("50.00")  # invariante Ley 3 por construccion
+    # sin aborto: el value trap ya no mata, convierte
+    assert not SystemEvent.objects.filter(
         kind=SystemEvent.Kind.TACTICS, dedup_key__contains=":ABORT:"
-    ).get()
-    assert "falta de margen de seguridad" in event.message
-    assert "50.00" in event.message
-    reason = mod.last_abort_reason(company.ticker)
-    assert reason is not None
-    assert "falta de margen de seguridad" in reason
+    ).exists()
+    assert mod.last_abort_reason(company.ticker) is None
 
 
 # --- Escenario C: la obsolescencia epistemológica ------------------------------

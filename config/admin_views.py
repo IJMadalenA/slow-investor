@@ -2108,6 +2108,7 @@ def polizas_view(request: HttpRequest) -> HttpResponse:
                 "company_name": company.name or company.ticker,
                 "verdict": bp.outcome.verdict.verdict,
                 "status": bp.status,
+                "is_resting": bp.status == TradeBlueprint.Status.RESTING,
                 "order_status": bp.order_status or "—",
                 "entry_price": bp.entry_price,
                 "sl_price": bp.sl_price,
@@ -2117,6 +2118,7 @@ def polizas_view(request: HttpRequest) -> HttpResponse:
                 "url": reverse("tactica_company", args=[company.ticker]),
             }
         )
+    resting_n = TradeBlueprint.objects.filter(status=TradeBlueprint.Status.RESTING).count()
     vivas_n = (
         TradeBlueprint.objects.filter(status=TradeBlueprint.Status.GENERATED)
         .exclude(
@@ -2157,6 +2159,7 @@ def polizas_view(request: HttpRequest) -> HttpResponse:
             heat_pct=round(heat_pct, 2),
             heat_over=heat_pct > float(PORTFOLIO_HEAT_MAX_PCT),
             vivas_n=vivas_n,
+            resting_n=resting_n,
             abort_events=abort_events,
             abort_n=abort_n,
         ),

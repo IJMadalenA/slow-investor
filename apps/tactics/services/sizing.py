@@ -96,6 +96,14 @@ def size_position(
     stop_distance = _floor4(entry - sl_price)
     if stop_distance <= 0:
         return _abort("volatilidad degenerada: la distancia al stop no es positiva")
+    if sl_price <= 0:
+        # Fase O (entry de valor): con el LIMIT despejado hacia el ancla, la
+        # entrada puede caer tanto que el stop 2xATR queda bajo cero — orden
+        # imposible (no existen precios negativos). Abort con nombre propio.
+        return _abort(
+            "volatilidad incompatible: el stop 2xATR cae por debajo de cero "
+            "con una entrada de valor"
+        )
 
     # Subsistema 5: Cruce Teleológico. La técnica jamás supera al fundamental.
     if fair_value is None:

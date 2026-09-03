@@ -28,7 +28,7 @@ from apps.supply_chain.services.tribunal import BUY_LEVELS
 from apps.tactics.models import TradeBlueprint
 from apps.tactics.services import atr as atr_svc
 from apps.tactics.services import sizing as sizing_svc
-from apps.tactics.services.sizing import ATR_MULTIPLE, ATR_PERIOD, RISK_PCT
+from apps.tactics.services.sizing import ATR_MULTIPLE, ATR_PERIOD, RISK_PCT, RR_MIN
 
 _DEAD_BLUEPRINT_ORDER_STATUS = (
     TradeBlueprint.OrderStatus.CANCELLED,
@@ -199,15 +199,14 @@ def generate_blueprint(outcome: VerdictOutcome) -> TradeBlueprint | None:
         _abort(reason, company, parts)
 
     price_row = latest_price(ticker)
-    entry = (
+    entry_market = (
         Decimal(str(price_row.close))
         if price_row is not None and price_row.close is not None and price_row.close > 0
         else None
     )
-    if entry is None:
+    if entry_market is None:
         abort("sin precio de entrada")
         return None
-    parts["entry"] = str(entry)
 
     rows = list(
         DailyPrice.objects.filter(
@@ -231,6 +230,30 @@ def generate_blueprint(outcome: VerdictOutcome) -> TradeBlueprint | None:
     if fair_price is None or Decimal(str(fair_price)) <= 0:
         abort("sin ancla fundamental")
         return None
+
+    # Fase O: entrada limitada al valor. La Ley 3 (TP ≤ FV) se satisface
+    # POR CONSTRUCCIÓN despejando el entry: TP = entry + RRxstop = FV exacto
+    # → entry_limit = FV - RRxATR_MULTxATR. Si el cierre actual ya da margen,
+    # se compra a mercado (GENERATED); si no, el blueprint es un LIMIT de
+    # REPOSO por debajo del precio (RESTING) — la orden espera al ancla.
+    rr_offset = Decimal(str(float(RR_MIN) * float(ATR_MULTIPLE) * float(atr_frozen)))
+    entry_limit = (Decimal(str(fair_price)) - rr_offset).quantize(
+        Decimal("0.0001"), rounding=ROUND_DOWN
+    )
+    if entry_limit <= 0:
+        abort(
+            "sin entrada con margen de seguridad: el FV ni siquiera cubre "
+            f"el riesgo técnico ({rr_offset})"
+        )
+        return None
+    entry = min(entry_market, entry_limit)
+    status = (
+        TradeBlueprint.Status.GENERATED
+        if entry_market <= entry_limit
+        else TradeBlueprint.Status.RESTING
+    )
+    parts["entry"] = str(entry)
+    parts["entry_market"] = str(entry_market)
     parts["fv"] = str(fair_price)
 
     equity, equity_source = equity_base()
@@ -335,16 +358,22 @@ def generate_blueprint(outcome: VerdictOutcome) -> TradeBlueprint | None:
                         "tif": "GTC",
                     },
                 },
-                status=TradeBlueprint.Status.GENERATED,
+                status=status,
             )
         parts["shares"] = sizing.shares
         warning_note = f" [{'; '.join(cap_warnings)}]" if cap_warnings else ""
+        event_kind = "RESTING" if status == TradeBlueprint.Status.RESTING else "GENERATED"
+        verb = (
+            "en REPOSO (LIMIT bajo el cierre)"
+            if status == TradeBlueprint.Status.RESTING
+            else "GENERADO"
+        )
         _record_event(
-            "GENERATED",
+            event_kind,
             company,
-            f"{ticker}: blueprint GENERADO — {sizing.shares}x{entry} "
-            f"SL={sizing.sl_price} TP={sizing.tp_price} "
-            f"(riesgo {sizing.capital_at_risk} de {equity} vía {equity_source})"
+            f"{ticker}: blueprint {verb} - {sizing.shares}x{entry} "
+            f"SL={sizing.sl_price} TP={sizing.tp_price} (FV {fair_price}) "
+            f"(riesgo {sizing.capital_at_risk} de {equity} via {equity_source})"
             f"{warning_note}",
             parts,
         )
@@ -371,12 +400,15 @@ def run_blueprint_engine() -> dict[str, Any]:
     stats: dict[str, Any] = {
         "stale": 0,
         "generated": 0,
+        "resting": 0,
         "aborted": 0,
         "skipped": 0,
     }
-    for blueprint in TradeBlueprint.objects.filter(status=TradeBlueprint.Status.GENERATED).exclude(
-        outcome__thesis_state=VerdictOutcome.ThesisState.VIGENTE
-    ):
+    # Fase O: las RESTING también mueren con su tesis — la intención de
+    # comprar a valor no sobrevive a un veredicto que ya no es vigente.
+    for blueprint in TradeBlueprint.objects.filter(
+        status__in=[TradeBlueprint.Status.GENERATED, TradeBlueprint.Status.RESTING]
+    ).exclude(outcome__thesis_state=VerdictOutcome.ThesisState.VIGENTE):
         stale_company = blueprint.outcome.verdict.company
         # Fase D (D-5): el salto a STALE y su evento comparten transacción —
         # un crash entre ambos jamás deja una póliza muerta sin epitafio.
@@ -400,14 +432,70 @@ def run_blueprint_engine() -> dict[str, Any]:
         .select_related("verdict__company")
         .order_by("-created_at")
     )
+    # Fase O: dedup por EMPRESA - una sola poliza por ticker aunque existan
+    # multiples outcomes vigentes (TSM x2, GS x3): gana el veredicto mas
+    # fuerte (STRONG_BUY > BUY > SPECULATIVE_BUY), empate: el mas reciente.
+    level_rank = {"STRONG_BUY": 3, "BUY": 2, "SPECULATIVE_BUY": 1}
+    by_company: dict[int, VerdictOutcome] = {}
     for outcome in eligible:
-        # Cualquier blueprint existente (GENERATED o STALE) bloquea: el
-        # OneToOne es inquebrantable y una póliza muerta no se renegocia.
+        company_id = outcome.verdict.company_id
+        current = by_company.get(company_id)
+        if current is None:
+            by_company[company_id] = outcome
+            continue
+        incumbent = current.verdict.verdict
+        challenger = outcome.verdict.verdict
+        if level_rank.get(challenger, 0) > level_rank.get(incumbent, 0):
+            by_company[company_id] = outcome
+    for outcome in by_company.values():
+        # Cualquier blueprint existente (GENERATED, RESTING o STALE) bloquea:
+        # el OneToOne es inquebrantable y una póliza muerta no se renegocia.
         if TradeBlueprint.objects.filter(outcome=outcome).exists():
             stats["skipped"] += 1
             continue
-        if generate_blueprint(outcome) is not None:
-            stats["generated"] += 1
-        else:
+        blueprint = generate_blueprint(outcome)
+        if blueprint is None:
             stats["aborted"] += 1
+        elif blueprint.status == TradeBlueprint.Status.RESTING:
+            stats["resting"] += 1
+        else:
+            stats["generated"] += 1
     return stats
+
+
+def check_resting_fills() -> dict[str, Any]:
+    """Fase O: circuito de llenado — RESTING cuyo cierre cruza el LIMIT pasa
+    a GENERATED (orden llena) y empieza a consumir heat.
+
+    Se invoca diariamente tras el scoring (WF03) cuando los precios están
+    frescos. Los que no llenan permanecen en REPOSO esperando al ancla.
+    """
+
+    filled: list[str] = []
+    for blueprint in TradeBlueprint.objects.filter(status=TradeBlueprint.Status.RESTING):
+        company = blueprint.outcome.verdict.company
+        latest = (
+            DailyPrice.objects.filter(company=company, close__isnull=False)
+            .order_by("-trade_date")
+            .first()
+        )
+        if latest is None or latest.close is None:
+            continue
+        if Decimal(str(latest.close)) <= blueprint.limit_price:
+            already = TradeBlueprint.objects.filter(
+                outcome=blueprint.outcome, status=TradeBlueprint.Status.GENERATED
+            ).exists()
+            if already:
+                continue
+            blueprint.status = TradeBlueprint.Status.GENERATED
+            blueprint.save(update_fields=["status", "updated_at"])
+            filled.append(f"{company.ticker}@{latest.close}")
+            _record_event(
+                "LLENADA",
+                company,
+                f"{company.ticker}: orden de reposo LLENADA — cierre {latest.close} "
+                f"cruzó el LIMIT {blueprint.limit_price}; la póliza pasa a viva "
+                f"(riesgo {blueprint.capital_at_risk} al heat)",
+                {"ticker": company.ticker},
+            )
+    return {"filled": filled, "count": len(filled)}

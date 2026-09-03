@@ -309,10 +309,16 @@ def test_event_dedup_race_guard(outcome: VerdictOutcome) -> None:
 
 
 @pytest.mark.django_db
-def test_engine_counts_aborts(company: Company, outcome: VerdictOutcome, prices) -> None:
-    """Sin ancla fundamental: la corrida cuenta el aborto, no fabrica filas."""
+def test_engine_counts_aborts(
+    company: Company, outcome: VerdictOutcome, prices, monkeypatch
+) -> None:
+    """Fase O: la ley 3 se satisface por construccion con el entry de valor
+    (ancla fija) → la póliza nace RESTING, jamás abortada por margen."""
+    monkeypatch.setattr(mod, "fair_value_fn", lambda _t: {"fair_price": D("50.00")})
     result = mod.run_blueprint_engine()
-    assert result == {"stale": 0, "generated": 0, "aborted": 1, "skipped": 0}
+    assert result["resting"] == 1
+    assert result["generated"] == 0
+    assert result["aborted"] == 0
 
 
 # --- remediación review F58 -------------------------------------------------
