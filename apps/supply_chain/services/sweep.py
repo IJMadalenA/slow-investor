@@ -140,6 +140,7 @@ def _run_sweep(*, workers: int, reserve: float) -> None:
     started = timezone.now()
     start_mono = time.monotonic()
     done, failed, skipped = 0, 0, 0
+    since_check = 0
     total = 0
     verdicts: list[str] = []
     stop_reason: str | None = None
@@ -188,7 +189,12 @@ def _run_sweep(*, workers: int, reserve: float) -> None:
                             stop_reason = "presupuesto agotado (402)"
                             break
                         logger.warning("sweep: %s evaluación falló: %s", ticker, exc)
-                if stop_reason is not None or (done and done % 25 == 0):
+                # F62 (lección del flaky): el cheque dispara por COMPLETADOS
+                # DESDE EL ULTIMO CHEQUE — done%25 se salta múltiplos cuando
+                # las ráfagas no alinean (24→27) y el guard jamás dispara.
+                since_check += len(done_futs)
+                if stop_reason is not None or since_check >= 25:
+                    since_check = 0
                     # progreso en vivo para /sweep/status
                     with _state_lock:
                         _state.update(done=done, failed=failed, total=total)

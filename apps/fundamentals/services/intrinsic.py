@@ -406,6 +406,26 @@ def upsert_valuation_fact(company: Any, *, force: bool = False) -> ValuationFact
     if payload is None:  # pragma: no cover - el período se verificó antes de llegar aquí
         return None
     facts = payload["facts"]
+    # Fase N-bis: el Oráculo Externo (yfinance) es la verdad de la ESCALA.
+    # Los statements históricos llegan sobre-escalados (NFLX: 24.5B vs 4.16B
+    # reales) y el EPS del filing ya es intrínsecamente unitario: se repara
+    # la escala de shares, JAMÁS el EPS.
+    from apps.market.services.reference_shares import reference_shares
+
+    reference = reference_shares(company.ticker)
+    statement_shares = facts.get("shares_outstanding_diluted")
+    if reference is not None and statement_shares is not None:
+        ratio = float(statement_shares) / reference
+        if ratio > 1.5 or ratio < 0.67:
+            logger.critical(
+                "DATA_SCALE: %s statement shares %.4g vs mercado %.4g (x%.2f) — "
+                "ancla recalculada con shares de referencia",
+                company.ticker,
+                float(statement_shares),
+                reference,
+                ratio,
+            )
+        facts["shares_outstanding_diluted"] = Decimal(reference)
     corrupt_reason = _anchor_scale_guard(company, facts, payload["currency"])
     fact, _created = ValuationFact.objects.get_or_create(
         company=company,
@@ -457,6 +477,14 @@ def upsert_valuation_fact(company: Any, *, force: bool = False) -> ValuationFact
         "eps_diluted": fact.eps_diluted,
         "tangible_book_value": fact.tangible_book_value,
     }
+    # Fase N-bis: la referencia del mercado manda sobre la escala congelada
+    # (fila heredada sobre-escalada x5.87, caso NFLX). El EPS del filing se
+    # queda: es intrinsecamente unitario.
+    if reference is not None:
+        frozen["shares_outstanding_diluted"] = Decimal(reference)
+    if reference is not None and fact.shares_outstanding_diluted != Decimal(reference):
+        fact.shares_outstanding_diluted = Decimal(reference)
+        fact.save(update_fields=["shares_outstanding_diluted", "updated_at"])
     calc = calculate_intrinsic_value(frozen)
     fact.dcf_value = calc["dcf_value"]
     fact.graham_value = calc["graham_value"]
@@ -473,6 +501,23 @@ def upsert_valuation_fact(company: Any, *, force: bool = False) -> ValuationFact
             "updated_at",
         ]
     )
+    # Fase N-bis: guardián de sanidad 25x — una ancla a más de 25x del cierre
+    # es enfermedad de datos, no opinión de valor (NVDA a 9x es Graham
+    # legitimo; NFLX a 0.36x con statement-shares es basura que la referencia
+    # ya corrigió — esto vela si la referencia falla y el mal escala resurge).
+    from apps.market.services.prices import latest_price
+
+    close_row = latest_price(company.ticker)
+    if close_row is not None and close_row.close and fact.fair_value:
+        market_ratio = float(fact.fair_value) / float(close_row.close)
+        if market_ratio > 25 or market_ratio < 1 / 25:
+            reason = (
+                f"DATA_CORRUPTED: ancla {fact.fair_value} a {market_ratio:.1f}x "
+                f"del cierre {close_row.close}"
+            )
+            logger.critical("%s: %s", company.ticker, reason)
+            _purge_anchor(fact, reason)
+            return fact
     return fact
 
 

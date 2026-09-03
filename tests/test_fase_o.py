@@ -317,5 +317,5 @@ def test_sizing_aborts_when_stop_goes_negative() -> None:
         weight_cap_pct=Decimal("1.5"),
     )
     assert result.abort_reason is not None
-    assert "por debajo de cero" in result.abort_reason
+    assert "ABORTED_BY_RISK" in result.abort_reason and "por debajo de cero" in result.abort_reason
     assert result.sl_price is None

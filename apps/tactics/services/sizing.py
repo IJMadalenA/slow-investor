@@ -101,8 +101,8 @@ def size_position(
         # entrada puede caer tanto que el stop 2xATR queda bajo cero — orden
         # imposible (no existen precios negativos). Abort con nombre propio.
         return _abort(
-            "volatilidad incompatible: el stop 2xATR cae por debajo de cero "
-            "con una entrada de valor"
+            "ABORTED_BY_RISK: volatilidad incompatible - el stop 2xATR cae "
+            "por debajo de cero con una entrada de valor"
         )
 
     # Subsistema 5: Cruce Teleológico. La técnica jamás supera al fundamental.

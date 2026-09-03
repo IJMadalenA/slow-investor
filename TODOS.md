@@ -2627,3 +2627,8 @@ Monitor de inflexiones XBRL (múltiplos vs crecimiento, márgenes secuenciales, 
 1. Normalización high-side de shares vía referencia intra-ticker (los statements tienen 60 años de historia: la escala correcta es la mediana de los periodos en que NI/rev cuadran).
 2. Recalc de anclas de los tickers con statement reparado + re-run WF08.
 3. Re-audit del guard de saneamiento para high-side.
+### Fase O — cierre del despliegue (2026-09-03)
+- **Bug de integración corregido**: la inyección de reference_shares no llegaba al cálculo congelado de filas existentes (congelación B-2) — el ancla NFLX seguía 29.84 con shares 24.5B. Fix: la referencia del mercado manda sobre la escala congelada (fact.shares actualizado a 4.16B) y el engine RE-EMITE las RESTING cuyo FV cambió (LIMIT obsoleto = orden que nadie llenaría).
+- **Resultado final WF08**: 6 RESTING con anclas saneadas (NFLX FV 31.14 LIMIT 24.45 · XOM FV 73.49 · JNJ FV 106.82 · HRMY · PLD · XTNT) + 9 aborts correctos: NVDA/RDDT/DT → ABORTED_BY_RISK (SL<0 por ATR masivo vs entrada de valor) y GOOGL/UNH/JPM → "sin acciones dimensionables" (cap 1.5-3% de equity $3.2K no alcanza para 1 acción de $150-700).
+- **Cuello de capital honesto**: con equity $3,202, las leyes Risk-First solo operan acciones <$96. GOOGL/UNH/JPM (BUY de calidad) son imposibles por tamaño, no por filtros. Palanca del operador: capital o fraccionamiento.
+- 46 tests tácticos green · suite 1308+ green.

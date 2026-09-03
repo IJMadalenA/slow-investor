@@ -389,6 +389,13 @@ def generate_blueprint(outcome: VerdictOutcome) -> TradeBlueprint | None:
     return blueprint
 
 
+def _current_fair_price(outcome: VerdictOutcome) -> Decimal | None:
+    company = outcome.verdict.company
+    fv = fair_value_fn(company.ticker)
+    price = fv.get("fair_price")
+    return Decimal(str(price)) if price is not None else None
+
+
 def run_blueprint_engine() -> dict[str, Any]:
     """Corrida idempotente: muertes epistemológicas primero, generación después.
 
@@ -448,11 +455,20 @@ def run_blueprint_engine() -> dict[str, Any]:
         if level_rank.get(challenger, 0) > level_rank.get(incumbent, 0):
             by_company[company_id] = outcome
     for outcome in by_company.values():
-        # Cualquier blueprint existente (GENERATED, RESTING o STALE) bloquea:
-        # el OneToOne es inquebrantable y una póliza muerta no se renegocia.
-        if TradeBlueprint.objects.filter(outcome=outcome).exists():
-            stats["skipped"] += 1
-            continue
+        # GENERATED (llenada) y STALE bloquean: el OneToOne es inquebrantable
+        # y una póliza llena o muerta no se renegocia. Una RESTING en cambio
+        # es intención viva: si el ancla cambió, se re-emite con el ancla
+        # actual (una orden de reposo a un precio viejo no la llenaría nadie).
+        existing_bp = TradeBlueprint.objects.filter(outcome=outcome).first()
+        if existing_bp is not None:
+            if (
+                existing_bp.status == TradeBlueprint.Status.RESTING
+                and existing_bp.fair_value_price != _current_fair_price(outcome)
+            ):
+                existing_bp.delete()
+            else:
+                stats["skipped"] += 1
+                continue
         blueprint = generate_blueprint(outcome)
         if blueprint is None:
             stats["aborted"] += 1

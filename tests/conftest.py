@@ -52,3 +52,13 @@ def funnel_logs(caplog: pytest.LogCaptureFixture) -> Iterator[pytest.LogCaptureF
     caplog.set_level(logging.INFO, logger="apps")
     yield caplog
     apps_logger.propagate = old_propagate
+
+
+@pytest.fixture(autouse=True)
+def _no_market_reference(monkeypatch):
+    """Fase N-bis: el Oráculo Externo (yfinance) OFF por defecto — cero red en
+    tests. Los tests del Oráculo (test_fase_nbis) lo re-parchean explícitamente."""
+    monkeypatch.setattr(
+        "apps.market.services.reference_shares.reference_shares",
+        lambda ticker: None,
+    )
