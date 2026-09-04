@@ -2744,3 +2744,10 @@ La reestructura E2/E3 dejó 5 cabos; todos cerrados:
 - **B8 (veredicto del operador)**: el dashboard de Alpaca es SOLO LECTURA para el humano. No se mapea `replaced` ni se persigue `replaced_by` — YAGNI: cero código para un acto de insubordinación contra el sistema. Django es la única fuente de verdad.
 
 Tests nuevos: 5 (orphan-cancel, dedup entre corridas, agregado de batch, orden ausente, paginación 1001 en 3 llamadas). Suite: **1366 passed ×2** (~50s). Sync real: 106/0 errores.
+
+### Auditoría Ronda 3 — perímetro sellado (2026-09-04)
+- **F1**: red de órdenes desconocidas en el sync (fase 1.5) — consecuencia operativa de la ley B8: toda orden de la cuenta pertenece al sistema; una abierta sin blueprint = huérfana → evento ERROR con dedup `BROKER:unknown:{order_id}`, jamás auto-cancel (carrera emit→save). Verificado en producción: 0 desconocidas (perímetro limpio).
+- **F2**: paginación blindada contra empates de timestamp (`until = oldest - 1µs` + dedup por id).
+- **F3**: ley fundacional B8 escrita en el docstring del adapter (dashboard Alpaca = solo lectura; Django única fuente de verdad).
+- **Trabajo paralelo `00c1984` auditado** (admin row actions): limpio — sin SQL crudo, CSRF/permisos Django, messages framework.
+- Suite: **1368 passed**. Gates ×3 limpios. **Perímetro sellado sin cabos.** Única línea abierta: M5 → Fase A.2 (lifecycle OCO, feature del RFC).
