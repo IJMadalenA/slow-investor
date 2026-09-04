@@ -2778,3 +2778,9 @@ Tests nuevos: 5 (orphan-cancel, dedup entre corridas, agregado de batch, orden a
 - `get_positions()` proyecta 3 campos nuevos de Alpaca: `unrealized_plpc` (P&L % nativo), `market_value`, `cost_basis` → `run_mirror` los expone en rows y unknown.
 - Dashboard: `BROKER // DISTRIBUCIÓN` (pesos por market_value, meta $ total paper) y `BROKER // P/L LATENTE` (mismo `_pl_diverging`, escala -50..+100 compartida con el manual) — clonados del vocabulario visual ROW 2, bajo la tabla del espejo. Incluyen compras manuales del operador (`unknown`). Desaparecen si el broker cae.
 - Suite: **1382 passed**. Gates ×3 limpios. Smoke real: 200, meta $14,077, TOTAL +0.1% ($14.53 vivo).
+
+### Fase B.1 — El Latido y el Tesoro Real (2026-09-04)
+- **Brecha 3 cerrada (heartbeat)**: `run_heartbeat()` (lectura pura, 0 escrituras probadas con CaptureQueriesContext) audita DB + pólizas vivas + fills del día + OCOs + Alpaca. Telegram 🟢 diario (import tardío, best-effort); caída → endpoint 500 → errorWorkflow n8n → alerta propia: doble cobertura del silencio. Endpoint `POST /broker/heartbeat`. **Workflow 12** (`IQDqPBjxzmTnL2cF`) cron 23:00, publicado, exec manual verificada (success 1.2s).
+- **Oráculo de Capital (Riesgo Cero)**: `get_account()` proyecta equity/cash/buying_power/last_equity en Decimal (anti-dict como el resto). Solo display: meta del espejo del dashboard (`EQUITY $X · BP $Z`). El motor de sizing aún no lee de aquí — conexión en B.3.
+- Smoke real: 104 pólizas vivas · 7 OCOs · 13 fills hoy · EQUITY $99,968.59 · BP $168,901.02.
+- Suite: **1389 passed**. Gates ×3 limpios.
