@@ -690,6 +690,79 @@
                 </div>
             </section>
 
+            {% if mirror_state == 'ok' and mirror_dist %}
+            <div class="pl-grid">
+                <section class="nerv-panel">
+                    <header class="nerv-panel__header">
+                        <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                        <h2 class="nerv-panel__title">BROKER // DISTRIBUCIÓN</h2>
+                        <span class="nerv-panel__meta">${{ mirror_mv_total|floatformat:"0" }}</span>
+                    </header>
+                    <div class="nerv-panel__body">
+                        <div class="pano-stack">
+                            {% for p in mirror_dist %}
+                                <div class="pano-seg pano-seg--{{ forloop.counter0 }}" style="width: {{ p.weight_pct }}%" title="{{ p.ticker }} · {{ p.weight_pct }}% del paper portfolio"></div>
+                            {% endfor %}
+                        </div>
+                        <div class="pano-dist">
+                            {% for p in mirror_dist %}
+                                <div class="pano-dist-row">
+                                    <span class="pano-dist-chip pano-seg--{{ forloop.counter0 }}"></span>
+                                    <span class="pano-dist-ticker">{{ p.ticker }}</span>
+                                    <span class="pano-dist-w">{{ p.weight_pct }}%</span>
+                                </div>
+                            {% endfor %}
+                        </div>
+                    </div>
+                </section>
+
+                <section class="nerv-panel">
+                    <header class="nerv-panel__header">
+                        <span class="nerv-panel__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+                        <h2 class="nerv-panel__title">BROKER // P/L LATENTE</h2>
+                        <span class="nerv-panel__meta">EJE 0 = BREAK-EVEN</span>
+                    </header>
+                    <div class="nerv-panel__body">
+                        <div class="pl-row pl-row--total">
+                            <span class="pl-ticker">TOTAL</span>
+                            <span class="pl-track">
+                                {% if mirror_pl_panel.total.bar %}
+                                    <span class="pl-zero" style="left: {{ mirror_pl_panel.axis.zero_pct }}%"></span>
+                                    <span class="pl-fill {% if mirror_pl_panel.total.bar.neg %}pl-fill--neg{% else %}pl-fill--pos{% endif %}" style="left: {{ mirror_pl_panel.total.bar.left_pct }}%; width: {{ mirror_pl_panel.total.bar.width_pct }}%"></span>
+                                {% endif %}
+                            </span>
+                            <span class="pl-val {% if mirror_pl_panel.total.pl_pct is not None %}{% if mirror_pl_panel.total.pl_pct < 0 %}pl-val--neg{% else %}pl-val--pos{% endif %}{% else %}pl-none{% endif %}" {% if mirror_pl_panel.total.pl_usd is not None %}title="${{ mirror_pl_panel.total.pl_usd|floatformat:'2' }}"{% endif %}>
+                                {% if mirror_pl_panel.total.pl_pct is not None %}{{ mirror_pl_panel.total.pl_pct|floatformat:"+1" }}%{% else %}—{% endif %}
+                            </span>
+                        </div>
+                        {% for p in mirror_pl_panel.rows %}
+                            <div class="pl-row">
+                                <span class="pl-ticker">{{ p.ticker }}</span>
+                                <span class="pl-track">
+                                    {% if p.bar %}
+                                        <span class="pl-zero" style="left: {{ mirror_pl_panel.axis.zero_pct }}%"></span>
+                                        <span class="pl-fill {% if p.bar.neg %}pl-fill--neg{% else %}pl-fill--pos{% endif %}" style="left: {{ p.bar.left_pct }}%; width: {{ p.bar.width_pct }}%"></span>
+                                    {% endif %}
+                                </span>
+                                <span class="pl-val {% if p.pl_pct is not None %}{% if p.pl_pct < 0 %}pl-val--neg{% else %}pl-val--pos{% endif %}{% else %}pl-none{% endif %}" {% if p.pl_usd is not None %}title="${{ p.pl_usd|floatformat:'2' }}"{% endif %}>
+                                    {% if p.pl_pct is not None %}{{ p.pl_pct|floatformat:"+1" }}%{% else %}—{% endif %}
+                                </span>
+                            </div>
+                        {% endfor %}
+                        <div class="pl-axis" aria-hidden="true">
+                            <span></span>
+                            <span class="pl-scale">
+                                <span style="left: 0%">{{ mirror_pl_panel.axis.vmin|floatformat:"0" }}%</span>
+                                <span style="left: {{ mirror_pl_panel.axis.zero_pct }}%">0</span>
+                                <span style="left: 100%">{{ mirror_pl_panel.axis.vmax|floatformat:"0" }}%</span>
+                            </span>
+                            <span></span>
+                        </div>
+                    </div>
+                </section>
+            </div>
+            {% endif %}
+
             <!-- ROW 4: tribunal + anomalías -->
             <section class="nerv-panel">
                 <header class="nerv-panel__header">

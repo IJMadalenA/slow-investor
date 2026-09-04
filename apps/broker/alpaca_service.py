@@ -216,6 +216,11 @@ class AlpacaService:
                     "avg_entry_price": Decimal(str(p.avg_entry_price)),
                     "current_price": (Decimal(str(p.current_price)) if p.current_price else None),
                     "unrealized_pl": (Decimal(str(p.unrealized_pl)) if p.unrealized_pl else None),
+                    "unrealized_plpc": (
+                        Decimal(str(p.unrealized_plpc)) if p.unrealized_plpc else None
+                    ),
+                    "market_value": (Decimal(str(p.market_value)) if p.market_value else None),
+                    "cost_basis": (Decimal(str(p.cost_basis)) if p.cost_basis else None),
                 }
             )
         return out

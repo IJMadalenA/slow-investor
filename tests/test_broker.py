@@ -1152,13 +1152,25 @@ def test_fractional_fill_is_flagged_naked_and_idempotent(db, monkeypatch) -> Non
 # --- cartera espejo (A.2+): read-only por decreto ------------------------------
 
 
-def _position(symbol: str, qty: str, avg: str, price: str, pl: str) -> SimpleNamespace:
+def _position(
+    symbol: str,
+    qty: str,
+    avg: str,
+    price: str,
+    pl: str,
+    plpc: str | None = None,
+    mv: str | None = None,
+    basis: str | None = None,
+) -> SimpleNamespace:
     return SimpleNamespace(
         symbol=symbol,
         qty=qty,
         avg_entry_price=avg,
         current_price=price,
         unrealized_pl=pl,
+        unrealized_plpc=plpc,
+        market_value=mv,
+        cost_basis=basis,
     )
 
 
@@ -1198,8 +1210,8 @@ def test_mirror_reconciles_grouped_blueprints_zero_writes(db, monkeypatch) -> No
     )
     fake = _inject_fake_client(monkeypatch)
     fake.positions = [
-        _position("HRMY", "70", "41.75", "41.83", "5.60"),
-        _position("SMPL", "263", "11.29", "11.35", "14.47"),
+        _position("HRMY", "70", "41.75", "41.83", "5.60", "8", "2928.10", "2922.50"),
+        _position("SMPL", "263", "11.29", "11.35", "14.47", "4.9", "2985.05", "2969.27"),
     ]
 
     with CaptureQueriesContext(connection) as ctx:
@@ -1213,6 +1225,9 @@ def test_mirror_reconciles_grouped_blueprints_zero_writes(db, monkeypatch) -> No
     assert hrmy["match"] is True
     assert hrmy["avg_entry_price"] == Decimal("41.75")
     assert len(hrmy["ocos"]) == 1
+    assert hrmy["unrealized_plpc"] == Decimal("8")
+    assert hrmy["market_value"] == Decimal("2928.10")
+    assert hrmy["cost_basis"] == Decimal("2922.50")
     assert [u["symbol"] for u in data["unknown"]] == ["SMPL"]
     assert data["mismatched"] == []
     assert data["total"] == 2
@@ -1278,8 +1293,8 @@ def test_dashboard_shows_alpaca_mirror(db, monkeypatch) -> None:
     visibles aunque la cartera manual (Position) esté vacía."""
     fake = _inject_fake_client(monkeypatch)
     fake.positions = [
-        _position("HRMY", "70", "41.75", "41.98", "16.10"),
-        _position("SMPL", "263", "11.29", "11.31", "5.26"),
+        _position("HRMY", "70", "41.75", "41.98", "16.10", "22.7", "2938.60", "2922.50"),
+        _position("SMPL", "263", "11.29", "11.31", "5.26", "1.8", "2974.53", "2969.27"),
     ]
 
     response = _admin_client().get("/admin/dashboard/")
@@ -1288,6 +1303,8 @@ def test_dashboard_shows_alpaca_mirror(db, monkeypatch) -> None:
     html = response.content.decode()
     assert "BROKER // ALPACA" in html
     assert "HRMY" in html and "SMPL" in html
+    assert "BROKER // DISTRIBUCIÓN" in html
+    assert "BROKER // P/L LATENTE" in html
 
 
 @PAPER_ENV
@@ -1307,3 +1324,4 @@ def test_dashboard_survives_broker_crash(db, monkeypatch) -> None:
     html = response.content.decode()
     assert "ESPEJO INDISPONIBLE" in html
     assert "HRMY" not in html
+    assert "BROKER // DISTRIBUCIÓN" not in html

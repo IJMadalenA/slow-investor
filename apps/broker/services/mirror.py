@@ -56,6 +56,9 @@ def run_mirror(service: AlpacaService | None = None) -> dict[str, Any]:
             "match": alpaca is not None and alpaca["qty"] == row["qty"],
             "current_price": alpaca["current_price"] if alpaca else None,
             "unrealized_pl": alpaca["unrealized_pl"] if alpaca else None,
+            "unrealized_plpc": alpaca["unrealized_plpc"] if alpaca else None,
+            "market_value": alpaca["market_value"] if alpaca else None,
+            "cost_basis": alpaca["cost_basis"] if alpaca else None,
             "ocos": row["ocos"],
         }
         positions_out.append(entry)
@@ -73,6 +76,9 @@ def run_mirror(service: AlpacaService | None = None) -> dict[str, Any]:
                     "avg_entry_price": p["avg_entry_price"],
                     "current_price": p["current_price"],
                     "unrealized_pl": p["unrealized_pl"],
+                    "unrealized_plpc": p["unrealized_plpc"],
+                    "market_value": p["market_value"],
+                    "cost_basis": p["cost_basis"],
                 }
             )
 

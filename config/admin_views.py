@@ -498,6 +498,58 @@ def dashboard(request: HttpRequest) -> HttpResponse:
     except Exception:
         logger.exception("espejo Alpaca indisponible para el PANORAMA")
 
+    # Paneles del espejo (distribución + P/L latente del broker): mismo
+    # vocabulario visual que los manuales, datos de Alpaca, read-only.
+    mirror_dist: list[dict[str, Any]] | None = None
+    mirror_pl_panel: dict[str, Any] | None = None
+    mv_total: Any = None
+    if mirror is not None:
+        from decimal import Decimal
+
+        merged = [*mirror["positions"], *mirror["unknown"]]
+        mv_total = sum(
+            (row["market_value"] for row in merged if row["market_value"]),
+            Decimal("0"),
+        )
+        if mv_total:
+            mirror_dist = sorted(
+                (
+                    {
+                        "ticker": row.get("ticker") or row["symbol"],
+                        "weight_pct": round(float(row["market_value"] / mv_total * 100), 2),
+                    }
+                    for row in merged
+                    if row["market_value"]
+                ),
+                key=lambda r: -r["weight_pct"],
+            )
+            cost_total = sum(
+                (row["cost_basis"] for row in merged if row["cost_basis"]),
+                Decimal("0"),
+            )
+            pl_abs_total = mirror_pl_total or Decimal("0")
+            shim = {
+                "positions": [
+                    {
+                        "ticker": row.get("ticker") or row["symbol"],
+                        "unrealized_pl_pct": (
+                            float(row["unrealized_plpc"])
+                            if row["unrealized_plpc"] is not None
+                            else None
+                        ),
+                        "unrealized_pl_abs": row["unrealized_pl"],
+                    }
+                    for row in merged
+                ],
+                "totals": {
+                    "unrealized_pl_pct": (
+                        float(pl_abs_total / cost_total * 100) if cost_total else None
+                    ),
+                    "unrealized_pl_abs": pl_abs_total,
+                },
+            }
+            mirror_pl_panel = _pl_diverging(shim)
+
     funnel = report["funnel"]
     verdicts = report["verdicts"]
     outcomes = report["outcomes"]
@@ -622,6 +674,9 @@ def dashboard(request: HttpRequest) -> HttpResponse:
             mirror=mirror,
             mirror_state=mirror_state,
             mirror_pl_total=mirror_pl_total,
+            mirror_dist=mirror_dist,
+            mirror_mv_total=mv_total if mirror_dist else None,
+            mirror_pl_panel=mirror_pl_panel,
         ),
     )
 
