@@ -475,6 +475,29 @@ def dashboard(request: HttpRequest) -> HttpResponse:
         ]
     )
 
+    # Espejo Alpaca (A.2+): operaciones del sistema en el dashboard. Best-
+    # effort — el broker caído no tumba el PANORAMA (panel "indisponible").
+    mirror: dict[str, Any] | None = None
+    mirror_state = "warn"
+    mirror_pl_total: Any = None
+    try:
+        from decimal import Decimal
+
+        from apps.broker.services.mirror import run_mirror
+
+        mirror = run_mirror()
+        mirror_state = "ok"
+        pl_values = [
+            row["unrealized_pl"]
+            for row in [*mirror["positions"], *mirror["unknown"]]
+            if row["unrealized_pl"] is not None
+        ]
+        if mirror["total"]:
+            mirror_pl_total = sum(pl_values, start=Decimal("0"))
+
+    except Exception:
+        logger.exception("espejo Alpaca indisponible para el PANORAMA")
+
     funnel = report["funnel"]
     verdicts = report["verdicts"]
     outcomes = report["outcomes"]
@@ -596,6 +619,9 @@ def dashboard(request: HttpRequest) -> HttpResponse:
             state_reasons=state_reasons,
             magi_sources=magi_sources,
             has_magi=bool(magi_sources),
+            mirror=mirror,
+            mirror_state=mirror_state,
+            mirror_pl_total=mirror_pl_total,
         ),
     )
 

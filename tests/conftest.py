@@ -115,6 +115,23 @@ def _no_market_reference(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_alpaca(monkeypatch):
+    """Fase A.2+: el constructor de TradingClient resuelve DNS del broker y el
+    .env real pone ALPACA_PAPER=True — el broker queda OFF por defecto vía el
+    seam _build_client. Los tests que operan el broker inyectan su fake
+    encima (última escritura gana); el resto ve 'indisponible'."""
+
+    def _stub() -> None:
+        raise RuntimeError("broker Alpaca no disponible en tests — inyecta fake")
+
+    monkeypatch.setattr(
+        "apps.broker.alpaca_service.AlpacaService._build_client",
+        staticmethod(_stub),
+        raising=True,
+    )
+
+
+@pytest.fixture(autouse=True)
 def _no_sec_dei(monkeypatch):
     """DEI de la SEC OFF: los tests usan CIKs ficticios que hoy cuestan un 404
     real + 7s de backoff por llamada. None es determinista y equivalente al

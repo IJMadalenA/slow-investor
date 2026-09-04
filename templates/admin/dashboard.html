@@ -639,6 +639,57 @@
                 </section>
             </div>
 
+            <!-- ROW 3.5: espejo Alpaca — operaciones del sistema (read-only, A.2+) -->
+            <section class="nerv-panel">
+                <header class="nerv-panel__header">
+                    <span class="nerv-led" data-state="{{ mirror_state }}" title="espejo Alpaca"></span>
+                    <h2 class="nerv-panel__title">BROKER // ALPACA · ESPEJO</h2>
+                    {% if mirror %}
+                        <span class="nerv-panel__meta">{{ mirror.total }} POSICIONES · {{ mirror.unknown|length }} DESCONOCIDAS · {{ mirror.mismatched|length }} SIN POSICIÓN{% if mirror_pl_total is not None %} · P&L {{ mirror_pl_total|floatformat:"+2" }}{% endif %}</span>
+                    {% endif %}
+                </header>
+                <div class="nerv-panel__body" style="overflow-x:auto">
+                    {% if mirror_state == 'ok' and mirror %}
+                        {% if mirror.positions or mirror.unknown %}
+                            <table class="pano-table">
+                                <thead><tr><th>Ticker</th><th>Qty</th><th>Precio medio</th><th>Ahora</th><th>P/L $</th><th>OCO</th><th>Match</th></tr></thead>
+                                <tbody>
+                                    {% for p in mirror.positions %}
+                                        <tr>
+                                            <td class="font-semibold">{{ p.ticker }}</td>
+                                            <td>{{ p.alpaca_qty }}</td>
+                                            <td>{{ p.avg_entry_price|floatformat:"4" }}</td>
+                                            <td>{{ p.current_price|floatformat:"2" }}</td>
+                                            <td class="{% if p.unrealized_pl and p.unrealized_pl < 0 %}neg{% else %}pos{% endif %}">{% if p.unrealized_pl is not None %}{{ p.unrealized_pl|floatformat:"+2" }}{% else %}<span class="dim">—</span>{% endif %}</td>
+                                            <td class="dim">{% for o in p.ocos %}{{ o.status }}{% if not forloop.last %},{% endif %}{% empty %}—{% endfor %}</td>
+                                            <td>{% if p.match %}<span class="pos">OK</span>{% else %}<span class="neg">⚠</span>{% endif %}</td>
+                                        </tr>
+                                    {% endfor %}
+                                    {% for u in mirror.unknown %}
+                                        <tr>
+                                            <td class="font-semibold">{{ u.symbol }}</td>
+                                            <td>{{ u.qty }}</td>
+                                            <td>{{ u.avg_entry_price|floatformat:"2" }}</td>
+                                            <td>{{ u.current_price|floatformat:"2" }}</td>
+                                            <td class="{% if u.unrealized_pl and u.unrealized_pl < 0 %}neg{% else %}pos{% endif %}">{% if u.unrealized_pl is not None %}{{ u.unrealized_pl|floatformat:"+2" }}{% else %}<span class="dim">—</span>{% endif %}</td>
+                                            <td class="dim">—</td>
+                                            <td><span class="dim" title="compra manual sin blueprint">manual</span></td>
+                                        </tr>
+                                    {% endfor %}
+                                </tbody>
+                            </table>
+                        {% endif %}
+                        {% if mirror.mismatched %}
+                            <p class="font-mono text-xs mt-2">
+                                {% for m in mirror.mismatched %}<span class="neg">⚠ SIN POSICIÓN {{ m.ticker }} (bp {{ m.blueprint_qty }}) — ¿OCO ejecutado sin resolver?</span>{% if not forloop.last %} · {% endif %}{% endfor %}
+                            </p>
+                        {% endif %}
+                    {% else %}
+                        <p class="font-mono text-xs">ESPEJO INDISPONIBLE — el broker no responde; el resto del panel opera con datos locales.</p>
+                    {% endif %}
+                </div>
+            </section>
+
             <!-- ROW 4: tribunal + anomalías -->
             <section class="nerv-panel">
                 <header class="nerv-panel__header">

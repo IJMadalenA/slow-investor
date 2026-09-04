@@ -156,8 +156,25 @@ def test_service_init_crashes_without_credentials() -> None:
 
 
 @PAPER_ENV
-def test_paper_env_boots_service_on_paper_url() -> None:
-    """Con el switch activo el servicio arranca y solo conoce paper-api."""
+def test_paper_env_boots_service_on_paper_url(monkeypatch) -> None:
+    """Con el switch activo el servicio arranca y solo conoce paper-api.
+    Re-pronuncia el _build_client real (el autouse _no_alpaca lo stub-a)."""
+    from django.conf import settings
+
+    from alpaca.trading.client import TradingClient
+
+    monkeypatch.setattr(
+        AlpacaService,
+        "_build_client",
+        staticmethod(
+            lambda: TradingClient(
+                api_key=settings.ALPACA_KEY_ID,
+                secret_key=settings.ALPACA_SECRET_KEY,
+                paper=True,
+            )
+        ),
+        raising=True,
+    )
     AlpacaService()
     assert PAPER_BASE_URL == "https://paper-api.alpaca.markets"
 
@@ -1241,3 +1258,52 @@ def test_mirror_endpoint_read_only_and_fail_loud(db, monkeypatch) -> None:
     with patch("apps.broker.services.mirror.run_mirror", side_effect=RuntimeError("broker caído")):
         response = Client().get("/api/v1/broker/positions")
     assert response.status_code == 500
+
+
+# --- dashboard PANORAMA: espejo Alpaca embebido --------------------------------
+
+
+def _admin_client() -> Client:
+    from django.contrib.auth.models import User
+
+    admin = User.objects.create_superuser("op", "op@x.com", "pw")
+    client = Client()
+    client.force_login(admin)
+    return client
+
+
+@PAPER_ENV
+def test_dashboard_shows_alpaca_mirror(db, monkeypatch) -> None:
+    """El espejo read-only entra al PANORAMA: las operaciones del sistema
+    visibles aunque la cartera manual (Position) esté vacía."""
+    fake = _inject_fake_client(monkeypatch)
+    fake.positions = [
+        _position("HRMY", "70", "41.75", "41.98", "16.10"),
+        _position("SMPL", "263", "11.29", "11.31", "5.26"),
+    ]
+
+    response = _admin_client().get("/admin/dashboard/")
+
+    assert response.status_code == 200
+    html = response.content.decode()
+    assert "BROKER // ALPACA" in html
+    assert "HRMY" in html and "SMPL" in html
+
+
+@PAPER_ENV
+def test_dashboard_survives_broker_crash(db, monkeypatch) -> None:
+    """Broker caído: el PANORAMA no muere — panel de espejo indisponible,
+    el resto del dashboard opera con datos locales."""
+    from apps.broker.services import mirror
+
+    def boom() -> None:
+        raise RuntimeError("broker caído")
+
+    monkeypatch.setattr(mirror, "run_mirror", boom)
+
+    response = _admin_client().get("/admin/dashboard/")
+
+    assert response.status_code == 200
+    html = response.content.decode()
+    assert "ESPEJO INDISPONIBLE" in html
+    assert "HRMY" not in html
