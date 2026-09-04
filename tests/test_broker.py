@@ -69,7 +69,7 @@ class FakeTradingClient:
     def get_order_by_id(self, order_id):
         return self.orders[uuid.UUID(str(order_id))]
 
-    def get_orders(self, filter):  # noqa: A002 — firma del SDK
+    def get_orders(self, filter):
         return list(self.orders.values())
 
 
