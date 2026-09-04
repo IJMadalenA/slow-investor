@@ -88,6 +88,21 @@ def _no_real_network(monkeypatch):
 
     monkeypatch.setattr(socket.socket, "connect", guarded_connect)
 
+    real_getaddrinfo = socket.getaddrinfo
+
+    def guarded_getaddrinfo(host, *args, **kwargs):
+        """Los leaks también se esconden tras una resolución DNS exitosa."""
+        allowed = isinstance(host, str) and (
+            host in {"localhost", "db"} or host.startswith("127.") or host == "::1"
+        )
+        if not allowed:
+            raise RealNetworkAccess(
+                f"test resuelve DNS real ({host!r}) — mockea en la frontera del servicio"
+            )
+        return real_getaddrinfo(host, *args, **kwargs)
+
+    monkeypatch.setattr(socket, "getaddrinfo", guarded_getaddrinfo)
+
 
 @pytest.fixture(autouse=True)
 def _no_market_reference(monkeypatch):
@@ -123,6 +138,15 @@ def _no_profile_http(request, monkeypatch):
     if request.module.__name__ == "tests.test_profile":
         return
     monkeypatch.setattr("apps.filings.services.profile.fetch_company_profile", lambda ticker: {})
+
+
+@pytest.fixture(autouse=True)
+def _no_searxng(monkeypatch):
+    """El brief consulta SearXNG real (http://searxng:8080) al construir la
+    seccion de noticias. En el host el hostname ni resuelve (getaddrinfo
+    falla y news devuelve []) — verde por accidente del entorno; dentro del
+    contenedor conectaria de verdad. Cero red en tests."""
+    monkeypatch.setattr("apps.market.services.news.get_company_news", lambda *a, **k: [])
 
 
 @pytest.fixture

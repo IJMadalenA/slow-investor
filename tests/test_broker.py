@@ -35,6 +35,7 @@ from apps.market.models import DailyPrice
 from apps.supply_chain.models import TribunalVerdict, VerdictOutcome
 from apps.tactics.models import TradeBlueprint
 from apps.tactics.services import blueprint as blueprint_svc
+from tests.tactics_helpers import make_anchor, make_company, make_prices, make_verdict
 
 PAPER_ENV = override_settings(
     ALPACA_PAPER=True, ALPACA_KEY_ID="test-key", ALPACA_SECRET_KEY="test-secret"
@@ -438,21 +439,20 @@ def test_engine_freezes_gtc_for_resting_and_day_for_generated(db) -> None:
     ancla sin morir al cierre) y DAY para las inmediatas. Un RESTING en DAY
     expira cada sesión y muere CANCELLED sin haber esperado — prohibido."""
     from apps.tactics.services.blueprint import generate_blueprint
-    from tests.test_fase_o import _anchor, _company, _prices, _verdict
 
-    _company("TSMD")
-    _prices("TSMD", 42.51)
-    _anchor("TSMD", 41.35)
-    resting = generate_blueprint(_verdict("TSMD", "SPECULATIVE_BUY"))
+    make_company("TSMD")
+    make_prices("TSMD", 42.51)
+    make_anchor("TSMD", 41.35)
+    resting = generate_blueprint(make_verdict("TSMD", "SPECULATIVE_BUY"))
     assert resting is not None
     assert resting.status == TradeBlueprint.Status.RESTING
     assert resting.entry_tif == "GTC"
     assert resting.oco_spec["entry_leg"]["tif"] == "GTC"
 
-    _company("CHWD")
-    _prices("CHWD", 50.0)
-    _anchor("CHWD", 70.0)
-    generated = generate_blueprint(_verdict("CHWD", "BUY"))
+    make_company("CHWD")
+    make_prices("CHWD", 50.0)
+    make_anchor("CHWD", 70.0)
+    generated = generate_blueprint(make_verdict("CHWD", "BUY"))
     assert generated is not None
     assert generated.status == TradeBlueprint.Status.GENERATED
     assert generated.entry_tif == "DAY"
@@ -509,7 +509,7 @@ def test_activity_fields_projects_decimal_and_raw() -> None:
     fields = activity_fields(raw)
     assert fields["qty"] == Decimal("10")
     assert fields["price"] == Decimal("3.27")
-    assert fields["occurred_at"] == "2026-09-04T12:00:00Z"
+    assert str(fields["occurred_at"]) == "2026-09-04 12:00:00+00:00"
     assert fields["raw"] is raw
 
 
@@ -568,7 +568,7 @@ def test_sync_one_broken_blueprint_does_not_block_the_rest(db, monkeypatch) -> N
     """El reconcile de una póliza explota (persist de fill falla) → evento
     ERROR y las demás se reconcilian. La rota no cambia de estado (el próximo
     sync reintenta); la sana llega a FILLED con su fill registrado."""
-    from apps.broker.models import BrokerFillEvent as BFE
+    from apps.broker.models import BrokerFillEvent
 
     broken = _blueprint_row("BROK")
     healthy = _blueprint_row("HLTY", status=TradeBlueprint.Status.GENERATED)
@@ -620,8 +620,8 @@ def test_sync_one_broken_blueprint_does_not_block_the_rest(db, monkeypatch) -> N
     healthy.refresh_from_db()
     assert broken.order_status == "PLACED"  # intacta, reintenta el próximo cron
     assert healthy.order_status == "FILLED"
-    assert BFE.objects.filter(blueprint=healthy).exists()
-    assert not BFE.objects.filter(blueprint=broken).exists()
+    assert BrokerFillEvent.objects.filter(blueprint=healthy).exists()
+    assert not BrokerFillEvent.objects.filter(blueprint=broken).exists()
     assert SystemEvent.objects.filter(kind="error", message__icontains="BROK").exists()
 
 
@@ -655,7 +655,7 @@ def test_sync_passes_after_window_to_activities(db, monkeypatch) -> None:
         captured["after"] = after
         return []
 
-    bp = _blueprint_row()
+    _blueprint_row()
     _inject_fake_client(monkeypatch)
     call_command("emit_orders")
     monkeypatch.setattr(AlpacaService, "get_trade_activities", fake_activities)

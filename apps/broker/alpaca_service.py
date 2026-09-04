@@ -31,6 +31,7 @@ from alpaca.trading.requests import (
 )
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
+from django.utils.dateparse import parse_datetime
 
 PAPER_BASE_URL = "https://paper-api.alpaca.markets"
 
@@ -87,10 +88,16 @@ def client_order_id(blueprint_id: uuid.UUID, suffix: str = "") -> uuid.UUID:
     return uuid.uuid5(_BLUEPRINT_NS, f"{blueprint_id}{suffix}")
 
 
+class BrokerProtocolError(Exception):
+    """La respuesta del broker no cuadra con el contrato esperado."""
+
+
 def _as_order(response: Order | dict[str, Any]) -> Order:
     """El SDK anota Order | dict (variantes no-JSON de la API); la llamada
-    estándar siempre devuelve el modelo pydantic."""
-    assert not isinstance(response, dict), "respuesta inesperada del broker"
+    estándar siempre devuelve el modelo pydantic. Excepción explícita: un
+    assert desaparece con python -O y dejaría pasar el dict."""
+    if isinstance(response, dict):
+        raise BrokerProtocolError(f"respuesta inesperada del broker: {list(response)}")
     return response
 
 
@@ -203,12 +210,15 @@ class AlpacaService:
 
 def activity_fields(activity: dict[str, Any]) -> dict[str, Any]:
     """Proyección del dict crudo de actividad a columnas del evento."""
+    occurred = parse_datetime(str(activity["transaction_time"]))
+    if occurred is None:
+        raise BrokerProtocolError(f"transaction_time ilegible: {activity.get('transaction_time')}")
     return {
         "order_id": uuid.UUID(str(activity["order_id"])),
         "side": str(activity.get("side", "buy")),
         "qty": Decimal(str(activity["qty"])),
         "price": Decimal(str(activity["price"])),
         "cum_qty": Decimal(str(activity["cum_qty"])),
-        "occurred_at": activity["transaction_time"],
+        "occurred_at": occurred,
         "raw": activity,
     }
