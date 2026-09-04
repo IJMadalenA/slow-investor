@@ -298,19 +298,14 @@ def test_tribunal_agents_carry_grounding_rule(workflows) -> None:
         assert "Never contradict the verified metrics" in system, name
 
 
-def test_daily_alerts_syncs_teable_before_alerting(workflows) -> None:
-    """F55.1: la cartera se sincroniza ANTES de construir las alertas."""
+def test_daily_alerts_direct_cron_to_alerts(workflows) -> None:
+    """Fase 73: Teable retirado del circuito — el cron dispara las alertas
+    directamente (el portfolio vive en el admin de Django)."""
     wf = next(data for name, data in workflows if name.startswith("04_"))
-    nodes = {n["name"]: n for n in wf["nodes"]}
-    sync = nodes.get("Sync Teable Positions")
-    assert sync is not None, "falta el nodo de sync de Teable"
-    assert sync["parameters"]["method"] == "POST"
-    assert sync["parameters"]["onError"] == "continueRegularOutput"
-    # Orden: cron → sync → alertas
+    nodes = {n["name"] for n in wf["nodes"]}
+    assert "Sync Teable Positions" not in nodes
     cron_main = wf["connections"]["Alerts Cron 14:00 L-V"]["main"][0][0]["node"]
-    sync_main = wf["connections"]["Sync Teable Positions"]["main"][0][0]["node"]
-    assert cron_main == "Sync Teable Positions"
-    assert sync_main == "Build & send daily alerts"
+    assert cron_main == "Build & send daily alerts"
 
 
 def test_radar_v2_runs_every_3_days_with_universe(workflows) -> None:

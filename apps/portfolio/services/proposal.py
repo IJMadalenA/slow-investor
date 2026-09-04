@@ -1,7 +1,7 @@
 """Propuesta de posición (Fase 40): sizing determinista, cero LLM.
 
 Matemática pura sobre datos locales (veredicto + precios + posiciones).
-Solo advisory: nunca escribe Position — la cartera sigue siendo humana vía Teable.
+Solo advisory: nunca escribe Position — la cartera sigue siendo humana vía admin.
 """
 
 from __future__ import annotations

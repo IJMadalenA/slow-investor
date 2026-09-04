@@ -37,11 +37,16 @@ _DEAD_BLUEPRINT_ORDER_STATUS = (
 
 
 def equity_base() -> tuple[Decimal, str]:
-    """Equity operable: cartera activa valorada a último cierre, o nominal.
+    """Equity operable: capital real (nominal) primero, cartera como fallback.
 
-    Fallback firmado (Fase 58): settings.TACTICAL_NOMINAL_EQUITY cuando la
-    cartera en DB está vacía. Devuelve (equity, fuente).
+    Fase 73: con cuenta real (Alpaca paper $100K), el nominal MANDA — la
+    cartera registrada solo refleja posiciones, jamás el cash de la cuenta.
+    La cartera valorada a último cierre queda como fallback para entornos
+    sin nominal configurado. Devuelve (equity, fuente).
     """
+    nominal = Decimal(str(getattr(settings, "TACTICAL_NOMINAL_EQUITY", 0)))
+    if nominal > 0:
+        return nominal, "nominal"
     total = 0.0
     for position in Position.objects.filter(status=Position.Status.ACTIVE).select_related(
         "company"
@@ -55,9 +60,6 @@ def equity_base() -> tuple[Decimal, str]:
         total += float(position.shares) * close
     if total > 0:
         return Decimal(str(round(total, 2))), "cartera"
-    nominal = Decimal(str(getattr(settings, "TACTICAL_NOMINAL_EQUITY", 0)))
-    if nominal > 0:
-        return nominal, "nominal"
     return Decimal("0"), "ninguna"
 
 
@@ -454,17 +456,29 @@ def run_blueprint_engine() -> dict[str, Any]:
         challenger = outcome.verdict.verdict
         if level_rank.get(challenger, 0) > level_rank.get(incumbent, 0):
             by_company[company_id] = outcome
+    current_equity, _equity_source = equity_base()
     for outcome in by_company.values():
-        # GENERATED (llenada) y STALE bloquean: el OneToOne es inquebrantable
-        # y una póliza llena o muerta no se renegocia. Una RESTING en cambio
-        # es intención viva: si el ancla cambió, se re-emite con el ancla
-        # actual (una orden de reposo a un precio viejo no la llenaría nadie).
+        # GENERATED colocadas y STALE bloquean: el OneToOne es inquebrantable
+        # y una póliza llena o muerta no se renegocia. RESTING y GENERATED sin
+        # colocar son intenciones vivas: si el ancla o la equity cambiaron, se
+        # re-emiten (una orden de reposo a precio/equity vieja no sirve).
         existing_bp = TradeBlueprint.objects.filter(outcome=outcome).first()
         if existing_bp is not None:
-            if (
+            # Fase 73: RESTING o GENERATED aún sin colocar cuya equity congeló
+            # otra era son intenciones obsoletas — una orden dimensionada para
+            # $3.2K con cuenta de $100K nadie la quiere. GENERATED colocadas
+            # (order_status no null) o STALE quedan congeladas.
+            equity_changed = (
+                existing_bp.status
+                in (TradeBlueprint.Status.RESTING, TradeBlueprint.Status.GENERATED)
+                and existing_bp.order_status is None
+                and existing_bp.equity_value != current_equity
+            )
+            fair_changed = (
                 existing_bp.status == TradeBlueprint.Status.RESTING
                 and existing_bp.fair_value_price != _current_fair_price(outcome)
-            ):
+            )
+            if equity_changed or fair_changed:
                 existing_bp.delete()
             else:
                 stats["skipped"] += 1

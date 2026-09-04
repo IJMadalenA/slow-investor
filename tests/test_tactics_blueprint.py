@@ -76,7 +76,9 @@ def nominal_equity(settings):
 
 
 @pytest.mark.django_db
-def test_equity_falls_back_to_nominal(db) -> None:
+def test_equity_nominal_is_primary(db) -> None:
+    """Fase 73: el capital real (nominal) manda — la cartera registrada solo
+    refleja posiciones, jamás el cash de la cuenta."""
     equity, source = mod.equity_base()
     assert equity == D("10000.00")
     assert source == "nominal"
@@ -91,7 +93,8 @@ def test_equity_without_any_base_is_zero(db) -> None:
 
 
 @pytest.mark.django_db
-def test_equity_uses_active_positions(company: Company, prices) -> None:
+def test_equity_cartera_only_without_nominal(company: Company, prices) -> None:
+    """Sin nominal, la cartera activa valorada a cierre es el fallback."""
     from apps.portfolio.models import Position
 
     Position.objects.create(
@@ -100,7 +103,8 @@ def test_equity_uses_active_positions(company: Company, prices) -> None:
         shares=D("10.0000"),
         entry_date="2026-08-25",
     )
-    equity, source = mod.equity_base()
+    with override_settings(TACTICAL_NOMINAL_EQUITY=0):
+        equity, source = mod.equity_base()
     assert source == "cartera"
     assert equity == D("1060.00")  # 10 x 106.00 (último cierre)
 

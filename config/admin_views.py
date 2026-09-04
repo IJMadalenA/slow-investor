@@ -43,8 +43,6 @@ from apps.whales.models import Filer13FHolding, WatchedFiler
 
 logger = logging.getLogger(__name__)
 
-# ponytail: host-port del esquema 86xx (compose); cambiar ahí si se mueve
-TEABLE_URL = "http://localhost:8603"
 SPARK_DAYS = 180
 CALENDAR_DAYS_AHEAD = 45
 

@@ -3,13 +3,15 @@ from __future__ import annotations
 from django.contrib import admin
 from unfold.decorators import display
 
-from apps.core.admin import ReadOnlyModelAdmin
 from apps.market.models import DailyPrice
 from apps.portfolio.models import Position
 
 
 @admin.register(Position)
-class PositionAdmin(ReadOnlyModelAdmin):
+class PositionAdmin(admin.ModelAdmin):
+    """Único modelo escribible del admin (Fase 73): el registro de trades vive
+    aquí, no en Teable. El resto del admin sigue readonly por doctrina."""
+
     list_display = [
         "company_ticker",
         "average_buy_price",

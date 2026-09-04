@@ -200,7 +200,6 @@ READ_ONLY_MODEL_PATHS = [
     ("fundamentals", "statement"),
     ("market", "dailyprice"),
     ("market", "sweepsurvivor"),
-    ("portfolio", "position"),
     ("supply_chain", "extraction"),
     ("supply_chain", "suppliermention"),
     ("supply_chain", "customermention"),
@@ -359,4 +358,3 @@ def test_admin_index_shows_command_panel(client: Client, db, admin_user: User) -
     assert "http://localhost:3002/d/slow-investor-logs/" in content
     assert "var-compose_project=slow_investor" in content
     assert 'href="http://localhost:5681"' in content  # n8n
-    assert 'href="http://localhost:8603"' in content  # Teable

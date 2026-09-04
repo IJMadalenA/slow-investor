@@ -19,15 +19,6 @@ router = Router(tags=["portfolio"])
 TickerPath = Path(pattern=r"^[A-Za-z0-9.\-]{1,16}$")  # ty: ignore[call-non-callable]
 
 
-@router.post("/portfolio/sync-teable", response=dict)
-def sync_teable(request):
-    """Sync Teable → Position (F54.quater): importa los trades registrados en
-    la tabla Teable 'Positions'. Disparo manual/CLI o n8n."""
-    from apps.portfolio.services.teable_sync import sync_positions_from_teable
-
-    return sync_positions_from_teable()
-
-
 @router.get("/portfolio/stress")
 def portfolio_stress(request: HttpRequest) -> dict:
     """Vista agregada de estrés: P/L latente, pesos vs cap, Altman y ancla."""

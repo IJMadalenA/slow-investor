@@ -18,7 +18,7 @@ class ReadOnlyModelAdmin(ModelAdmin):
     """Admin de solo lectura para datos ingestados por pipelines.
 
     El sistema es API-first: las escrituras vienen de la ingesta (SEC, precios,
-    Tribunal, Teable), nunca del admin. Ver sí; crear/editar jamás. Borrar se
+    Tribunal), nunca del admin. Ver sí; crear/editar jamás. Borrar se
     conserva para higiene de datos.
     """
 

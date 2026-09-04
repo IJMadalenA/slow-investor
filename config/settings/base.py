@@ -12,6 +12,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
 class Env(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    tactical_nominal_equity: float = 0
 
     secret_key: str = "insecure-dev-only-secret-key"
     debug: bool = False
@@ -27,9 +28,6 @@ class Env(BaseSettings):
     nlp_engine_url: str = "http://nlp_engine:8001"
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""
-    teable_token: str = ""
-    teable_api_url: str = "http://teable:3000"
-    teable_table_id: str = ""
     # Fase 2 de observabilidad: autopsia de código vía GlitchTip. Vacío =
     # el sistema ni se entera (doctrina: sin DSN no rompe, no reporta).
     sentry_dsn: str = ""
@@ -63,9 +61,6 @@ TIINGO_TOKEN = env.openbb_tiingo_token
 NLP_ENGINE_URL = env.nlp_engine_url
 TELEGRAM_BOT_TOKEN = env.telegram_bot_token
 TELEGRAM_CHAT_ID = env.telegram_chat_id
-TEABLE_TOKEN = env.teable_token
-TEABLE_API_URL = env.teable_api_url
-TEABLE_TABLE_ID = env.teable_table_id
 ALPHA_VANTAGE_API_KEY = env.openbb_alpha_vantage_api_key
 
 INSTALLED_APPS = [
@@ -454,8 +449,9 @@ LOGGING = {
 }
 
 # --- Fase 58: Motor de Ejecución Táctica (Risk-First) ---
-# Equity nominal de respaldo si la cartera en DB está vacía (EUR/USD de cuenta).
-TACTICAL_NOMINAL_EQUITY = 0
+# Fase 73: equity operable REAL de la cuenta (posiciones + cash, Alpaca paper).
+# Manda sobre la cartera registrada, que solo refleja posiciones.
+TACTICAL_NOMINAL_EQUITY = int(env.tactical_nominal_equity)
 
 # --- Observabilidad Fase 2: autopsia de código vía GlitchTip (Sentry-SDK) ---
 # Doctrina: el SDK SOLO se inicializa si SENTRY_DSN existe en el .env. Sin
