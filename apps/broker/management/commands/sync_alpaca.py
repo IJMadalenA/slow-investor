@@ -37,13 +37,15 @@ class Command(BaseCommand):
             )
             .select_related("outcome__verdict__company")
         )
-        order_ids = [bp.broker_order_id for bp in open_blueprints]
+        order_ids = {bp.broker_order_id for bp in open_blueprints}
         activities_by_order: dict[uuid.UUID, list[dict]] = {}
         if order_ids:
-            for activity in service.get_trade_activities(order_ids):
-                activities_by_order.setdefault(uuid.UUID(str(activity["order_id"])), []).append(
-                    activity
-                )
+            # Se traen todos los fills (la cuenta es dedicada) y se filtra
+            # client-side: la query con ~100 order_ids 422ea en Alpaca.
+            for activity in service.get_trade_activities():
+                activity_order = uuid.UUID(str(activity["order_id"]))
+                if activity_order in order_ids:
+                    activities_by_order.setdefault(activity_order, []).append(activity)
 
         for blueprint in open_blueprints:
             ticker = blueprint.outcome.verdict.company.ticker

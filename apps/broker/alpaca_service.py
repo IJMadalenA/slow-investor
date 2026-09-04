@@ -145,9 +145,12 @@ class AlpacaService:
         assert not isinstance(order, dict), "respuesta inesperada del broker"
         return order
 
-    def get_trade_activities(self, order_ids: list[uuid.UUID]) -> list[dict[str, Any]]:
+    def get_trade_activities(self) -> list[dict[str, Any]]:
         """Fills reales (activity_type=fill) del endpoint /v2/account/activities.
-        Devuelve dicts crudos; la dedup por activity id es del llamador."""
+        Sin filtro order_ids: con ~100 órdenes la query 422ea — la cuenta es
+        dedicada, se traen todos y el llamador filtra client-side (la dedup por
+        activity id ya vive en la DB). ponytail: filtro after= si el volumen
+        crece algún día."""
         activities: list[dict[str, Any]] = []
         page_token: str | None = None
         while True:
@@ -155,7 +158,6 @@ class AlpacaService:
                 "activity_types": "fill",
                 "direction": "asc",
                 "page_size": 100,
-                "order_ids": ",".join(str(oid) for oid in order_ids),
             }
             if page_token:
                 params["page_token"] = page_token
