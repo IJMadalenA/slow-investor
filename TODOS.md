@@ -2773,3 +2773,8 @@ Tests nuevos: 5 (orphan-cancel, dedup entre corridas, agregado de batch, orden a
 - Panel `BROKER // ALPACA · ESPEJO` full-width bajo el grid CARTERA//STRESS: tabla Ticker/Qty/Precio medio/Ahora/P&L/OCO/Match + posiciones manuales del operador (`manual`, sin blueprint) + anomalías SIN POSICIÓN + meta con conteos y P&L agregado. Best-effort: broker caído → "ESPEJO INDISPONIBLE", dashboard nunca muere (test).
 - Hallazgo de hermeticidad: el constructor de TradingClient resuelve DNS y el .env real carga ALPACA_PAPER=True en todos los tests → autouse `_no_alpaca` en conftest (stub del seam `_build_client`, fail-loud conservado); los tests de broker inyectan fake encima (última escritura gana).
 - Suite: **1382 passed**. Gates ×3 limpios. Smoke real: 200 + 6 posiciones + P&L en vivo.
+
+### Fase A.2+ tris — Paneles del espejo (2026-09-04)
+- `get_positions()` proyecta 3 campos nuevos de Alpaca: `unrealized_plpc` (P&L % nativo), `market_value`, `cost_basis` → `run_mirror` los expone en rows y unknown.
+- Dashboard: `BROKER // DISTRIBUCIÓN` (pesos por market_value, meta $ total paper) y `BROKER // P/L LATENTE` (mismo `_pl_diverging`, escala -50..+100 compartida con el manual) — clonados del vocabulario visual ROW 2, bajo la tabla del espejo. Incluyen compras manuales del operador (`unknown`). Desaparecen si el broker cae.
+- Suite: **1382 passed**. Gates ×3 limpios. Smoke real: 200, meta $14,077, TOTAL +0.1% ($14.53 vivo).
