@@ -2762,3 +2762,9 @@ Tests nuevos: 5 (orphan-cancel, dedup entre corridas, agregado de batch, orden a
 ### Cierre F4-2 (2026-09-04) — el último camino silencioso
 - Fill fraccional (<1 acción) sin OCO posible → evento ERROR con dedup (`BROKER:{ticker}:fill_fraccional_sin_escudo:{fingerprint}`) + línea de alerta al operador: "posición DESNUDA". Idempotente (2 corridas → 1 evento, test). Con esto, **cero caminos silenciosos** ante exposición: fill, salida OCO, OCO cancelado, orden ausente, orden desconocida y fill fraccional — todo delata en ledger + Telegram.
 - Suite: **1377 passed**. Gates ×3 limpios. **Fase A.2 funcionalmente completa.**
+
+### Fase A.2+ — Cartera Espejo (2026-09-04)
+- Decreto del operador: SOLO LECTURA. `run_mirror()` cruza posiciones Alpaca vs blueprints FILLED agrupados por ticker (HRMY 35+35→70) con precio medio ponderado y OCOs vivos. Cero escrituras probadas con CaptureQueriesContext (tests + smoke en producción: 0 consultas de escritura).
+- Anomalías exhibidas, jamás corregidas: `unknown` (posición Alpaca sin blueprint = compra manual) y `mismatched` (blueprint FILLED sin posición = salida sin resolver).
+- Superficie: `GET /api/v1/broker/positions` + CLI `positions_alpaca` (mismo servicio, patrón Q2). Smoke real: 6/6 posiciones reconciliadas, 0 desconocidas, 0 sin posición.
+- Suite: **1380 passed**. Gates ×3 limpios.
