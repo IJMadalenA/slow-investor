@@ -15,14 +15,16 @@ APCA (schema validado contra la spec oficial de Alpaca).
 from __future__ import annotations
 
 import uuid
+from datetime import datetime
 from decimal import ROUND_DOWN, ROUND_UP, Decimal
 from typing import Any
 
 import httpx
 from alpaca.trading.client import TradingClient
-from alpaca.trading.enums import OrderClass, OrderSide, TimeInForce
+from alpaca.trading.enums import OrderClass, OrderSide, QueryOrderStatus, TimeInForce
 from alpaca.trading.models import Order
 from alpaca.trading.requests import (
+    GetOrdersRequest,
     LimitOrderRequest,
     StopLossRequest,
     TakeProfitRequest,
@@ -45,12 +47,14 @@ _STATUS_MAP = {
     "pending_cancel": "PLACED",
     "done_for_day": "PLACED",
     "held": "PLACED",
+    # suspended/stopped pueden reanudarse: seguir vigilando (un CANCELLED
+    # prematuro enterraría la póliza con un fill invisible después).
+    "stopped": "PLACED",
+    "suspended": "PLACED",
     "filled": "FILLED",
     "canceled": "CANCELLED",
     "expired": "CANCELLED",
     "rejected": "REJECTED",
-    "stopped": "CANCELLED",
-    "suspended": "CANCELLED",
 }
 
 
@@ -131,12 +135,13 @@ class AlpacaService:
         )
         return _as_order(self._client.submit_order(order_data=request))
 
-    def submit_oco(self, blueprint: Any, qty: int) -> Order:
+    def submit_oco(self, blueprint: Any, qty: Decimal | int) -> Order:
         """Protección post-fill (doctrina aprobada: OCO en GTC, sin ceder TIF).
-        TP LIMIT arriba, SL STOP abajo — la matemática ya está congelada."""
+        TP LIMIT arriba, SL STOP abajo — la matemática ya está congelada.
+        qty fraccional-safe: Decimal como string (sin truncar fills parciales)."""
         request = LimitOrderRequest(
             symbol=blueprint.outcome.verdict.company.ticker,
-            qty=qty,
+            qty=str(qty) if isinstance(qty, Decimal) else qty,
             side=OrderSide.SELL,
             type="limit",
             time_in_force=TimeInForce.GTC,
@@ -148,17 +153,24 @@ class AlpacaService:
         )
         return _as_order(self._client.submit_order(order_data=request))
 
-    def get_order(self, order_id: uuid.UUID) -> Order:
-        # El SDK anota Order | dict (variantes no-JSON); la llamada estándar
-        # siempre devuelve el modelo pydantic.
-        return _as_order(self._client.get_order_by_id(order_id))
+    def get_orders_all(self) -> list[Order]:
+        """Un solo HTTP: todas las órdenes de la cuenta (abiertas y cerradas).
+        Reemplaza el N+1 de get_order por póliza en el sync."""
+        orders = self._client.get_orders(
+            filter=GetOrdersRequest(
+                status=QueryOrderStatus.ALL,
+                limit=500,
+                nested=False,
+            )
+        )
+        return [_as_order(o) for o in orders if not isinstance(o, str)]
 
-    def get_trade_activities(self) -> list[dict[str, Any]]:
+    def get_trade_activities(self, after: datetime | None = None) -> list[dict[str, Any]]:
         """Fills reales (activity_type=fill) del endpoint /v2/account/activities.
         Sin filtro order_ids: con ~100 órdenes la query 422ea — la cuenta es
         dedicada, se traen todos y el llamador filtra client-side (la dedup por
-        activity id ya vive en la DB). ponytail: filtro after= si el volumen
-        crece algún día."""
+        activity id ya vive en la DB). after= acota la ventana (el sync pasa
+        30 días: margen 2880x sobre la cadencia del cron)."""
         activities: list[dict[str, Any]] = []
         page_token: str | None = None
         while True:
@@ -167,6 +179,8 @@ class AlpacaService:
                 "direction": "asc",
                 "page_size": 100,
             }
+            if after:
+                params["after"] = after.strftime("%Y-%m-%dT%H:%M:%SZ")
             if page_token:
                 params["page_token"] = page_token
             response = httpx.get(

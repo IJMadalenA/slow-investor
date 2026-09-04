@@ -9,6 +9,7 @@ del conftest mata cualquier leak en voz alta.
 from __future__ import annotations
 
 import uuid
+from datetime import timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -68,6 +69,9 @@ class FakeTradingClient:
     def get_order_by_id(self, order_id):
         return self.orders[uuid.UUID(str(order_id))]
 
+    def get_orders(self, filter):  # noqa: A002 — firma del SDK
+        return list(self.orders.values())
+
 
 def _company(ticker: str) -> Company:
     return Company.objects.create(ticker=ticker, name=f"{ticker} Corp", exchange="NASDAQ")
@@ -106,7 +110,9 @@ def _inject_fake_client(monkeypatch) -> FakeTradingClient:
     monkeypatch.setattr(AlpacaService, "_build_client", staticmethod(lambda: fake), raising=True)
     # El activities real consulta httpx (fuera del seam del client): en tests
     # se alimenta del fake — su proyección se prueba aparte.
-    monkeypatch.setattr(AlpacaService, "get_trade_activities", lambda self: fake.activities)
+    monkeypatch.setattr(
+        AlpacaService, "get_trade_activities", lambda self, after=None: fake.activities
+    )
     return fake
 
 
@@ -559,28 +565,54 @@ def _request_for(bp):
 
 @PAPER_ENV
 def test_sync_one_broken_blueprint_does_not_block_the_rest(db, monkeypatch) -> None:
-    """get_order explota para una póliza → evento ERROR y las demás se
-    reconcilian. La rota no cambia de estado (el próximo sync reintenta)."""
+    """El reconcile de una póliza explota (persist de fill falla) → evento
+    ERROR y las demás se reconcilian. La rota no cambia de estado (el próximo
+    sync reintenta); la sana llega a FILLED con su fill registrado."""
+    from apps.broker.models import BrokerFillEvent as BFE
+
     broken = _blueprint_row("BROK")
     healthy = _blueprint_row("HLTY", status=TradeBlueprint.Status.GENERATED)
     fake = _inject_fake_client(monkeypatch)
     call_command("emit_orders")
     broken.refresh_from_db()
     healthy.refresh_from_db()
-    real_orders = dict(fake.orders)
-    real_orders[healthy.broker_order_id] = SimpleNamespace(
+    fake.orders[healthy.broker_order_id] = SimpleNamespace(
         id=healthy.broker_order_id,
         status=OrderStatus.FILLED,
         filled_qty="14",
         filled_avg_price="41.8600",
     )
+    fake.orders[broken.broker_order_id] = SimpleNamespace(
+        id=broken.broker_order_id,
+        status=OrderStatus.FILLED,
+        filled_qty="14",
+        filled_avg_price="40.0000",
+    )
+    fake.activities = [
+        {
+            "id": "act-broken",
+            "order_id": str(broken.broker_order_id),
+            "qty": "14",
+            "price": "40.00",
+            "cum_qty": "14",
+            "side": "buy",
+            "transaction_time": "2026-09-04T12:00:00Z",
+        },
+        {
+            "id": "act-healthy",
+            "order_id": str(healthy.broker_order_id),
+            "qty": "14",
+            "price": "41.86",
+            "cum_qty": "14",
+            "side": "buy",
+            "transaction_time": "2026-09-04T12:00:01Z",
+        },
+    ]
 
-    def flaky_get_order(self, order_id):
-        if uuid.UUID(str(order_id)) == broken.broker_order_id:
-            raise RuntimeError("alpaca timeout")
-        return real_orders[uuid.UUID(str(order_id))]
-
-    monkeypatch.setattr(AlpacaService, "get_order", flaky_get_order)
+    # La actividad de la póliza rota está corrupta (sin qty): el reconcile
+    # de esa póliza explota dentro de su propia transacción.
+    broken_activity = next(a for a in fake.activities if a["id"] == "act-broken")
+    del broken_activity["qty"]
 
     call_command("sync_alpaca")
 
@@ -588,4 +620,48 @@ def test_sync_one_broken_blueprint_does_not_block_the_rest(db, monkeypatch) -> N
     healthy.refresh_from_db()
     assert broken.order_status == "PLACED"  # intacta, reintenta el próximo cron
     assert healthy.order_status == "FILLED"
+    assert BFE.objects.filter(blueprint=healthy).exists()
+    assert not BFE.objects.filter(blueprint=broken).exists()
     assert SystemEvent.objects.filter(kind="error", message__icontains="BROK").exists()
+
+
+@PAPER_ENV
+def test_suspended_order_stays_watched(db, monkeypatch) -> None:
+    """M6: suspended NO es terminal — la póliza sigue PLACED esperando."""
+    from apps.broker.alpaca_service import map_broker_status
+
+    assert map_broker_status("suspended") == "PLACED"
+    assert map_broker_status("stopped") == "PLACED"
+
+
+@PAPER_ENV
+def test_oco_qty_is_fractional_safe(db, monkeypatch) -> None:
+    """M7: qty del OCO viaja como Decimal sin truncar fills parciales."""
+    bp = _blueprint_row()
+    bp.broker_filled_qty = Decimal("13.5")
+    fake = _inject_fake_client(monkeypatch)
+
+    AlpacaService().submit_oco(bp, qty=bp.broker_filled_qty)
+
+    assert fake.submitted[0].qty == 13.5
+
+
+@PAPER_ENV
+def test_sync_passes_after_window_to_activities(db, monkeypatch) -> None:
+    """M8: el sync acota la ventana de activities (after= 30 días)."""
+    captured = {}
+
+    def fake_activities(self, after=None):
+        captured["after"] = after
+        return []
+
+    bp = _blueprint_row()
+    _inject_fake_client(monkeypatch)
+    call_command("emit_orders")
+    monkeypatch.setattr(AlpacaService, "get_trade_activities", fake_activities)
+
+    call_command("sync_alpaca")
+
+    assert captured["after"] is not None
+    delta = dj_timezone.now() - captured["after"]
+    assert timedelta(days=29) < delta < timedelta(days=31)

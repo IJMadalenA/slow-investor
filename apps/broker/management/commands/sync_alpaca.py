@@ -12,6 +12,7 @@ excepción de una orden jamás aborta la corrida de las demás.
 from __future__ import annotations
 
 import uuid
+from datetime import timedelta
 from decimal import Decimal
 
 from alpaca.trading.models import Order
@@ -64,26 +65,28 @@ class Command(BaseCommand):
             .select_related("outcome__verdict__company")
         )
 
-        # --- fase 1: red sin locks (aislada por póliza) ---
+        # --- fase 1: red sin locks (batch + aislada por póliza) ---
         broker_state: dict[uuid.UUID, Order] = {}
-        for blueprint in open_blueprints:
-            try:
-                broker_state[blueprint.broker_order_id] = service.get_order(
-                    blueprint.broker_order_id
-                )
-            except Exception as exc:  # aislamiento por diseño
-                stats["errors"] += 1
-                self._isolation_error(blueprint, "get_order", exc)
+        try:
+            # Un solo HTTP para todas las órdenes de la cuenta; el sync solo
+            # necesita las nuestras.
+            for order in service.get_orders_all():
+                broker_state[order.id] = order
+        except Exception as exc:  # aislamiento por diseño
+            stats["errors"] += 1
+            for blueprint in open_blueprints:
+                self._isolation_error(blueprint, "get_orders_all", exc)
 
         activities_by_order: dict[uuid.UUID, list[dict]] = {}
         try:
             # Se traen todos los fills (la cuenta es dedicada) y se filtra
             # client-side: la query con ~100 order_ids 422ea en Alpaca.
-            for activity in service.get_trade_activities():
+            after = dj_timezone.now() - timedelta(days=30)
+            for activity in service.get_trade_activities(after=after):
                 activity_order = uuid.UUID(str(activity["order_id"]))
                 if activity_order in broker_state:
                     activities_by_order.setdefault(activity_order, []).append(activity)
-        except Exception as exc:
+        except Exception as exc:  # aislamiento por diseño
             stats["errors"] += 1
             self.stdout.write(f"activities falló: {exc}")
 
