@@ -7,6 +7,13 @@ máquina de estados y el heat son de tactics; las decisiones, del engine).
 Kill-switch: sin ALPACA_PAPER=True y credenciales, toda operación crashea
 con ImproperlyConfigured. La URL live NO existe en este módulo.
 
+LEY FUNDACIONAL (veredicto B8 del operador): el dashboard de Alpaca es
+SOLO LECTURA para el humano. Django es la ÚNICA fuente de verdad — el
+sistema no mapea `replaced` ni persigue `replaced_by` (YAGNI: cero código
+para un acto de insubordinación contra el sistema). Toda orden de la
+cuenta pertenece al sistema; una orden abierta sin blueprint es huérfana
+y el sync la delata en el ledger.
+
 Nota de SDK (alpaca-py 0.44): TradingClient no envuelve el endpoint de
 activities — get_trade_activities lo consulta vía httpx con la misma auth
 APCA (schema validado contra la spec oficial de Alpaca).
@@ -15,7 +22,7 @@ APCA (schema validado contra la spec oficial de Alpaca).
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from decimal import ROUND_DOWN, ROUND_UP, Decimal
 from typing import Any
 
@@ -57,6 +64,10 @@ _STATUS_MAP = {
     "expired": "CANCELLED",
     "rejected": "REJECTED",
 }
+
+
+# El resto de estados del broker (replaced, calculated...) se archivan solos.
+OPEN_BROKER_STATUSES = frozenset(_STATUS_MAP) - {"filled", "canceled", "expired", "rejected"}
 
 
 def map_broker_status(broker_status: str) -> str | None:
@@ -186,7 +197,9 @@ class AlpacaService:
             oldest = min(order.created_at for order in batch)
             if oldest == until:
                 break  # progreso nulo: timestamps empatados en el borde
-            until = oldest
+            # -1µs: re-incluye al oldest (el dedup por id absorbe el solape)
+            # y a sus gemelas de timestamp — jamás se salta una orden.
+            until = oldest - timedelta(microseconds=1)
         return list(orders_by_id.values())
 
     def cancel_order(self, order_id: uuid.UUID) -> None:

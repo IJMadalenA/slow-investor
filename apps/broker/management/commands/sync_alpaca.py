@@ -22,6 +22,7 @@ from django.utils import timezone as dj_timezone
 
 from apps.broker import events
 from apps.broker.alpaca_service import (
+    OPEN_BROKER_STATUSES,
     AlpacaService,
     activity_fields,
     map_broker_status,
@@ -49,7 +50,15 @@ class Command(BaseCommand):
 
     def handle(self, *args: str, **options: str) -> None:
         service = AlpacaService()
-        stats = {"synced": 0, "filled": 0, "closed": 0, "oco": 0, "fills": 0, "errors": 0}
+        stats = {
+            "synced": 0,
+            "filled": 0,
+            "closed": 0,
+            "oco": 0,
+            "fills": 0,
+            "errors": 0,
+            "unknown": 0,
+        }
 
         open_blueprints = (
             TradeBlueprint.objects.filter(broker_order_id__isnull=False)
@@ -90,6 +99,38 @@ class Command(BaseCommand):
         except Exception as exc:  # aislamiento por diseño
             stats["errors"] += 1
             self.stdout.write(f"activities falló: {exc}")
+
+        # --- fase 1.5: red de órdenes desconocidas (consecuencia de la ley
+        # B8: toda orden de la cuenta pertenece al sistema — una abierta sin
+        # blueprint es huérfana). Solo delata, jamás cancela: la carrera
+        # emit→save haría que una orden en vuelo parezca desconocida.
+        if batch_ok:
+            known_ids = set(
+                TradeBlueprint.objects.exclude(broker_order_id=None).values_list(
+                    "broker_order_id", flat=True
+                )
+            )
+            for order_id, order in broker_state.items():
+                if order_id in known_ids:
+                    continue
+                if status_str(order.status) not in OPEN_BROKER_STATUSES:
+                    continue  # terminal: el broker ya la archivó, no es riesgo
+                events.record_event(
+                    kind=SystemEvent.Kind.ERROR,
+                    company=None,
+                    message=(
+                        f"ORDEN DESCONOCIDA en la cuenta: {order_id} "
+                        f"({order.symbol}, {status_str(order.status)}) — huérfana "
+                        "sin blueprint. Requiere decisión del operador."
+                    ),
+                    payload={
+                        "broker_order_id": str(order_id),
+                        "symbol": order.symbol,
+                        "broker_status": status_str(order.status),
+                    },
+                    dedup_key=f"BROKER:unknown:{order_id}",
+                )
+                stats["unknown"] += 1
 
         # --- fase 2: transacciones cortas de solo-escritura ---
         oco_pending: list[TradeBlueprint] = []
@@ -230,5 +271,5 @@ class Command(BaseCommand):
         self.stdout.write(
             f"sync_alpaca: {stats['synced']} sync, {stats['filled']} llenadas, "
             f"{stats['closed']} cerradas, {stats['oco']} OCO, {stats['fills']} fills "
-            f"nuevos, {stats['errors']} errores aislados"
+            f"nuevos, {stats['errors']} errores aislados, {stats['unknown']} desconocidas"
         )

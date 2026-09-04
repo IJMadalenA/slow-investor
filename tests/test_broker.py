@@ -800,3 +800,43 @@ def test_get_orders_all_paginates() -> None:
 
     assert {o.id for o in orders} == set(ids)
     assert client.calls == 3  # 500 + 500 + 1
+
+
+@PAPER_ENV
+def test_unknown_open_order_is_flagged_once(db, monkeypatch) -> None:
+    """F1 (red B8): orden abierta sin blueprint = huérfana → evento ERROR con
+    dedup BROKER:unknown. Jamás se auto-cancela (carrera con emit en vuelo);
+    las órdenes del sistema permanecen en silencio."""
+    bp = _blueprint_row()
+    fake = _inject_fake_client(monkeypatch)
+    call_command("emit_orders")
+    bp.refresh_from_db()
+    fake.orders[bp.broker_order_id] = SimpleNamespace(
+        id=bp.broker_order_id, status=OrderStatus.PENDING_NEW, symbol="BRKR"
+    )
+    stranger_id = uuid.uuid4()
+    fake.orders[stranger_id] = SimpleNamespace(
+        id=stranger_id, status=OrderStatus.NEW, symbol="GHOST"
+    )
+
+    call_command("sync_alpaca")
+    call_command("sync_alpaca")  # la segunda corrida NO re-alerta
+
+    events_rows = SystemEvent.objects.filter(kind="error", message__icontains="DESCONOCIDA")
+    assert events_rows.count() == 1
+    assert str(stranger_id) in events_rows.get().message
+    bp.refresh_from_db()
+    assert bp.order_status == "PLACED"  # el escáner jamás toca estado
+
+
+@PAPER_ENV
+def test_terminal_unknown_orders_are_ignored(db, monkeypatch) -> None:
+    """Una orden ajena ya TERMINAL (archivada por el broker) no es riesgo."""
+    fake = _inject_fake_client(monkeypatch)
+    fake.orders[uuid.uuid4()] = SimpleNamespace(
+        id=uuid.uuid4(), status=OrderStatus.CANCELED, symbol="OLD"
+    )
+
+    call_command("sync_alpaca")
+
+    assert not SystemEvent.objects.filter(message__icontains="DESCONOCIDA").exists()
