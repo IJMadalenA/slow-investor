@@ -2758,3 +2758,7 @@ Tests nuevos: 5 (orphan-cancel, dedup entre corridas, agregado de batch, orden a
 - **Workflow 11 publicado**: `11 · cada 15 min · Vigía Alpaca` (cq9f0pAUaQ88Fl4c) — Schedule 15 min incondicional → POST /broker/sync (timeout 600s), `errorWorkflow` 4akp3N42xDOWxbS2 (crash → Telegram). Verificado con ejecución manual: success, HTTP 200, synced 106. (El "05" doctrinal estaba tomado por Recheck de Buys.)
 - **MCP Alpaca**: `uv add --dev alpaca-mcp-server` (2.3.1) + config en opencode.json local (no trackeado): `uv run alpaca-mcp-server` con ALPACA_API_KEY/SECRET_KEY + ALPACA_PAPER_TRADE=true. Boot validado. **Requiere reiniciar OpenCode para cargar los tools.**
 - Suite: **1376 passed** (38 broker). Gates ×3 limpios. Endpoint 200 real (`{'synced': 106, ...}`).
+
+### Cierre F4-2 (2026-09-04) — el último camino silencioso
+- Fill fraccional (<1 acción) sin OCO posible → evento ERROR con dedup (`BROKER:{ticker}:fill_fraccional_sin_escudo:{fingerprint}`) + línea de alerta al operador: "posición DESNUDA". Idempotente (2 corridas → 1 evento, test). Con esto, **cero caminos silenciosos** ante exposición: fill, salida OCO, OCO cancelado, orden ausente, orden desconocida y fill fraccional — todo delata en ledger + Telegram.
+- Suite: **1377 passed**. Gates ×3 limpios. **Fase A.2 funcionalmente completa.**
