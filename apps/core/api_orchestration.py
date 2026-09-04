@@ -258,3 +258,26 @@ def broker_positions(request):
         return run_mirror()
     except Exception as exc:
         raise _fail("espejo de cartera", exc) from None
+
+
+@router.post("/broker/heartbeat")
+def broker_heartbeat(request):
+    """El Centinela (B.1): latido diario de infraestructura (Workflow 12).
+
+    Lectura pura: DB íntegra, pólizas vivas, fills del día, OCOs armados y
+    Tesoro Real de Alpaca. 🟢 diario en Telegram = vida probada; silencio o
+    crash (500 → errorWorkflow) = servidor muerto, sin entrar a mirar.
+    """
+    from apps.broker.services.heartbeat import run_heartbeat
+
+    try:
+        stats = run_heartbeat()
+    except Exception as exc:
+        raise _fail("heartbeat del sistema", exc) from None
+    logger.info(
+        "heartbeat: %s pólizas vivas, %s fills hoy, equity %s",
+        stats["live_policies"],
+        stats["fills_today"],
+        stats["equity"],
+    )
+    return stats

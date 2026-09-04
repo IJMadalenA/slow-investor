@@ -645,7 +645,7 @@
                     <span class="nerv-led" data-state="{{ mirror_state }}" title="espejo Alpaca"></span>
                     <h2 class="nerv-panel__title">BROKER // ALPACA · ESPEJO</h2>
                     {% if mirror %}
-                        <span class="nerv-panel__meta">{{ mirror.total }} POSICIONES · {{ mirror.unknown|length }} DESCONOCIDAS · {{ mirror.mismatched|length }} SIN POSICIÓN{% if mirror_pl_total is not None %} · P&L {{ mirror_pl_total|floatformat:"+2" }}{% endif %}</span>
+                        <span class="nerv-panel__meta">{{ mirror.total }} POSICIONES · {{ mirror.unknown|length }} DESCONOCIDAS · {{ mirror.mismatched|length }} SIN POSICIÓN{% if mirror_pl_total is not None %} · P&L {{ mirror_pl_total|floatformat:"+2" }}{% endif %}{% if account %} · EQUITY ${{ account.equity|floatformat:"0" }} · BP ${{ account.buying_power|floatformat:"0" }}{% endif %}</span>
                     {% endif %}
                 </header>
                 <div class="nerv-panel__body" style="overflow-x:auto">

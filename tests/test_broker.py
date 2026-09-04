@@ -25,6 +25,7 @@ from django.utils import timezone as dj_timezone
 from apps.broker.alpaca_service import (
     PAPER_BASE_URL,
     AlpacaService,
+    BrokerProtocolError,
     activity_fields,
     client_order_id,
     map_broker_status,
@@ -53,6 +54,7 @@ class FakeTradingClient:
         self.orders: dict[uuid.UUID, SimpleNamespace] = {}
         self.activities: list[dict] = []
         self.positions: list[SimpleNamespace] = []
+        self.account: SimpleNamespace | dict | None = None
         self._by_cid: dict[str, SimpleNamespace] = {}
 
     def submit_order(self, order_data):
@@ -78,6 +80,11 @@ class FakeTradingClient:
 
     def get_all_positions(self):
         return list(self.positions)
+
+    def get_account(self):
+        if self.account is None:
+            raise RuntimeError("sin cuenta en el fake")
+        return self.account
 
     def cancel_order_by_id(self, order_id):
         self.canceled.append(uuid.UUID(str(order_id)))
@@ -1325,3 +1332,148 @@ def test_dashboard_survives_broker_crash(db, monkeypatch) -> None:
     assert "ESPEJO INDISPONIBLE" in html
     assert "HRMY" not in html
     assert "BROKER // DISTRIBUCIÓN" not in html
+
+
+# --- Fase B.1: oráculo de capital + centinela (heartbeat) ----------------------
+
+
+def _account(
+    equity: str = "100014.53",
+    cash: str = "85000.00",
+    bp: str = "185000.00",
+    last: str = "99950.00",
+) -> SimpleNamespace:
+    return SimpleNamespace(equity=equity, cash=cash, buying_power=bp, last_equity=last)
+
+
+@PAPER_ENV
+def test_get_account_projects_decimals(db, monkeypatch) -> None:
+    """El oráculo de capital proyecta Decimal estrictos — jamás float."""
+    fake = _inject_fake_client(monkeypatch)
+    fake.account = _account()
+    data = AlpacaService().get_account()
+    assert data["equity"] == Decimal("100014.53")
+    assert data["cash"] == Decimal("85000.00")
+    assert data["buying_power"] == Decimal("185000.00")
+    assert data["last_equity"] == Decimal("99950.00")
+
+
+@PAPER_ENV
+def test_get_account_rejects_dict_variant(db, monkeypatch) -> None:
+    """La variante anotada dict del SDK jamás pasa: BrokerProtocolError."""
+    fake = _inject_fake_client(monkeypatch)
+    fake.account = {"equity": "1"}
+    with pytest.raises(BrokerProtocolError):
+        AlpacaService().get_account()
+
+
+@PAPER_ENV
+def test_run_heartbeat_green_and_zero_writes(db, monkeypatch) -> None:
+    """Latido verde: conteos exactos, 🟢 capturado y CERO escrituras — el
+    centinela es observador puro (el historial de n8n es su registro)."""
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    from apps.broker.models import BrokerFillEvent
+    from apps.broker.services.heartbeat import run_heartbeat
+
+    bp = _blueprint_row()
+    fake = _inject_fake_client(monkeypatch)
+    fake.account = _account()
+    call_command("emit_orders")
+    bp.refresh_from_db()
+    TradeBlueprint.objects.filter(pk=bp.pk).update(
+        order_status="FILLED",
+        broker_filled_qty=Decimal("14"),
+        broker_filled_avg_price=Decimal("40.0000"),
+        broker_oco_order_id=uuid.uuid4(),
+        broker_oco_status="new",
+    )
+    BrokerFillEvent.objects.create(
+        blueprint=bp,
+        alpaca_activity_id="20260905::test-fill",
+        order_id=uuid.uuid4(),
+        side="buy",
+        qty=Decimal("14"),
+        price=Decimal("40.0000"),
+        cum_qty=Decimal("14"),
+        occurred_at=dj_timezone.now(),
+    )
+    sent: list[str] = []
+    monkeypatch.setattr(
+        "apps.core.services.alerts.send_telegram_alert", lambda text: sent.append(text)
+    )
+
+    with CaptureQueriesContext(connection) as ctx:
+        stats = run_heartbeat()
+
+    assert not _write_queries(ctx.captured_queries)
+    assert stats["live_policies"] == 1
+    assert stats["filled_open"] == 1
+    assert stats["ocos_alive"] == 1
+    assert stats["fills_today"] == 1
+    assert stats["equity"] == Decimal("100014.53")
+    assert stats["buying_power"] == Decimal("185000.00")
+    assert len(sent) == 1
+    assert "🟢 SISTEMA OPERATIVO" in sent[0]
+    assert "1 pólizas vivas" in sent[0]
+
+
+@PAPER_ENV
+def test_run_heartbeat_alpaca_down_propagates(db, monkeypatch) -> None:
+    """Broker ilegible: el latido falla en voz alta (endpoint → 500 →
+    errorWorkflow de n8n → Telegram de crash). Doble cobertura del silencio."""
+    from apps.broker.services.heartbeat import run_heartbeat
+
+    _inject_fake_client(monkeypatch)
+    monkeypatch.setattr(
+        AlpacaService,
+        "get_account",
+        lambda self: (_ for _ in ()).throw(BrokerProtocolError("cuenta ilegible")),
+    )
+    with pytest.raises(BrokerProtocolError):
+        run_heartbeat()
+
+
+@PAPER_ENV
+def test_heartbeat_endpoint_200_and_fail_loud(db, monkeypatch) -> None:
+    """POST /broker/heartbeat: 200 con stats; crash → 500 (patrón _fail)."""
+    fake = _inject_fake_client(monkeypatch)
+    fake.account = _account()
+    response = Client().post("/api/v1/broker/heartbeat")
+    assert response.status_code == 200
+    assert response.json()["live_policies"] == 0
+    assert response.json()["equity"] == "100014.53"
+
+    with patch(
+        "apps.broker.services.heartbeat.run_heartbeat",
+        side_effect=RuntimeError("catástrofe"),
+    ):
+        response = Client().post("/api/v1/broker/heartbeat")
+    assert response.status_code == 500
+
+
+@PAPER_ENV
+def test_dashboard_shows_account_treasury(db, monkeypatch) -> None:
+    """El Tesoro Real entra al espejo: EQUITY/BP visibles en la meta."""
+    fake = _inject_fake_client(monkeypatch)
+    fake.account = _account()
+    fake.positions = [
+        _position("HRMY", "70", "41.75", "41.98", "16.10", "22.7", "2938.60", "2922.50"),
+    ]
+    html = _admin_client().get("/admin/dashboard/").content.decode()
+    assert "EQUITY" in html and "BP" in html
+
+
+@PAPER_ENV
+def test_dashboard_without_account_still_200(db, monkeypatch) -> None:
+    """Broker ilegible: el PANORAMA degrada sin la línea de cuenta (200)."""
+    _inject_fake_client(monkeypatch)
+    monkeypatch.setattr(
+        AlpacaService,
+        "get_account",
+        lambda self: (_ for _ in ()).throw(BrokerProtocolError("cuenta ilegible")),
+    )
+    response = _admin_client().get("/admin/dashboard/")
+    assert response.status_code == 200
+    assert "EQUITY" not in response.content.decode()

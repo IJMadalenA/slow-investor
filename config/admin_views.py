@@ -498,6 +498,16 @@ def dashboard(request: HttpRequest) -> HttpResponse:
     except Exception:
         logger.exception("espejo Alpaca indisponible para el PANORAMA")
 
+    # Tesoro Real (B.1): equity/cash/buying_power en la meta del espejo.
+    # Bloque independiente: la ceguera del bróker no colapsa el panel.
+    account: dict[str, Any] | None = None
+    try:
+        from apps.broker.alpaca_service import AlpacaService
+
+        account = AlpacaService().get_account()
+    except Exception:
+        logger.exception("cuenta Alpaca indisponible para el PANORAMA")
+
     # Paneles del espejo (distribución + P/L latente del broker): mismo
     # vocabulario visual que los manuales, datos de Alpaca, read-only.
     mirror_dist: list[dict[str, Any]] | None = None
@@ -674,6 +684,7 @@ def dashboard(request: HttpRequest) -> HttpResponse:
             mirror=mirror,
             mirror_state=mirror_state,
             mirror_pl_total=mirror_pl_total,
+            account=account,
             mirror_dist=mirror_dist,
             mirror_mv_total=mv_total if mirror_dist else None,
             mirror_pl_panel=mirror_pl_panel,

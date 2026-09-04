@@ -10,7 +10,10 @@ from apps.broker.services.mirror import run_mirror
 
 
 class Command(BaseCommand):
-    help = "Espejo read-only de la cartera: posiciones reales de Alpaca cruzadas con blueprints FILLED (cero escrituras)."
+    help = (
+        "Espejo read-only de la cartera: posiciones reales de Alpaca "
+        "cruzadas con blueprints FILLED (cero escrituras)."
+    )
 
     def handle(self, *args, **options) -> None:
         data = run_mirror()

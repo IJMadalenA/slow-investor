@@ -225,6 +225,20 @@ class AlpacaService:
             )
         return out
 
+    def get_account(self) -> dict[str, Any]:
+        """Snapshot del Tesoro Real (B.1, read-only): equity/cash/buying_power
+        de GET /v2/account. Base del canibalismo (B.3); el motor aún no lee
+        de aquí (Riesgo Cero: primero visibilidad, después lógica)."""
+        account = self._client.get_account()
+        if account is None or isinstance(account, dict):
+            raise BrokerProtocolError("cuenta ilegible del broker")
+        return {
+            "equity": Decimal(str(account.equity)),
+            "cash": Decimal(str(account.cash)),
+            "buying_power": Decimal(str(account.buying_power)),
+            "last_equity": Decimal(str(account.last_equity)),
+        }
+
     def cancel_order(self, order_id: uuid.UUID) -> None:
         """Cancela una orden huérfana (rollback distribuido: la póliza local
         murió tras el submit — la orden no puede quedar viva sin dueño)."""
