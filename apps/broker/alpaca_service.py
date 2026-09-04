@@ -202,6 +202,24 @@ class AlpacaService:
             until = oldest - timedelta(microseconds=1)
         return list(orders_by_id.values())
 
+    def get_positions(self) -> list[dict[str, Any]]:
+        """Posiciones reales de la cuenta (espejo read-only, A.2+).
+        Proyección plana: el adapter no opina, el espejo cruza."""
+        out: list[dict[str, Any]] = []
+        for p in self._client.get_all_positions():
+            if isinstance(p, str):  # variante anotada por el SDK, jamás real
+                raise BrokerProtocolError("posición ilegible del broker")
+            out.append(
+                {
+                    "symbol": str(p.symbol),
+                    "qty": Decimal(str(p.qty)),
+                    "avg_entry_price": Decimal(str(p.avg_entry_price)),
+                    "current_price": (Decimal(str(p.current_price)) if p.current_price else None),
+                    "unrealized_pl": (Decimal(str(p.unrealized_pl)) if p.unrealized_pl else None),
+                }
+            )
+        return out
+
     def cancel_order(self, order_id: uuid.UUID) -> None:
         """Cancela una orden huérfana (rollback distribuido: la póliza local
         murió tras el submit — la orden no puede quedar viva sin dueño)."""

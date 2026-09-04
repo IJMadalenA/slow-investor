@@ -52,6 +52,7 @@ class FakeTradingClient:
         self.canceled: list[uuid.UUID] = []
         self.orders: dict[uuid.UUID, SimpleNamespace] = {}
         self.activities: list[dict] = []
+        self.positions: list[SimpleNamespace] = []
         self._by_cid: dict[str, SimpleNamespace] = {}
 
     def submit_order(self, order_data):
@@ -75,6 +76,9 @@ class FakeTradingClient:
     def get_orders(self, filter):
         return list(self.orders.values())
 
+    def get_all_positions(self):
+        return list(self.positions)
+
     def cancel_order_by_id(self, order_id):
         self.canceled.append(uuid.UUID(str(order_id)))
 
@@ -84,9 +88,11 @@ def _company(ticker: str) -> Company:
 
 
 def _blueprint_row(
-    ticker: str = "BRKR", status: str = TradeBlueprint.Status.RESTING
+    ticker: str = "BRKR",
+    status: str = TradeBlueprint.Status.RESTING,
+    company: Company | None = None,
 ) -> TradeBlueprint:
-    company = _company(ticker)
+    company = company or _company(ticker)
     verdict = TribunalVerdict.objects.create(company=company, verdict="BUY")
     outcome = VerdictOutcome.objects.create(verdict=verdict, thesis_state="VIGENTE")
     return TradeBlueprint.objects.create(
@@ -1124,3 +1130,114 @@ def test_fractional_fill_is_flagged_naked_and_idempotent(db, monkeypatch) -> Non
     errors = SystemEvent.objects.filter(kind="error", message__icontains="fraccional")
     assert errors.count() == 1
     assert "DESNUDA" in errors.get().message or "desnuda" in errors.get().message
+
+
+# --- cartera espejo (A.2+): read-only por decreto ------------------------------
+
+
+def _position(symbol: str, qty: str, avg: str, price: str, pl: str) -> SimpleNamespace:
+    return SimpleNamespace(
+        symbol=symbol,
+        qty=qty,
+        avg_entry_price=avg,
+        current_price=price,
+        unrealized_pl=pl,
+    )
+
+
+def _write_queries(queries: list) -> list[str]:
+    """SQL de escritura (primera palabra): la inmutabilidad absoluta se
+    demuestra con el log de la conexión, no con confianza."""
+    return [
+        q["sql"] for q in queries if q["sql"].lstrip()[:6].upper() in {"INSERT", "UPDATE", "DELETE"}
+    ]
+
+
+@PAPER_ENV
+def test_mirror_reconciles_grouped_blueprints_zero_writes(db, monkeypatch) -> None:
+    """HRMY 35+35 (dos pólizas FILLED) → 70 contra posición Alpaca de 70:
+    match. Posición sin blueprint (compra manual) → 'unknown'. Cero
+    consultas de escritura: el espejo cruza en memoria, jamás persiste."""
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    from apps.broker.services.mirror import run_mirror
+
+    bp1 = _blueprint_row(ticker="HRMY")
+    bp2 = _blueprint_row(
+        company=bp1.outcome.verdict.company
+    )  # ticker único: misma company, dos pólizas
+    TradeBlueprint.objects.filter(pk=bp1.pk).update(
+        order_status="FILLED",
+        broker_filled_qty=Decimal("35"),
+        broker_filled_avg_price=Decimal("41.7900"),
+        broker_oco_order_id=uuid.uuid4(),
+        broker_oco_status="new",
+    )
+    TradeBlueprint.objects.filter(pk=bp2.pk).update(
+        order_status="FILLED",
+        broker_filled_qty=Decimal("35"),
+        broker_filled_avg_price=Decimal("41.7100"),
+    )
+    fake = _inject_fake_client(monkeypatch)
+    fake.positions = [
+        _position("HRMY", "70", "41.75", "41.83", "5.60"),
+        _position("SMPL", "263", "11.29", "11.35", "14.47"),
+    ]
+
+    with CaptureQueriesContext(connection) as ctx:
+        data = run_mirror()
+
+    assert not _write_queries(ctx.captured_queries)
+    rows = {r["ticker"]: r for r in data["positions"]}
+    hrmy = rows["HRMY"]
+    assert hrmy["blueprint_qty"] == Decimal("70.0000")
+    assert hrmy["alpaca_qty"] == Decimal("70")
+    assert hrmy["match"] is True
+    assert hrmy["avg_entry_price"] == Decimal("41.75")
+    assert len(hrmy["ocos"]) == 1
+    assert [u["symbol"] for u in data["unknown"]] == ["SMPL"]
+    assert data["mismatched"] == []
+    assert data["total"] == 2
+
+
+@PAPER_ENV
+def test_mirror_flags_blueprint_without_position(db, monkeypatch) -> None:
+    """Blueprint FILLED sin posición real (OCO ejecutado aún sin resolver o
+    venta manual): se exhibe como anomalía, jamás se corrige."""
+    from apps.broker.services.mirror import run_mirror
+
+    bp = _blueprint_row(ticker="DT")
+    TradeBlueprint.objects.filter(pk=bp.pk).update(
+        order_status="FILLED", broker_filled_qty=Decimal("56")
+    )
+    fake = _inject_fake_client(monkeypatch)
+    fake.positions = []
+
+    data = run_mirror()
+
+    assert [m["ticker"] for m in data["mismatched"]] == ["DT"]
+    assert data["total"] == 0
+
+
+@PAPER_ENV
+def test_mirror_endpoint_read_only_and_fail_loud(db, monkeypatch) -> None:
+    """GET /broker/positions: espejo 200 sin una sola escritura; crash del
+    servicio → 500 fail-loud (patrón _fail de la casa)."""
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    fake = _inject_fake_client(monkeypatch)
+    fake.positions = [_position("SMPL", "263", "11.29", "11.35", "14.47")]
+
+    with CaptureQueriesContext(connection) as ctx:
+        response = Client().get("/api/v1/broker/positions")
+    assert response.status_code == 200
+    assert not _write_queries(ctx.captured_queries)
+    body = response.json()
+    assert body["total"] == 1
+    assert body["unknown"][0]["symbol"] == "SMPL"
+
+    with patch("apps.broker.services.mirror.run_mirror", side_effect=RuntimeError("broker caído")):
+        response = Client().get("/api/v1/broker/positions")
+    assert response.status_code == 500

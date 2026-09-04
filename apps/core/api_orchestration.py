@@ -242,3 +242,19 @@ def broker_sync(request):
         stats["errors"],
     )
     return stats
+
+
+@router.get("/broker/positions")
+def broker_positions(request):
+    """Cartera espejo (A.2+): posiciones reales de Alpaca vs blueprints FILLED.
+
+    SOLO LECTURA por decreto del operador: inmutabilidad absoluta (cero
+    escrituras en DB). Las anomalías (posiciones manuales, blueprints sin
+    posición) se exhiben en el reporte, jamás se corrigen.
+    """
+    from apps.broker.services.mirror import run_mirror
+
+    try:
+        return run_mirror()
+    except Exception as exc:
+        raise _fail("espejo de cartera", exc) from None
