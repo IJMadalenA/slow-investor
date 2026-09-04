@@ -128,6 +128,21 @@ wheels = [
 ]
 
 [[package]]
+name = "alpaca-mcp-server"
+version = "2.3.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "click" },
+    { name = "fastmcp" },
+    { name = "httpx" },
+    { name = "python-dotenv" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/61/f5/43d81305e6ebe632bc85bde415d5444e2599eabbcef68f606bfdf667718a/alpaca_mcp_server-2.3.1.tar.gz", hash = "sha256:0b50c14c8bc62fa7a914606922c92d71819e669edef10db3b386810cc0b3cee1", size = 112831, upload-time = "2026-09-01T09:22:19.783Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/45/48/8bb0f3cded7db4011cb83943a26c916cc2274a64900c6af712777a7162ab/alpaca_mcp_server-2.3.1-py3-none-any.whl", hash = "sha256:f27157048cf46e5f43c68e41af5b62bae7b0c4348e48d13fa896209e65da3813", size = 108708, upload-time = "2026-09-01T09:22:20.998Z" },
+]
+
+[[package]]
 name = "alpaca-py"
 version = "0.44.0"
 source = { registry = "https://pypi.org/simple" }
@@ -2714,6 +2729,7 @@ dependencies = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "alpaca-mcp-server" },
     { name = "django-stubs" },
     { name = "ipython" },
     { name = "prek" },
@@ -2750,6 +2766,7 @@ requires-dist = [
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "alpaca-mcp-server", specifier = ">=2.3.1" },
     { name = "django-stubs", specifier = ">=5.2" },
     { name = "ipython" },
     { name = "prek", specifier = ">=0.4" },

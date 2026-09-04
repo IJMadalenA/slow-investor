@@ -217,3 +217,28 @@ def prudence_monitor(request):
         return run_prudence_monitor()
     except Exception as exc:
         raise _fail("monitor de prudencia", exc) from None
+
+
+@router.post("/broker/sync")
+def broker_sync(request):
+    """El Vigía (Fase A.2): reconciliación de órdenes, fills y ciclo OCO.
+
+    Disparo n8n cada 15 min (Workflow 11). El Telegram de ejecuciones
+    (FILL/SALIDA/huérfanas) vive dentro de run_sync — CLI y endpoint
+    comparten el canal exacto (Q2: cero discrepancias). Crash → _fail →
+    500 → errorWorkflow de n8n → Telegram al operador.
+    """
+    from apps.broker.services.sync import run_sync
+
+    try:
+        stats = run_sync()
+    except Exception as exc:
+        raise _fail("sync del broker", exc) from None
+    logger.info(
+        "broker sync: %s llenadas, %s salidas OCO, %s fills, %s errores aislados",
+        stats["filled"],
+        stats["exits"],
+        stats["fills"],
+        stats["errors"],
+    )
+    return stats

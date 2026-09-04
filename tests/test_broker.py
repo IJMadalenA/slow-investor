@@ -19,7 +19,7 @@ import pytest
 from alpaca.trading.enums import OrderStatus
 from django.core.exceptions import ImproperlyConfigured
 from django.core.management import call_command
-from django.test import override_settings
+from django.test import Client, override_settings
 from django.utils import timezone as dj_timezone
 
 from apps.broker.alpaca_service import (
@@ -109,6 +109,13 @@ def _blueprint_row(
         oco_spec={"oco_tif": "GTC"},
         status=status,
     )
+
+
+@pytest.fixture(autouse=True)
+def _no_telegram(monkeypatch):
+    """El Vigía notifica por Telegram al detectar ejecuciones — cero red en
+    tests. Los tests de alertas re-parchean encima con captura."""
+    monkeypatch.setattr("apps.core.services.alerts.send_telegram_alert", lambda text: True)
 
 
 def _inject_fake_client(monkeypatch) -> FakeTradingClient:
@@ -840,3 +847,252 @@ def test_terminal_unknown_orders_are_ignored(db, monkeypatch) -> None:
     call_command("sync_alpaca")
 
     assert not SystemEvent.objects.filter(message__icontains="DESCONOCIDA").exists()
+
+
+# --- M5: el Vigía — ciclo de vida del OCO --------------------------------------
+
+
+def _seed_oco_state(
+    fake: FakeTradingClient, oco_id: uuid.UUID, status: OrderStatus, legs: list
+) -> None:
+    fake.orders[oco_id] = SimpleNamespace(
+        id=oco_id,
+        status=status,
+        legs=legs,
+        symbol="BRKR",
+        filled_qty=None,
+        filled_avg_price=None,
+    )
+
+
+def _leg(status: OrderStatus, order_type: str, price: str | None = None) -> SimpleNamespace:
+    return SimpleNamespace(
+        status=status,
+        order_type=order_type,
+        filled_avg_price=price,
+        filled_at=dj_timezone.now() if status == OrderStatus.FILLED else None,
+        limit_price=price if order_type == "limit" else None,
+        stop_price=price if order_type == "stop" else None,
+    )
+
+
+def _run_to_filled_oco(monkeypatch, exit_type: str, exit_price: str) -> TradeBlueprint:
+    """Flujo completo: emit → sync (FILLED + OCO emitido) → OCO resuelto en
+    el broker → segundo sync debe registrar la salida."""
+    bp = _blueprint_row()
+    fake = _inject_fake_client(monkeypatch)
+    call_command("emit_orders")
+    bp.refresh_from_db()
+    fake.orders[bp.broker_order_id] = SimpleNamespace(
+        id=bp.broker_order_id,
+        status=OrderStatus.FILLED,
+        filled_qty="14",
+        filled_avg_price="40.0000",
+    )
+
+    call_command("sync_alpaca")
+    bp.refresh_from_db()
+    oco_id = bp.broker_oco_order_id
+    assert oco_id is not None
+
+    # El broker resuelve el OCO: una pierna llena, la otra cancelada
+    filled_leg = _leg(OrderStatus.FILLED, exit_type, exit_price)
+    other_leg = _leg(OrderStatus.CANCELED, "stop" if exit_type == "limit" else "limit", "37.8000")
+    _seed_oco_state(fake, oco_id, OrderStatus.FILLED, legs=[filled_leg, other_leg])
+
+    call_command("sync_alpaca")
+    bp.refresh_from_db()
+    return bp
+
+
+@PAPER_ENV
+def test_oco_resolves_take_profit_with_pnl(db, monkeypatch) -> None:
+    """OCO llenó por la pierna TP (LIMIT): exit_kind=TP, P&L positivo, evento
+    con dedup y re-corrida sin duplicado (guard oco_resolved_at + dedup_key)."""
+    bp = _run_to_filled_oco(monkeypatch, exit_type="limit", exit_price="43.3000")
+
+    assert bp.exit_kind == "TP"
+    assert bp.exit_price == Decimal("43.3000")
+    assert bp.oco_resolved_at is not None
+    assert bp.broker_oco_status == "filled"
+    events_rows = SystemEvent.objects.filter(
+        dedup_key__startswith=f"BROKER:oco:{bp.broker_oco_order_id}"
+    )
+    assert events_rows.count() == 1
+    assert "+8.25%" in events_rows.get().message  # (43.30-40.00)/40.00
+
+
+@PAPER_ENV
+def test_oco_resolves_stop_loss_with_pnl(db, monkeypatch) -> None:
+    """OCO llenó por la pierna SL (STOP): exit_kind=SL, P&L negativo."""
+    bp = _run_to_filled_oco(monkeypatch, exit_type="stop", exit_price="37.8000")
+
+    assert bp.exit_kind == "SL"
+    assert bp.exit_price == Decimal("37.8000")
+    events_rows = SystemEvent.objects.filter(
+        dedup_key__startswith=f"BROKER:oco:{bp.broker_oco_order_id}"
+    )
+    assert events_rows.count() == 1
+    assert "-5.50%" in events_rows.get().message  # (37.80-40.00)/40.00
+
+
+@PAPER_ENV
+def test_oco_resolution_is_idempotent(db, monkeypatch) -> None:
+    """Re-corrida tras la resolución: cero eventos nuevos, valores intactos."""
+    bp = _run_to_filled_oco(monkeypatch, exit_type="limit", exit_price="43.3000")
+    resolved_at = bp.oco_resolved_at
+
+    call_command("sync_alpaca")
+    call_command("sync_alpaca")
+
+    bp.refresh_from_db()
+    assert bp.oco_resolved_at == resolved_at
+    assert (
+        SystemEvent.objects.filter(
+            dedup_key__startswith=f"BROKER:oco:{bp.broker_oco_order_id}"
+        ).count()
+        == 1
+    )
+
+
+@PAPER_ENV
+def test_oco_still_working_only_updates_status(db, monkeypatch) -> None:
+    """OCO vivo en el broker: solo trazabilidad de estado, sin resolución."""
+    bp = _run_to_filled_oco(monkeypatch, exit_type="limit", exit_price="43.3000")
+    # resetear: forzar un escenario working (sin resolución)
+    TradeBlueprint.objects.filter(pk=bp.pk).update(
+        oco_resolved_at=None, exit_kind=None, exit_price=None
+    )
+    fake = FakeTradingClient()
+    fake.orders[bp.broker_order_id] = SimpleNamespace(
+        id=bp.broker_order_id,
+        status=OrderStatus.FILLED,
+        filled_qty="14",
+        filled_avg_price="40.0000",
+    )
+    fake.orders[bp.broker_oco_order_id] = SimpleNamespace(
+        id=bp.broker_oco_order_id,
+        status=OrderStatus.ACCEPTED,
+        legs=[],
+        symbol="BRKR",
+        filled_qty=None,
+        filled_avg_price=None,
+    )
+    monkeypatch.setattr(AlpacaService, "get_orders_all", lambda self: list(fake.orders.values()))
+
+    call_command("sync_alpaca")
+
+    bp.refresh_from_db()
+    assert bp.broker_oco_status == "accepted"
+    assert bp.oco_resolved_at is None
+    assert bp.exit_kind is None
+
+
+@PAPER_ENV
+def test_oco_canceled_alerts_operator(db, monkeypatch) -> None:
+    """OCO cancelado sin resolver = posición SIN escudo: evento ERROR con
+    dedup + línea de alerta. Estado del entry intacto (FILLED)."""
+    bp = _blueprint_row()
+    fake = _inject_fake_client(monkeypatch)
+    call_command("emit_orders")
+    bp.refresh_from_db()
+    fake.orders[bp.broker_order_id] = SimpleNamespace(
+        id=bp.broker_order_id,
+        status=OrderStatus.FILLED,
+        filled_qty="14",
+        filled_avg_price="40.0000",
+    )
+    call_command("sync_alpaca")
+    bp.refresh_from_db()
+    _seed_oco_state(fake, bp.broker_oco_order_id, OrderStatus.CANCELED, legs=[])
+
+    call_command("sync_alpaca")
+
+    bp.refresh_from_db()
+    assert bp.broker_oco_status == "canceled"
+    assert bp.order_status == "FILLED"  # el entry no se re-escribe
+    assert SystemEvent.objects.filter(kind="error", message__icontains="SIN escudo").exists()
+
+
+@PAPER_ENV
+def test_vigia_telegram_only_when_executions(db, monkeypatch) -> None:
+    """Q2/ruido cero: el Telegram del Vigía sale SOLO con ejecuciones;
+    una corrida muda no toca la red de notificación."""
+    sent: list[str] = []
+    _blueprint_row()
+    _inject_fake_client(monkeypatch)
+
+    def capture(text: str) -> bool:
+        sent.append(text)
+        return True
+
+    # 1) corrida sin eventos (póliza no llena): silencio absoluto
+    call_command("emit_orders")
+    call_command("sync_alpaca")
+    assert sent == []
+
+    # 2) corrida con fill: resumen del Vigía
+    bp = TradeBlueprint.objects.first()
+    assert bp is not None and bp.broker_order_id is not None
+    fake2 = FakeTradingClient()
+    fake2.orders[bp.broker_order_id] = SimpleNamespace(
+        id=bp.broker_order_id,
+        status=OrderStatus.FILLED,
+        filled_qty="14",
+        filled_avg_price="40.0000",
+    )
+    monkeypatch.setattr(AlpacaService, "get_orders_all", lambda self: list(fake2.orders.values()))
+    monkeypatch.setattr("apps.core.services.alerts.send_telegram_alert", capture)
+
+    call_command("sync_alpaca")
+
+    assert len(sent) == 1
+    assert "VIGÍA ALPACA" in sent[0]
+    assert "FILL" in sent[0]
+
+
+# --- endpoint /api/v1/broker/sync (n8n Workflow 11) -----------------------------
+
+
+@PAPER_ENV
+def test_broker_sync_endpoint_returns_stats(db, monkeypatch) -> None:
+    """El endpoint comparte run_sync con el CLI (Q2): 200 + stats JSON."""
+    from django.test import Client
+
+    _blueprint_row()
+    _inject_fake_client(monkeypatch)
+    call_command("emit_orders")
+    bp = TradeBlueprint.objects.first()
+    assert bp is not None and bp.broker_order_id is not None
+    fake = FakeTradingClient()
+    fake.orders[bp.broker_order_id] = SimpleNamespace(
+        id=bp.broker_order_id,
+        status=OrderStatus.FILLED,
+        filled_qty="14",
+        filled_avg_price="40.0000",
+    )
+    monkeypatch.setattr(AlpacaService, "get_orders_all", lambda self: list(fake.orders.values()))
+
+    response = Client().post("/api/v1/broker/sync")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["filled"] == 1
+    bp.refresh_from_db()
+    assert bp.order_status == "FILLED"
+
+
+@PAPER_ENV
+def test_broker_sync_endpoint_fails_loud_on_crash(db, monkeypatch) -> None:
+    """Crash de run_sync → 500 (el errorWorkflow de n8n dispara el Telegram).
+    Nota: los fallos de red del batch se aíslan DENTRO de run_sync (200 con
+    evento ERROR) — solo un crash no aislado llega aquí."""
+
+    def boom(service=None):
+        raise RuntimeError("kill-switch activado a mitad de vuelo")
+
+    monkeypatch.setattr("apps.broker.services.sync.run_sync", boom)
+
+    response = Client().post("/api/v1/broker/sync")
+
+    assert response.status_code == 500

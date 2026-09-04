@@ -52,7 +52,12 @@ def record_error(
 
 
 def record_event(
-    *, kind: str, company: Any | None, message: str, payload: dict[str, Any], dedup_key: str
+    *,
+    kind: str,
+    company: Any | None,
+    message: str,
+    payload: dict[str, Any],
+    dedup_key: str | None = None,
 ) -> bool:
     """Evento con dedup explícito (para rollbacks y agregados de batch)."""
     try:

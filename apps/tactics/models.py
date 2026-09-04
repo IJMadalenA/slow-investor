@@ -102,6 +102,11 @@ class TradeBlueprint(TimeStampedUUIDModel):
     )
     submitted_at = models.DateTimeField(null=True, blank=True)
     last_synced_at = models.DateTimeField(null=True, blank=True)
+    # --- ciclo de vida del OCO (Fase A.2: el Vigía) ---
+    broker_oco_status = models.CharField(max_length=32, null=True, blank=True)
+    oco_resolved_at = models.DateTimeField(null=True, blank=True)
+    exit_price = models.DecimalField(max_digits=12, decimal_places=4, null=True, blank=True)
+    exit_kind = models.CharField(max_length=2, null=True, blank=True)  # TP | SL
 
     class Meta:
         constraints = [
