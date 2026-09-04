@@ -10,7 +10,6 @@ from apps.market.models import DailyPrice, SweepSurvivor
 @admin.register(DailyPrice)
 class DailyPriceAdmin(ReadOnlyModelAdmin):
     list_display = ["company_ticker", "trade_date", "close", "open", "high", "low", "volume"]
-    list_filter = ["trade_date"]
     search_fields = ["company__ticker"]
     ordering = ["-trade_date"]
     date_hierarchy = "trade_date"
@@ -30,7 +29,6 @@ class SweepSurvivorAdmin(ReadOnlyModelAdmin):
         "revenue_growth",
         "gross_margin",
     )
-    list_filter = ("swept_at",)
     search_fields = ("company__ticker",)
     date_hierarchy = "swept_at"
 

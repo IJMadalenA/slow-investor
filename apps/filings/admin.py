@@ -3,6 +3,7 @@ from __future__ import annotations
 from django.contrib import admin
 from django.urls import reverse
 from django.utils.html import format_html
+from unfold.contrib.filters.admin import FieldTextFilter, RangeDateFilter
 from unfold.decorators import display
 
 from apps.core.admin import ReadOnlyModelAdmin
@@ -37,7 +38,7 @@ class FilingAdmin(ReadOnlyModelAdmin):
         "period_of_report",
         "sec_link",
     )
-    list_filter = ("form_type", "filing_date")
+    list_filter = (("form_type", FieldTextFilter), ("filing_date", RangeDateFilter))
     search_fields = ("company__ticker", "accession_number")
     ordering = ("-filing_date",)
     list_display_links = ("company_ticker",)
@@ -96,7 +97,6 @@ class InsiderTransactionAdmin(ReadOnlyModelAdmin):
         "price_per_share",
         "total_value",
     )
-    list_filter = ("transaction_date",)
     search_fields = ("company__ticker", "reporter_name")
     date_hierarchy = "transaction_date"
 
@@ -108,5 +108,5 @@ class InsiderTransactionAdmin(ReadOnlyModelAdmin):
 @admin.register(IngestionBlock)
 class IngestionBlockAdmin(ReadOnlyModelAdmin):
     list_display = ("ticker", "reason", "created_at")
-    list_filter = ("reason",)
+    list_filter = (("reason", FieldTextFilter),)
     search_fields = ("ticker",)

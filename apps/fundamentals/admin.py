@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from django.contrib import admin
+from unfold.contrib.filters.admin import FieldTextFilter, RangeDateFilter
 from unfold.decorators import display
 
 from apps.core.admin import ReadOnlyModelAdmin
@@ -19,7 +20,7 @@ class StatementAdmin(ReadOnlyModelAdmin):
         "current_ratio_col",
         "debt_equity_col",
     )
-    list_filter = ("statement_type", "period_end")
+    list_filter = (("statement_type", FieldTextFilter), ("period_end", RangeDateFilter))
     search_fields = ("company__ticker",)
     ordering = ("-period_end",)
     compressed_fields = True

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from django.contrib import admin
 from unfold.admin import TabularInline
-from unfold.contrib.filters.admin import ChoicesDropdownFilter
+from unfold.contrib.filters.admin import ChoicesDropdownFilter, FieldTextFilter
 from unfold.decorators import display
 
 from apps.core.admin import ReadOnlyModelAdmin
@@ -58,7 +58,11 @@ class ExtractionAdmin(ReadOnlyModelAdmin):
         "verdict_label",
         "created_at",
     ]
-    list_filter = ["status", "strategic_verdict", "model"]
+    list_filter = [
+        ("status", FieldTextFilter),
+        ("strategic_verdict", FieldTextFilter),
+        ("model", FieldTextFilter),
+    ]
     search_fields = ["company__ticker", "verdict_rationale"]
     ordering = ["-created_at"]
     inlines = [SupplierMentionInline, CustomerMentionInline, RiskMentionInline]
@@ -89,7 +93,7 @@ class SupplierMentionAdmin(ReadOnlyModelAdmin):
     list_display = ["name", "extraction_ticker", "material_or_service", "confidence"]
     search_fields = ["name", "extraction__company__ticker"]
     ordering = ["-extraction__created_at"]
-    list_filter = ["extraction__company__ticker"]
+    list_filter = [("extraction__company__ticker", FieldTextFilter)]
 
     @display(description="Ticker", ordering="extraction__company__ticker")
     def extraction_ticker(self, obj: SupplierMention) -> str:
@@ -101,7 +105,7 @@ class CustomerMentionAdmin(ReadOnlyModelAdmin):
     list_display = ["name", "extraction_ticker", "concentration_pct", "confidence"]
     search_fields = ["name", "extraction__company__ticker"]
     ordering = ["-extraction__created_at"]
-    list_filter = ["extraction__company__ticker"]
+    list_filter = [("extraction__company__ticker", FieldTextFilter)]
 
     @display(description="Ticker", ordering="extraction__company__ticker")
     def extraction_ticker(self, obj: CustomerMention) -> str:
@@ -113,7 +117,11 @@ class RiskMentionAdmin(ReadOnlyModelAdmin):
     list_display = ["category", "extraction_ticker", "summary", "severity_label"]
     search_fields = ["summary", "extraction__company__ticker"]
     ordering = ["-extraction__created_at"]
-    list_filter = ["category", "severity", "extraction__company__ticker"]
+    list_filter = [
+        ("category", FieldTextFilter),
+        ("severity", FieldTextFilter),
+        ("extraction__company__ticker", FieldTextFilter),
+    ]
 
     @display(description="Ticker", ordering="extraction__company__ticker")
     def extraction_ticker(self, obj: RiskMention) -> str:
@@ -158,7 +166,7 @@ class VerdictOutcomeAdmin(ReadOnlyModelAdmin):
         "base_date",
         "final_date",
     )
-    list_filter = ("status",)
+    list_filter = (("status", ChoicesDropdownFilter),)
     search_fields = ("verdict__company__ticker",)
 
     @display(description="Ticker", ordering="verdict__company__ticker")
@@ -198,7 +206,7 @@ class DiscoveryQueueAdmin(ReadOnlyModelAdmin):
         "status",
         "processed_at",
     )
-    list_filter = ("status",)
+    list_filter = (("status", ChoicesDropdownFilter),)
     search_fields = ("company__ticker", "supplier_name")
     ordering = ("-discovery_score", "-centrality_score", "-created_at")
 

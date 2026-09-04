@@ -3,6 +3,7 @@ from __future__ import annotations
 from django import forms
 from django.contrib import admin
 from django.http import HttpRequest
+from unfold.contrib.filters.admin import ChoicesDropdownFilter
 
 from apps.core.admin import ReadOnlyModelAdmin
 from apps.core.models import SystemEvent
@@ -26,7 +27,12 @@ class TradeBlueprintAdmin(ReadOnlyModelAdmin):
         "capital_at_risk",
         "created_at",
     )
-    list_filter = ("status", "order_status", "entry_tif", "oco_tif")
+    list_filter = (
+        ("status", ChoicesDropdownFilter),
+        ("order_status", ChoicesDropdownFilter),
+        ("entry_tif", ChoicesDropdownFilter),
+        ("oco_tif", ChoicesDropdownFilter),
+    )
     search_fields = ("outcome__verdict__company__ticker",)
     ordering = ("-created_at",)
 

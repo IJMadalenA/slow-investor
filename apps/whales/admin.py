@@ -11,6 +11,13 @@ from django.contrib import admin
 from django.db.models import Count, OuterRef, Subquery
 from django.urls import reverse
 from django.utils.html import format_html
+from unfold.contrib.filters.admin import (
+    BooleanRadioFilter,
+    ChoicesDropdownFilter,
+    FieldTextFilter,
+    RangeDateFilter,
+    RelatedDropdownFilter,
+)
 from unfold.decorators import display
 
 from apps.core.admin import ReadOnlyModelAdmin
@@ -76,7 +83,13 @@ class WatchedFilerAdmin(ReadOnlyModelAdmin):
         "total_signals_link",
         "notes_preview",
     )
-    list_filter = ("kind", "active", "party", "chamber", "state")
+    list_filter = (
+        ("kind", ChoicesDropdownFilter),
+        ("active", BooleanRadioFilter),
+        ("party", FieldTextFilter),
+        ("chamber", FieldTextFilter),
+        ("state", FieldTextFilter),
+    )
     search_fields = ("name", "notes", "cik", "external_id")
     readonly_fields = ("external_id", "created_at")
     list_per_page = 50
@@ -158,13 +171,13 @@ class FilerTransactionAdmin(ReadOnlyModelAdmin):
         "filing_date_formatted",
     )
     list_filter = (
-        "side",
-        "filer",
-        "filer__party",
-        "filer__chamber",
-        "tx_date",
-        "filing_date",
-        "amount_range",
+        ("side", ChoicesDropdownFilter),
+        ("filer", RelatedDropdownFilter),
+        ("filer__party", FieldTextFilter),
+        ("filer__chamber", FieldTextFilter),
+        ("tx_date", RangeDateFilter),
+        ("filing_date", RangeDateFilter),
+        ("amount_range", FieldTextFilter),
     )
     search_fields = ("ticker", "company_name", "filer__name", "transaction_id")
     date_hierarchy = "tx_date"
@@ -233,7 +246,11 @@ class Filer13FHoldingAdmin(ReadOnlyModelAdmin):
         "value_usd_formatted",
         "shares_formatted",
     )
-    list_filter = ("quarter", "filer", "issuer_ticker")
+    list_filter = (
+        ("quarter", FieldTextFilter),
+        ("filer", RelatedDropdownFilter),
+        ("issuer_ticker", FieldTextFilter),
+    )
     search_fields = ("issuer_name", "cusip", "issuer_ticker", "filer__name")
 
     def get_queryset(self, request):
