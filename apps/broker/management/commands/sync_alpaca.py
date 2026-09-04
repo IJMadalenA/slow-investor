@@ -14,6 +14,7 @@ from __future__ import annotations
 import uuid
 from decimal import Decimal
 
+from alpaca.trading.models import Order
 from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone as dj_timezone
@@ -64,7 +65,7 @@ class Command(BaseCommand):
         )
 
         # --- fase 1: red sin locks (aislada por póliza) ---
-        broker_state: dict[uuid.UUID, object] = {}
+        broker_state: dict[uuid.UUID, Order] = {}
         for blueprint in open_blueprints:
             try:
                 broker_state[blueprint.broker_order_id] = service.get_order(

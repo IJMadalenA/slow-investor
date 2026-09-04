@@ -10,6 +10,7 @@ está aislada: un fallo jamás aborta la corrida de las demás.
 from __future__ import annotations
 
 from alpaca.common.exceptions import APIError
+from alpaca.trading.models import Order
 from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone as dj_timezone
@@ -73,7 +74,7 @@ class Command(BaseCommand):
         )
 
         # --- fase 1: red sin locks — re-emisión segura por client_order_id ---
-        placed: list[tuple[TradeBlueprint, object]] = []
+        placed: list[tuple[TradeBlueprint, Order]] = []
         rejected: list[tuple[TradeBlueprint, int, APIError]] = []
         for blueprint in candidates:
             ticker = blueprint.outcome.verdict.company.ticker
