@@ -70,7 +70,7 @@ class Command(BaseCommand):
                 broker_state[blueprint.broker_order_id] = service.get_order(
                     blueprint.broker_order_id
                 )
-            except Exception as exc:  # noqa: BLE001 — aislamiento por diseño
+            except Exception as exc:  # aislamiento por diseño
                 stats["errors"] += 1
                 self._isolation_error(blueprint, "get_order", exc)
 
@@ -82,7 +82,7 @@ class Command(BaseCommand):
                 activity_order = uuid.UUID(str(activity["order_id"]))
                 if activity_order in broker_state:
                     activities_by_order.setdefault(activity_order, []).append(activity)
-        except Exception as exc:  # noqa: BLE001
+        except Exception as exc:
             stats["errors"] += 1
             self.stdout.write(f"activities falló: {exc}")
 
@@ -128,7 +128,7 @@ class Command(BaseCommand):
                         SystemEvent.objects.create(
                             kind=SystemEvent.Kind.TACTICS,
                             company=locked.outcome.verdict.company,
-                            message=f"{ticker}: la orden terminó en {mapped} ({locked.broker_status})",
+                            message=f"{ticker}: la orden terminó en {mapped}",
                             payload={
                                 "ticker": ticker,
                                 "blueprint": str(locked.pk),
@@ -175,7 +175,7 @@ class Command(BaseCommand):
                         and locked.broker_filled_qty >= 1
                     ):
                         oco_pending.append(locked)
-            except Exception as exc:  # noqa: BLE001 — aislamiento por diseño
+            except Exception as exc:  # aislamiento por diseño
                 stats["errors"] += 1
                 self._isolation_error(blueprint, "reconcile", exc)
 
@@ -203,7 +203,7 @@ class Command(BaseCommand):
                             },
                         )
                         stats["oco"] += 1
-            except Exception as exc:  # noqa: BLE001 — aislamiento por diseño
+            except Exception as exc:  # aislamiento por diseño
                 stats["errors"] += 1
                 self._isolation_error(blueprint, "submit_oco", exc)
 

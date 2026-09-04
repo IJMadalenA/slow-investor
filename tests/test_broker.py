@@ -12,6 +12,7 @@ import uuid
 from decimal import Decimal
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from alpaca.trading.enums import OrderStatus
 from django.core.exceptions import ImproperlyConfigured

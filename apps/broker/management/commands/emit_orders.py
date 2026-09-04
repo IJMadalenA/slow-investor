@@ -87,7 +87,7 @@ class Command(BaseCommand):
                     stats["errors"] += 1
                     self._isolation_error(blueprint, "submit_order", exc)
                 continue
-            except Exception as exc:  # noqa: BLE001 — aislamiento por diseño
+            except Exception as exc:  # aislamiento por diseño
                 stats["errors"] += 1
                 self._isolation_error(blueprint, "submit_order", exc)
                 continue
@@ -135,7 +135,7 @@ class Command(BaseCommand):
                         },
                     )
                     stats["emitted"] += 1
-            except Exception as exc:  # noqa: BLE001 — aislamiento por diseño
+            except Exception as exc:  # aislamiento por diseño
                 stats["errors"] += 1
                 self._isolation_error(blueprint, "persist", exc)
 
@@ -148,7 +148,7 @@ class Command(BaseCommand):
                         continue
                     self._record_rejection(locked, status_code, exc)
                     stats["rejected"] += 1
-            except Exception as exc:  # noqa: BLE001 — aislamiento por diseño
+            except Exception as exc:  # aislamiento por diseño
                 stats["errors"] += 1
                 self._isolation_error(blueprint, "reject", exc)
 
