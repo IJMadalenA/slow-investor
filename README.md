@@ -3,13 +3,13 @@
 Data engine de análisis fundamental y filings SEC para inversión Deep Value.
 
 Backend Django + Django-Ninja (solo REST, cero UI). Consumidores: n8n y agentes LLM locales.
-Datos: openbb (SEC EDGAR/XBRL sin key, FMP free tier para screener con fallback CBOE/Yahoo). Postgres compartido (Teable inspecciona/edita).
+Datos: openbb (SEC EDGAR/XBRL sin key, FMP free tier para screener con fallback CBOE/Yahoo). Postgres exclusiva del backend (migraciones aditivas).
 Análisis de cadena de suministro: LLM vía OpenRouter (modelo oficial: deepseek/deepseek-v4-flash).
 
 ## Stack
 
 - Python 3.12, UV, Django 5.2 LTS, Django-Ninja
-- PostgreSQL 16 (compartido: backend define schema vía migraciones aditivas; Teable copropietario)
+- PostgreSQL 16 (exclusiva del backend: schema definido vía migraciones aditivas)
 - openbb 4.7: openbb-sec (filings/estados SEC, sin key), openbb-yfinance (precios, sin key), openbb-cboe (fallback gratuito), openbb-fmp (screener)
 - LLM: OpenRouter (OpenAI-compatible), deepseek/deepseek-v4-flash único modelo oficial
 - Ruff (format+lint), Ty (tipado estricto), prek (hooks), pytest + pytest-django
@@ -20,7 +20,7 @@ Análisis de cadena de suministro: LLM vía OpenRouter (modelo oficial: deepseek
 uv sync                          # instala deps + dev
 uv run prek install -f           # hooks git (ruff format, ruff check, ty)
 cp .env.example .env             # OPENROUTER_API_KEY (LLM); FMP_API_KEY opcional (screener FMP)
-docker compose up -d --build     # web + db + teable + n8n + mcp
+docker compose up -d --build     # web + db + n8n + mcp
 docker compose run --rm web python manage.py migrate   # migraciones aditivas (explícito, no automático)
 ```
 
@@ -28,8 +28,7 @@ Servicios:
 
 | Servicio | Host | Nota |
 |----------|------|------|
-| web (API) | http://localhost:8600 | /health, /api/docs (OpenAPI) |
-| Teable | http://localhost:8603 | GUI de cartera; CE no monta BDs externas — el flujo va por API (`make sync-positions`) |
+| web (API) | http://localhost:8600 | /health, /api/docs (OpenAPI); admin Django registra las posiciones (única vía, Fase 73) |
 | n8n | http://localhost:5681 | llama a `http://web:8000` en red interna |
 | db | localhost:5433 (host) | interno db:5432 |
 | SearXNG | interno `http://searxng:8080` (sin puerto host) | radar geopolítico: noticias vía `?format=json`, soberanía de datos, cero APIs de pago |
@@ -166,13 +165,13 @@ anual (10-K) y el anterior:
 Funciones puras en `apps/fundamentals/services/scoring.py` con defensas anti-NaN/Inf/None y
 divisiones por cero blindadas.
 
-## Portfolio (solo lectura)
+## Portfolio
 
 `apps/portfolio` expone las posiciones del inversor (`Position`: precio medio, acciones,
 fecha de entrada, status ACTIVE/CLOSED) vía `GET /portfolio/positions` y
-`/portfolio/positions/{ticker}`. Sin endpoints de escritura: las filas se inyectan
-manualmente desde Teable (misma Postgres). El orquestador las lee para evaluar margen
-de seguridad contra `/valuation` y `/scoring`.
+`/portfolio/positions/{ticker}`. Las filas se registran en el **admin Django**
+(`Position` es el único modelo escribible por doctrina, Fase 73). El orquestador las lee
+para evaluar margen de seguridad contra `/valuation` y `/scoring`.
 
 La vista agregada `GET /portfolio/stress` (F50) compone la cartera activa en una tabla
 por ticker — lotes DCA sumados, P/L latente a precio actual (fallback coste medio si no
@@ -289,7 +288,13 @@ uv run pytest -q
 - Tipado estricto obligatorio; pragmas `# ty: ignore[...]` solo en fronteras de terceros (ORM dinámico, openbb).
 - Modelos idempotentes: unique constraints a nivel DB, ingestión con `get_or_create`.
 - Lógica de negocio en funciones puras (`apps/*/services/`); views solo serializan.
-- Migraciones SOLO aditivas (Postgres compartida con Teable).
+- Migraciones SOLO aditivas (Postgres exclusiva del backend).
+
+## Despliegue: cambios de `.env`
+
+Los servicios montan `.env` vía `env_file` de Compose, que solo se inyecta al **crear**
+el contenedor. Tras editar `.env` NO basta `docker compose restart web`: hay que
+recrear — `docker compose up -d web mcp --force-recreate`.
 
 ## Arquitectura
 

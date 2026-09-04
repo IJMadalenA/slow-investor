@@ -2659,3 +2659,11 @@ Monitor de inflexiones XBRL (múltiplos vs crecimiento, márgenes secuenciales, 
 - **Engine Fase 73**: re-emite RESTING y GENERATED sin colocar (order_status null) cuya equity_value != equity actual — una orden dimensionada para $3.2K con cuenta de $100K es intención obsoleta. GENERATED colocadas y STALE congeladas.
 - **Resultado WF08**: 13 pólizas activas (4 GENERATED + 9 RESTING), 2 aborts (TSM TWD). Desbloqueadas por capital: JPM STRONG_BUY RESTING 212.04 (-41.5%), UNH RESTING 176.83 (-55.9%), GOOGL RESTING 153.87 (-55.2%), GS RESTING 609.98 (-41.3%), NVDA GENERATED a mercado 228.45. Riesgos recalibrados x30 (XOM $20→$704, NFLX $18→$544).
 - 4 tests nuevos (equity nominal-first, cartera fallback, re-emisión por equity, placed-respetado). Suite 1329 passed.
+#### Fase 73 — Auditoría de cierre (2026-09-04)
+- **B1 (crítico) resuelto**: contenedor `mcp` desfasado — `mcp_server.py` importa TradeBlueprint pero el recreate de Fase 73 solo tocó `web`; MCP servía sizing sobre $59.34 (cartera). Fix: recreate `web mcp` juntos → `TACTICAL_NOMINAL_EQUITY=100000` verificado dentro del contenedor mcp.
+- **B2 resuelto**: credencial Teable plaintext en Makefile (líneas 4-9) + targets `teable-user` y `sync-positions` (help/.PHONY sin target real) eliminados. Nota: el password queda en git history — token Teable interno retirado, riesgo residual aceptado.
+- **B3 resuelto**: compose web sin `TEABLE_*` env; `tactical_nominal_equity: int` (muere el float→int).
+- **B4 resuelto**: README sin Teable (Postgres exclusiva, portfolio en admin, tabla de servicios) + sección "Despliegue: cambios de .env" (restart no re-lee env_file → `up -d --force-recreate`).
+- **B5 resuelto**: helper `_engine_scenario()`/`_switch_equity()` en test_fase_ndeep.py (dedup ~50 líneas ×2, `admin_client` muerto fuera).
+- **Contenedores Teable**: `docker compose stop teable teable-cache` — exited, datos intactos en volúmenes. Tarjeta "Teable DB" del índice admin eliminada del todo.
+- Suite 1329 passed · engine idempotente post-deploy (skipped 13, aborted 2: TSM) · health web 200 · XTNT intacto.

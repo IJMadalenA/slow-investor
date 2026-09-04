@@ -12,7 +12,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent.parent
 
 class Env(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
-    tactical_nominal_equity: float = 0
+    tactical_nominal_equity: int = 0
 
     secret_key: str = "insecure-dev-only-secret-key"
     debug: bool = False
@@ -451,7 +451,7 @@ LOGGING = {
 # --- Fase 58: Motor de Ejecución Táctica (Risk-First) ---
 # Fase 73: equity operable REAL de la cuenta (posiciones + cash, Alpaca paper).
 # Manda sobre la cartera registrada, que solo refleja posiciones.
-TACTICAL_NOMINAL_EQUITY = int(env.tactical_nominal_equity)
+TACTICAL_NOMINAL_EQUITY = env.tactical_nominal_equity
 
 # --- Observabilidad Fase 2: autopsia de código vía GlitchTip (Sentry-SDK) ---
 # Doctrina: el SDK SOLO se inicializa si SENTRY_DSN existe en el .env. Sin

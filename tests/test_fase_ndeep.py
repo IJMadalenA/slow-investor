@@ -382,15 +382,17 @@ def test_upsert_short_series_notes_base_growth(admin_client: Client) -> None:
 # --- Fase 73: re-emisión por cambio de equity --------------------------------
 
 
-@pytest.mark.django_db
-def test_engine_reemits_blueprint_when_equity_changes(admin_client: Client, monkeypatch) -> None:
-    """Una orden dimensionada para una equity vieja ($3.2K) con cuenta nueva
-    ($100K) es una intención obsoleta: el engine la re-emite."""
-    from apps.tactics.services.blueprint import run_blueprint_engine
+def _engine_scenario(monkeypatch, ticker: str):
+    """Empresa BUY con fact saneado, 16 precios y equity nominal $3.2K —
+    deja el engine listo para su primera corrida; devuelve el outcome."""
+    from apps.market.models import DailyPrice
+    from apps.supply_chain.services.outcomes import ensure_outcomes
+    from apps.supply_chain.services.tribunal import TribunalResult
+    from apps.supply_chain.services.verdict_store import record_verdict
 
-    company = _company("EQCH")
+    company = _company(ticker)
     _serie(
-        "EQCH",
+        ticker,
         shares_by_year=dict.fromkeys(YEARS, REF_SHARES),
         eps_by_year=dict.fromkeys(YEARS, 0.5),
     )
@@ -398,11 +400,9 @@ def test_engine_reemits_blueprint_when_equity_changes(admin_client: Client, monk
     monkeypatch.setattr(
         "apps.tactics.services.blueprint.equity_base", lambda: (D("3202.10"), "nominal")
     )
-    normalize_statement_history("EQCH")
+    normalize_statement_history(ticker)
     upsert_valuation_fact(company, force=True)
     # precios para el ATR: cierre por debajo del FV -> GENERATED
-    from apps.market.models import DailyPrice
-
     for i in range(16):
         base = 20.0 + i
         DailyPrice.objects.create(
@@ -414,12 +414,9 @@ def test_engine_reemits_blueprint_when_equity_changes(admin_client: Client, monk
             close=base + 0.25,
             volume=100_000,
         )
-    from apps.supply_chain.services.tribunal import TribunalResult
-    from apps.supply_chain.services.verdict_store import record_verdict
-
     record_verdict(
         TribunalResult(
-            ticker="EQCH",
+            ticker=ticker,
             quant="t",
             supply="t",
             geopolitical="t",
@@ -430,10 +427,21 @@ def test_engine_reemits_blueprint_when_equity_changes(admin_client: Client, monk
         ),
         source="drill",
     )
-    from apps.supply_chain.services.outcomes import ensure_outcomes
-
     ensure_outcomes()
-    outcome = VerdictOutcome.objects.get(verdict__company=company)
+    return VerdictOutcome.objects.get(verdict__company=company)
+
+
+def _switch_equity(monkeypatch, equity: D) -> None:
+    monkeypatch.setattr("apps.tactics.services.blueprint.equity_base", lambda: (equity, "nominal"))
+
+
+@pytest.mark.django_db
+def test_engine_reemits_blueprint_when_equity_changes(monkeypatch) -> None:
+    """Una orden dimensionada para una equity vieja ($3.2K) con cuenta nueva
+    ($100K) es una intención obsoleta: el engine la re-emite."""
+    from apps.tactics.services.blueprint import run_blueprint_engine
+
+    outcome = _engine_scenario(monkeypatch, "EQCH")
     bp_old = run_blueprint_engine()
     assert bp_old["generated"] >= 1
     first = TradeBlueprint.objects.get(outcome=outcome)
@@ -441,9 +449,7 @@ def test_engine_reemits_blueprint_when_equity_changes(admin_client: Client, monk
     assert first.order_status is None
 
     # la equity cambia de era: el engine re-emite
-    monkeypatch.setattr(
-        "apps.tactics.services.blueprint.equity_base", lambda: (D("100000"), "nominal")
-    )
+    _switch_equity(monkeypatch, D("100000"))
     stats = run_blueprint_engine()
     assert stats["generated"] >= 1
     second = TradeBlueprint.objects.get(outcome=outcome)
@@ -452,65 +458,17 @@ def test_engine_reemits_blueprint_when_equity_changes(admin_client: Client, monk
 
 
 @pytest.mark.django_db
-def test_engine_respects_placed_generated_on_equity_change(
-    admin_client: Client, monkeypatch
-) -> None:
+def test_engine_respects_placed_generated_on_equity_change(monkeypatch) -> None:
     """GENERATED ya colocada (order_status no null): congelada, jamás re-emitida."""
     from apps.tactics.services.blueprint import run_blueprint_engine
 
-    company = _company("EQPL")
-    _serie(
-        "EQPL",
-        shares_by_year=dict.fromkeys(YEARS, REF_SHARES),
-        eps_by_year=dict.fromkeys(YEARS, 0.5),
-    )
-    _use_real_oracle(monkeypatch)
-    monkeypatch.setattr(
-        "apps.tactics.services.blueprint.equity_base", lambda: (D("3202.10"), "nominal")
-    )
-    normalize_statement_history("EQPL")
-    upsert_valuation_fact(company, force=True)
-    from apps.market.models import DailyPrice
-
-    for i in range(16):
-        base = 20.0 + i
-        DailyPrice.objects.create(
-            company=company,
-            trade_date=date(2026, 8, 1 + i),
-            open=base,
-            high=base + 0.5,
-            low=base - 0.5,
-            close=base + 0.25,
-            volume=100_000,
-        )
-    from apps.supply_chain.services.tribunal import TribunalResult
-    from apps.supply_chain.services.verdict_store import record_verdict
-
-    record_verdict(
-        TribunalResult(
-            ticker="EQPL",
-            quant="t",
-            supply="t",
-            geopolitical="t",
-            devil="t",
-            verdict="BUY",
-            rationale="eq",
-            model="test",
-        ),
-        source="drill",
-    )
-    from apps.supply_chain.services.outcomes import ensure_outcomes
-
-    ensure_outcomes()
-    outcome = VerdictOutcome.objects.get(verdict__company=company)
+    outcome = _engine_scenario(monkeypatch, "EQPL")
     run_blueprint_engine()
     placed = TradeBlueprint.objects.get(outcome=outcome)
     placed.order_status = TradeBlueprint.OrderStatus.PLACED
     placed.save(update_fields=["order_status"])
 
-    monkeypatch.setattr(
-        "apps.tactics.services.blueprint.equity_base", lambda: (D("100000"), "nominal")
-    )
+    _switch_equity(monkeypatch, D("100000"))
     stats = run_blueprint_engine()
     assert stats["skipped"] >= 1
     assert TradeBlueprint.objects.get(outcome=outcome).pk == placed.pk

@@ -36,10 +36,6 @@ services:
       OPENBB_FMP_API_KEY: "${OPENBB_FMP_API_KEY:-}"
       OPENBB_TIINGO_TOKEN: "${OPENBB_TIINGO_TOKEN:-}"
       OPENBB_ALPHA_VANTAGE_API_KEY: "${OPENBB_ALPHA_VANTAGE_API_KEY:-}"
-      # Sync de posiciones: Teable CE no monta BDs externas — la integración va por API
-      TEABLE_TOKEN: "${TEABLE_TOKEN:-}"
-      TEABLE_API_URL: "http://teable:3000"
-      TEABLE_TABLE_ID: "${TEABLE_TABLE_ID:-}"
     ports:
       - "8600:8000"
     volumes:
