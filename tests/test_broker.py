@@ -504,3 +504,87 @@ def test_activity_fields_projects_decimal_and_raw() -> None:
     assert fields["price"] == Decimal("3.27")
     assert fields["occurred_at"] == "2026-09-04T12:00:00Z"
     assert fields["raw"] is raw
+
+
+# --- robustez: aislamiento per-blueprint y errores transitorios -----------------
+
+
+@PAPER_ENV
+def test_emit_rate_limit_does_not_kill_blueprint(db, monkeypatch) -> None:
+    """429 = transitorio: la póliza NO muere (order_status intacto) y el resto
+    de la cola sigue emitiéndose."""
+    from alpaca.common.exceptions import APIError
+
+    victim = _blueprint_row("VCTM")
+    survivor = _blueprint_row("SRVR")
+    _inject_fake_client(monkeypatch)
+    calls = {"n": 0}
+
+    def flaky_submit(self, bp):
+        calls["n"] += 1
+        if bp.pk == victim.pk:
+            request = httpx.Request("POST", PAPER_BASE_URL)
+            response = httpx.Response(429, request=request)
+            raise APIError(
+                '{"code":42910000,"message":"rate limit"}',
+                http_error=httpx.HTTPStatusError("429", request=request, response=response),
+            )
+        return self._client.submit_order(_request_for(bp))
+
+    monkeypatch.setattr(AlpacaService, "submit_order", flaky_submit)
+    call_command("emit_orders")
+
+    victim.refresh_from_db()
+    survivor.refresh_from_db()
+    assert victim.order_status is None  # transitorio: vivo para el próximo cron
+    assert survivor.order_status == "PLACED"
+    assert SystemEvent.objects.filter(kind="error", message__icontains="VCTM").exists()
+
+
+def _request_for(bp):
+    from alpaca.trading.enums import OrderSide, TimeInForce
+    from alpaca.trading.requests import LimitOrderRequest
+
+    return LimitOrderRequest(
+        symbol=bp.outcome.verdict.company.ticker,
+        qty=bp.shares,
+        side=OrderSide.BUY,
+        type="limit",
+        time_in_force=TimeInForce(bp.entry_tif.lower()),
+        limit_price=float(bp.limit_price),
+        client_order_id=str(client_order_id(bp.pk)),
+    )
+
+
+@PAPER_ENV
+def test_sync_one_broken_blueprint_does_not_block_the_rest(db, monkeypatch) -> None:
+    """get_order explota para una póliza → evento ERROR y las demás se
+    reconcilian. La rota no cambia de estado (el próximo sync reintenta)."""
+    broken = _blueprint_row("BROK")
+    healthy = _blueprint_row("HLTY", status=TradeBlueprint.Status.GENERATED)
+    fake = _inject_fake_client(monkeypatch)
+    call_command("emit_orders")
+    broken.refresh_from_db()
+    healthy.refresh_from_db()
+    real_orders = dict(fake.orders)
+    real_orders[healthy.broker_order_id] = SimpleNamespace(
+        id=healthy.broker_order_id,
+        status=OrderStatus.FILLED,
+        filled_qty="14",
+        filled_avg_price="41.8600",
+    )
+
+    def flaky_get_order(self, order_id):
+        if uuid.UUID(str(order_id)) == broken.broker_order_id:
+            raise RuntimeError("alpaca timeout")
+        return real_orders[uuid.UUID(str(order_id))]
+
+    monkeypatch.setattr(AlpacaService, "get_order", flaky_get_order)
+
+    call_command("sync_alpaca")
+
+    broken.refresh_from_db()
+    healthy.refresh_from_db()
+    assert broken.order_status == "PLACED"  # intacta, reintenta el próximo cron
+    assert healthy.order_status == "FILLED"
+    assert SystemEvent.objects.filter(kind="error", message__icontains="BROK").exists()

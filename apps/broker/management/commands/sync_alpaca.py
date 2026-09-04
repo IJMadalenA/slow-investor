@@ -1,8 +1,12 @@
-"""Circuito de vuelta: polling del broker (Fase A.1).
+"""Circuito de vuelta: polling del broker (Fase A.1, endurecido).
 
 Reconcilia el estado de las órdenes colocadas, registra fills con
 idempotencia por activity id (BrokerFillEvent) y emite la protección OCO
 GTC una sola vez tras el primer fill. Frecuencia doctrinal: cada 15 min.
+
+Robustez (auditoría): la red vive FUERA de las transacciones (los locks de
+fila compiten con el heat del engine) y cada póliza está aislada — una
+excepción de una orden jamás aborta la corrida de las demás.
 """
 
 from __future__ import annotations
@@ -28,9 +32,25 @@ from apps.tactics.models import TradeBlueprint
 class Command(BaseCommand):
     help = "Sincroniza órdenes y fills del broker con las pólizas (idempotente)."
 
+    def _isolation_error(self, blueprint: TradeBlueprint, step: str, exc: Exception) -> None:
+        """Fallo de una póliza aislado: evento ERROR y la corrida sigue.
+        La póliza no cambia de estado — el próximo sync reintenta."""
+        company = blueprint.outcome.verdict.company
+        SystemEvent.objects.create(
+            kind=SystemEvent.Kind.ERROR,
+            company=company,
+            message=f"{company.ticker}: sync falló en {step} — {exc}",
+            payload={
+                "ticker": company.ticker,
+                "blueprint": str(blueprint.pk),
+                "step": step,
+                "detail": str(exc)[:500],
+            },
+        )
+
     def handle(self, *args: str, **options: str) -> None:
         service = AlpacaService()
-        stats = {"synced": 0, "filled": 0, "closed": 0, "oco": 0, "fills": 0}
+        stats = {"synced": 0, "filled": 0, "closed": 0, "oco": 0, "fills": 0, "errors": 0}
 
         open_blueprints = (
             TradeBlueprint.objects.filter(broker_order_id__isnull=False)
@@ -42,112 +62,153 @@ class Command(BaseCommand):
             )
             .select_related("outcome__verdict__company")
         )
-        order_ids = {bp.broker_order_id for bp in open_blueprints}
+
+        # --- fase 1: red sin locks (aislada por póliza) ---
+        broker_state: dict[uuid.UUID, object] = {}
+        for blueprint in open_blueprints:
+            try:
+                broker_state[blueprint.broker_order_id] = service.get_order(
+                    blueprint.broker_order_id
+                )
+            except Exception as exc:  # noqa: BLE001 — aislamiento por diseño
+                stats["errors"] += 1
+                self._isolation_error(blueprint, "get_order", exc)
+
         activities_by_order: dict[uuid.UUID, list[dict]] = {}
-        if order_ids:
+        try:
             # Se traen todos los fills (la cuenta es dedicada) y se filtra
             # client-side: la query con ~100 order_ids 422ea en Alpaca.
             for activity in service.get_trade_activities():
                 activity_order = uuid.UUID(str(activity["order_id"]))
-                if activity_order in order_ids:
+                if activity_order in broker_state:
                     activities_by_order.setdefault(activity_order, []).append(activity)
+        except Exception as exc:  # noqa: BLE001
+            stats["errors"] += 1
+            self.stdout.write(f"activities falló: {exc}")
 
+        # --- fase 2: transacciones cortas de solo-escritura ---
+        oco_pending: list[TradeBlueprint] = []
         for blueprint in open_blueprints:
+            broker_order = broker_state.get(blueprint.broker_order_id)
+            if broker_order is None:
+                continue  # su get_order falló — ya quedó en el ledger
+            try:
+                with transaction.atomic():
+                    ticker = blueprint.outcome.verdict.company.ticker
+                    locked = TradeBlueprint.objects.select_for_update().get(pk=blueprint.pk)
+                    if locked.order_status in (
+                        TradeBlueprint.OrderStatus.CANCELLED,
+                        TradeBlueprint.OrderStatus.REJECTED,
+                    ):
+                        continue  # murió bajo nuestras espaldas: nada que hacer
+                    locked.broker_status = status_str(broker_order.status)
+                    locked.broker_filled_qty = Decimal(str(broker_order.filled_qty or 0))
+                    locked.broker_filled_avg_price = (
+                        Decimal(str(broker_order.filled_avg_price))
+                        if broker_order.filled_avg_price is not None
+                        else None
+                    )
+                    locked.last_synced_at = dj_timezone.now()
+
+                    if locked.order_status is None:
+                        # Emit crasheado post-submit: la orden existe en el
+                        # broker, la póliza aún no sabe de ella. Normalizar
+                        # por la máquina (None→PLACED) antes de transicionar.
+                        locked.order_status = TradeBlueprint.OrderStatus.PLACED
+
+                    mapped = map_broker_status(locked.broker_status)
+                    if mapped == "FILLED" and locked.order_status != "FILLED":
+                        locked.order_status = TradeBlueprint.OrderStatus.FILLED
+                        stats["filled"] += 1
+                    elif mapped in ("CANCELLED", "REJECTED") and locked.order_status not in (
+                        "CANCELLED",
+                        "REJECTED",
+                    ):
+                        locked.order_status = mapped
+                        SystemEvent.objects.create(
+                            kind=SystemEvent.Kind.TACTICS,
+                            company=locked.outcome.verdict.company,
+                            message=f"{ticker}: la orden terminó en {mapped} ({locked.broker_status})",
+                            payload={
+                                "ticker": ticker,
+                                "blueprint": str(locked.pk),
+                                "broker_status": locked.broker_status,
+                            },
+                        )
+                        stats["closed"] += 1
+                    else:
+                        stats["synced"] += 1
+
+                    locked.save()
+
+                    for activity in activities_by_order.get(locked.broker_order_id, []):
+                        _, created = BrokerFillEvent.objects.get_or_create(
+                            alpaca_activity_id=str(activity["id"]),
+                            defaults={
+                                "blueprint": locked,
+                                **activity_fields(activity),
+                            },
+                        )
+                        if created:
+                            stats["fills"] += 1
+                            SystemEvent.objects.create(
+                                kind=SystemEvent.Kind.TACTICS,
+                                company=locked.outcome.verdict.company,
+                                message=(
+                                    f"{ticker}: FILL {activity['qty']}@{activity['price']} "
+                                    f"(cum {activity['cum_qty']}) — póliza viviendo en el mercado"
+                                ),
+                                payload={
+                                    "ticker": ticker,
+                                    "blueprint": str(locked.pk),
+                                    "activity_id": str(activity["id"]),
+                                },
+                            )
+
+                    # Protección post-fill pendiente: se emite FUERA de la
+                    # transacción (fase 3) — el dedup por client_order_id:oco
+                    # hace segura la re-entrega si el proceso muere a mitad.
+                    if (
+                        locked.order_status == TradeBlueprint.OrderStatus.FILLED
+                        and locked.broker_oco_order_id is None
+                        and locked.broker_filled_qty
+                        and locked.broker_filled_qty >= 1
+                    ):
+                        oco_pending.append(locked)
+            except Exception as exc:  # noqa: BLE001 — aislamiento por diseño
+                stats["errors"] += 1
+                self._isolation_error(blueprint, "reconcile", exc)
+
+        # --- fase 3: OCO fuera de locks (idempotente por client_order_id) ---
+        for blueprint in oco_pending:
             ticker = blueprint.outcome.verdict.company.ticker
-            broker_order = service.get_order(blueprint.broker_order_id)
-            broker_status = status_str(broker_order.status)
-            mapped = map_broker_status(broker_status)
-            with transaction.atomic():
-                locked = TradeBlueprint.objects.select_for_update().get(pk=blueprint.pk)
-                locked.broker_status = broker_status
-                locked.broker_filled_qty = Decimal(str(broker_order.filled_qty or 0))
-                locked.broker_filled_avg_price = (
-                    Decimal(str(broker_order.filled_avg_price))
-                    if broker_order.filled_avg_price is not None
-                    else None
-                )
-                locked.last_synced_at = dj_timezone.now()
-
-                if locked.order_status is None:
-                    # Emit crasheado post-submit: la orden existe en el broker,
-                    # la póliza aún no sabe de ella. Normalizar por la máquina
-                    # (None→PLACED) antes de cualquier transición posterior.
-                    locked.order_status = TradeBlueprint.OrderStatus.PLACED
-
-                if mapped == "FILLED" and locked.order_status != "FILLED":
-                    locked.order_status = TradeBlueprint.OrderStatus.FILLED
-                    stats["filled"] += 1
-                elif mapped in ("CANCELLED", "REJECTED") and locked.order_status not in (
-                    "CANCELLED",
-                    "REJECTED",
-                ):
-                    locked.order_status = mapped
-                    SystemEvent.objects.create(
-                        kind=SystemEvent.Kind.TACTICS,
-                        company=locked.outcome.verdict.company,
-                        message=f"{ticker}: la orden terminó en {mapped} ({broker_status})",
-                        payload={
-                            "ticker": ticker,
-                            "blueprint": str(locked.pk),
-                            "broker_status": broker_status,
-                        },
-                    )
-                    stats["closed"] += 1
-                else:
-                    stats["synced"] += 1
-
-                locked.save()
-
-                for activity in activities_by_order.get(locked.broker_order_id, []):
-                    _, created = BrokerFillEvent.objects.get_or_create(
-                        alpaca_activity_id=str(activity["id"]),
-                        defaults={
-                            "blueprint": locked,
-                            **activity_fields(activity),
-                        },
-                    )
-                    if created:
-                        stats["fills"] += 1
+            try:
+                oco = service.submit_oco(blueprint, qty=int(blueprint.broker_filled_qty))
+                with transaction.atomic():
+                    locked = TradeBlueprint.objects.select_for_update().get(pk=blueprint.pk)
+                    if locked.broker_oco_order_id is None:
+                        locked.broker_oco_order_id = oco.id
+                        locked.save(update_fields=["broker_oco_order_id", "updated_at"])
                         SystemEvent.objects.create(
                             kind=SystemEvent.Kind.TACTICS,
                             company=locked.outcome.verdict.company,
                             message=(
-                                f"{ticker}: FILL {activity['qty']}@{activity['price']} "
-                                f"(cum {activity['cum_qty']}) — póliza viviendo en el mercado"
+                                f"{ticker}: protección OCO GTC emitida "
+                                f"(TP {locked.tp_price} / SL {locked.sl_price}) → {oco.id}"
                             ),
                             payload={
                                 "ticker": ticker,
                                 "blueprint": str(locked.pk),
-                                "activity_id": str(activity["id"]),
+                                "oco_order_id": str(oco.id),
                             },
                         )
-
-                # Protección post-fill: OCO GTC una sola vez (guard + uuid5:oco).
-                if (
-                    locked.order_status == TradeBlueprint.OrderStatus.FILLED
-                    and locked.broker_oco_order_id is None
-                    and locked.broker_filled_qty
-                    and locked.broker_filled_qty >= 1
-                ):
-                    oco = service.submit_oco(locked, qty=int(locked.broker_filled_qty))
-                    locked.broker_oco_order_id = oco.id
-                    locked.save(update_fields=["broker_oco_order_id", "updated_at"])
-                    SystemEvent.objects.create(
-                        kind=SystemEvent.Kind.TACTICS,
-                        company=locked.outcome.verdict.company,
-                        message=(
-                            f"{ticker}: protección OCO GTC emitida "
-                            f"(TP {locked.tp_price} / SL {locked.sl_price}) → {oco.id}"
-                        ),
-                        payload={
-                            "ticker": ticker,
-                            "blueprint": str(locked.pk),
-                            "oco_order_id": str(oco.id),
-                        },
-                    )
-                    stats["oco"] += 1
+                        stats["oco"] += 1
+            except Exception as exc:  # noqa: BLE001 — aislamiento por diseño
+                stats["errors"] += 1
+                self._isolation_error(blueprint, "submit_oco", exc)
 
         self.stdout.write(
             f"sync_alpaca: {stats['synced']} sync, {stats['filled']} llenadas, "
-            f"{stats['closed']} cerradas, {stats['oco']} OCO, {stats['fills']} fills nuevos"
+            f"{stats['closed']} cerradas, {stats['oco']} OCO, {stats['fills']} fills "
+            f"nuevos, {stats['errors']} errores aislados"
         )
