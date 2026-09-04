@@ -2751,3 +2751,10 @@ Tests nuevos: 5 (orphan-cancel, dedup entre corridas, agregado de batch, orden a
 - **F3**: ley fundacional B8 escrita en el docstring del adapter (dashboard Alpaca = solo lectura; Django única fuente de verdad).
 - **Trabajo paralelo `00c1984` auditado** (admin row actions): limpio — sin SQL crudo, CSRF/permisos Django, messages framework.
 - Suite: **1368 passed**. Gates ×3 limpios. **Perímetro sellado sin cabos.** Única línea abierta: M5 → Fase A.2 (lifecycle OCO, feature del RFC).
+
+## Fase A.2 — El Vigía y el Escudo (2026-09-04) · `e3e267d`
+- **M5 resuelto**: ciclo de vida OCO en `run_sync` (fase 2) — para pólizas FILLED con OCO: `broker_oco_status` trazado; OCO `filled` → resolución idempotente (guard `oco_resolved_at is None` + dedup `BROKER:oco:{oco_id}`): identificación de pierna por order_type (TP=limit, SL=stop vía `nested=True` en get_orders_all), `exit_price` (filled_avg_price, fallback limit/stop), P&L real vs entrada en el evento (📈/🛑). OCO `canceled/expired/rejected` → ERROR (posición sin escudo). **Doctrina intacta: jamás toca Position** — registro manual del operador con el evento delante.
+- **Q2 (cero discrepancias)**: `apps/broker/services/sync.py::run_sync()` única implementación; `sync_alpaca` (CLI) y `POST /api/v1/broker/sync` (n8n) comparten canal Telegram exacto — resumen solo con ejecuciones (FILL/SALIDA/huérfanas), silencio absoluto en corridas mudas. Import tardío de send_telegram_alert (el autouse del conftest cubre todos los tests).
+- **Workflow 11 publicado**: `11 · cada 15 min · Vigía Alpaca` (cq9f0pAUaQ88Fl4c) — Schedule 15 min incondicional → POST /broker/sync (timeout 600s), `errorWorkflow` 4akp3N42xDOWxbS2 (crash → Telegram). Verificado con ejecución manual: success, HTTP 200, synced 106. (El "05" doctrinal estaba tomado por Recheck de Buys.)
+- **MCP Alpaca**: `uv add --dev alpaca-mcp-server` (2.3.1) + config en opencode.json local (no trackeado): `uv run alpaca-mcp-server` con ALPACA_API_KEY/SECRET_KEY + ALPACA_PAPER_TRADE=true. Boot validado. **Requiere reiniciar OpenCode para cargar los tools.**
+- Suite: **1376 passed** (38 broker). Gates ×3 limpios. Endpoint 200 real (`{'synced': 106, ...}`).
