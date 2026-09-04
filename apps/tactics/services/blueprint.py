@@ -338,14 +338,21 @@ def generate_blueprint(outcome: VerdictOutcome) -> TradeBlueprint | None:
                 capital_at_risk=sizing.capital_at_risk,
                 position_value=sizing.position_value,
                 limit_price=entry,
-                entry_tif=TradeBlueprint.TIF.DAY,
+                # RFC A-Trading aprobado: reposo GTC (la intención espera al
+                # ancla sin morir al cierre), inmediata DAY. Un RESTING en DAY
+                # expira cada sesión y muere como CANCELLED sin haber esperado.
+                entry_tif=(
+                    TradeBlueprint.TIF.GTC
+                    if status == TradeBlueprint.Status.RESTING
+                    else TradeBlueprint.TIF.DAY
+                ),
                 oco_tif=TradeBlueprint.TIF.GTC,
                 oco_spec={
                     "entry_leg": {
                         "side": "BUY",
                         "type": "LIMIT",
                         "limit_price": str(entry),
-                        "tif": "DAY",
+                        "tif": "GTC" if status == TradeBlueprint.Status.RESTING else "DAY",
                     },
                     "stop_leg": {
                         "side": "SELL",

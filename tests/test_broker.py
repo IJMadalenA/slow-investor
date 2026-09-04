@@ -410,6 +410,35 @@ def test_emit_rerun_recovers_orphan_after_crash(db, monkeypatch) -> None:
     assert bp.order_status == "FILLED"  # PLACED→FILLED, sin ValidationError
 
 
+# --- doctrina TIF del engine (RFC aprobado: reposo GTC, inmediata DAY) ---------
+
+
+def test_engine_freezes_gtc_for_resting_and_day_for_generated(db) -> None:
+    """El engine congela GTC para pólizas de reposo (la intención espera al
+    ancla sin morir al cierre) y DAY para las inmediatas. Un RESTING en DAY
+    expira cada sesión y muere CANCELLED sin haber esperado — prohibido."""
+    from apps.tactics.services.blueprint import generate_blueprint
+    from tests.test_fase_o import _anchor, _company, _prices, _verdict
+
+    _company("TSMD")
+    _prices("TSMD", 42.51)
+    _anchor("TSMD", 41.35)
+    resting = generate_blueprint(_verdict("TSMD", "SPECULATIVE_BUY"))
+    assert resting is not None
+    assert resting.status == TradeBlueprint.Status.RESTING
+    assert resting.entry_tif == "GTC"
+    assert resting.oco_spec["entry_leg"]["tif"] == "GTC"
+
+    _company("CHWD")
+    _prices("CHWD", 50.0)
+    _anchor("CHWD", 70.0)
+    generated = generate_blueprint(_verdict("CHWD", "BUY"))
+    assert generated is not None
+    assert generated.status == TradeBlueprint.Status.GENERATED
+    assert generated.entry_tif == "DAY"
+    assert generated.oco_spec["entry_leg"]["tif"] == "DAY"
+
+
 # --- guard D2: el broker dicta la verdad sobre RESTING colocadas -----------------
 
 
