@@ -12,6 +12,7 @@ import uuid
 from datetime import timedelta
 from decimal import Decimal
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import httpx
 import pytest
@@ -48,6 +49,7 @@ class FakeTradingClient:
     def __init__(self) -> None:
         self.submitted: list = []
         self.responses: list = []
+        self.canceled: list[uuid.UUID] = []
         self.orders: dict[uuid.UUID, SimpleNamespace] = {}
         self.activities: list[dict] = []
         self._by_cid: dict[str, SimpleNamespace] = {}
@@ -72,6 +74,9 @@ class FakeTradingClient:
 
     def get_orders(self, filter):
         return list(self.orders.values())
+
+    def cancel_order_by_id(self, order_id):
+        self.canceled.append(uuid.UUID(str(order_id)))
 
 
 def _company(ticker: str) -> Company:
@@ -665,3 +670,133 @@ def test_sync_passes_after_window_to_activities(db, monkeypatch) -> None:
     assert captured["after"] is not None
     delta = dj_timezone.now() - captured["after"]
     assert timedelta(days=29) < delta < timedelta(days=31)
+
+
+# --- ronda 2: rollback distribuido, dedup de ledger, paginación, órdenes ausentes
+
+
+@PAPER_ENV
+def test_emit_cancels_orphan_order_when_blueprint_deleted(db, monkeypatch) -> None:
+    """B2 (rollback distribuido): el engine borra la póliza mientras la orden
+    vuela al broker → la orden se cancela y queda en el ledger. Sin esto, una
+    orden sin dueño llenaría sin OCO ni registro."""
+    bp = _blueprint_row()
+    fake = _inject_fake_client(monkeypatch)
+
+    def delete_then_submit(self, ordered_bp):
+        # el engine se cruza en mitad de la ventana submit→save
+        TradeBlueprint.objects.filter(pk=ordered_bp.pk).delete()
+        return self._client.submit_order(_request_for(ordered_bp))
+
+    monkeypatch.setattr(AlpacaService, "submit_order", delete_then_submit)
+    call_command("emit_orders")
+
+    assert fake.canceled == [fake.responses[0].id]  # la orden huérfana no queda viva
+    assert SystemEvent.objects.filter(
+        kind="error", message__icontains="huérfana cancelada"
+    ).exists()
+    assert TradeBlueprint.objects.filter(pk=bp.pk).count() == 0
+
+
+@PAPER_ENV
+def test_isolation_error_is_deduped_across_runs(db, monkeypatch) -> None:
+    """B3: la misma póliza rota en dos syncs consecutivos = UN solo evento
+    ERROR (la tormenta de ledger se corta por dedup_key)."""
+    broken = _blueprint_row("BROK")
+    fake = _inject_fake_client(monkeypatch)
+    call_command("emit_orders")
+    broken.refresh_from_db()
+    fake.orders[broken.broker_order_id] = SimpleNamespace(
+        id=broken.broker_order_id,
+        status=OrderStatus.FILLED,
+        filled_qty="14",
+        filled_avg_price="40.0000",
+    )
+    fake.activities = [
+        {
+            "id": "act-broken",
+            "order_id": str(broken.broker_order_id),
+            # sin qty: el reconcile de esta póliza explota siempre
+            "price": "40.00",
+            "cum_qty": "14",
+            "side": "buy",
+            "transaction_time": "2026-09-04T12:00:00Z",
+        }
+    ]
+
+    call_command("sync_alpaca")
+    call_command("sync_alpaca")
+
+    errors = SystemEvent.objects.filter(kind="error", message__icontains="BROK")
+    assert errors.count() == 1
+
+
+@PAPER_ENV
+def test_batch_failure_logs_single_aggregate_event(db, monkeypatch) -> None:
+    """B3: get_orders_all caído = UN evento agregado, no 106 clones."""
+    bps = [_blueprint_row(f"BTCH{i}") for i in range(5)]
+    _inject_fake_client(monkeypatch)
+    call_command("emit_orders")
+
+    def boom(self):
+        raise RuntimeError("broker caído")
+
+    monkeypatch.setattr(AlpacaService, "get_orders_all", boom)
+    call_command("sync_alpaca")
+
+    errors = SystemEvent.objects.filter(kind="error", message__icontains="batch")
+    assert errors.count() == 1
+    for bp in bps:
+        bp.refresh_from_db()
+        assert bp.order_status == "PLACED"  # nada cambia de estado
+
+
+@PAPER_ENV
+def test_order_missing_from_batch_is_visible_not_silent(db, monkeypatch) -> None:
+    """B5: batch OK pero la orden del blueprint no está (purga de Alpaca) →
+    evento ERROR visible; la póliza no cambia de estado."""
+    bp = _blueprint_row()
+    fake = _inject_fake_client(monkeypatch)
+    call_command("emit_orders")
+    bp.refresh_from_db()
+    fake.orders[bp.broker_order_id] = SimpleNamespace(
+        id=bp.broker_order_id, status=OrderStatus.PENDING_NEW
+    )
+    fake.orders.pop(bp.broker_order_id)  # el broker ya no la conoce
+
+    call_command("sync_alpaca")
+
+    bp.refresh_from_db()
+    assert bp.order_status == "PLACED"
+    assert SystemEvent.objects.filter(kind="error", message__icontains="ya no existe").exists()
+
+
+def test_get_orders_all_paginates() -> None:
+    """B4: el batch recorre páginas llenas de 500 con cursor `until` sobre
+    created_at (el SDK de órdenes no expone page_token). Protocolo: página
+    corta = fin; página llena = continuar."""
+    page_size = 500
+    total = 1001  # 500 + 500 + 1
+    ids = [uuid.uuid4() for _ in range(total)]
+    stamps = [dj_timezone.now() - timedelta(seconds=i) for i in range(total)]
+
+    class PagingClient:
+        def __init__(self):
+            self.calls = 0
+
+        def get_orders(self, filter):
+            self.calls += 1
+            pool = [
+                t
+                for t in zip(ids, stamps, strict=False)
+                if filter.until is None or t[1] < filter.until
+            ]
+            page = pool[:page_size]
+            return [SimpleNamespace(id=t[0], created_at=t[1], status=OrderStatus.NEW) for t in page]
+
+    client = PagingClient()
+    with patch.object(AlpacaService, "_build_client", staticmethod(lambda: client)):
+        orders = AlpacaService().get_orders_all()
+
+    assert {o.id for o in orders} == set(ids)
+    assert client.calls == 3  # 500 + 500 + 1

@@ -15,6 +15,7 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone as dj_timezone
 
+from apps.broker import events
 from apps.broker.alpaca_service import AlpacaService, client_order_id, status_str
 from apps.core.models import SystemEvent
 from apps.tactics.models import TradeBlueprint
@@ -98,7 +99,29 @@ class Command(BaseCommand):
         for blueprint, order in placed:
             try:
                 with transaction.atomic():
-                    locked = TradeBlueprint.objects.select_for_update().get(pk=blueprint.pk)
+                    try:
+                        locked = TradeBlueprint.objects.select_for_update().get(pk=blueprint.pk)
+                    except TradeBlueprint.DoesNotExist:
+                        # Rollback distribuido (B2): el engine borró la póliza
+                        # mientras la orden volaba al broker. La orden no puede
+                        # quedar viva sin dueño (llenaría sin OCO ni registro)
+                        # — se cancela y queda en el ledger.
+                        service.cancel_order(order.id)
+                        events.record_event(
+                            kind=SystemEvent.Kind.ERROR,
+                            company=None,
+                            message=(
+                                f"orden huérfana cancelada ({order.id}) — la póliza "
+                                "desapareció tras el submit (rollback distribuido)"
+                            ),
+                            payload={
+                                "blueprint": str(blueprint.pk),
+                                "broker_order_id": str(order.id),
+                            },
+                            dedup_key=f"BROKER:orphan:{order.id}",
+                        )
+                        stats["errors"] += 1
+                        continue
                     if locked.order_status is not None or locked.broker_order_id is not None:
                         stats["skipped"] += 1  # carrera: otro proceso ya la colocó
                         continue

@@ -161,16 +161,38 @@ class AlpacaService:
         return _as_order(self._client.submit_order(order_data=request))
 
     def get_orders_all(self) -> list[Order]:
-        """Un solo HTTP: todas las órdenes de la cuenta (abiertas y cerradas).
-        Reemplaza el N+1 de get_order por póliza en el sync."""
-        orders = self._client.get_orders(
-            filter=GetOrdersRequest(
+        """Todas las órdenes de la cuenta (abiertas y cerradas). Reemplaza el
+        N+1 de get_order por póliza en el sync. Paginación manual: el SDK no
+        expone page_token para órdenes — se recorre con `until` sobre
+        created_at hasta agotar páginas de 500 (dedup por id por si acaso)."""
+        orders_by_id: dict[uuid.UUID, Order] = {}
+        until: datetime | None = None
+        while True:
+            request = GetOrdersRequest(
                 status=QueryOrderStatus.ALL,
                 limit=500,
                 nested=False,
+                until=until,
             )
-        )
-        return [_as_order(o) for o in orders if not isinstance(o, str)]
+            batch = [
+                _as_order(o)
+                for o in self._client.get_orders(filter=request)
+                if not isinstance(o, str)
+            ]
+            for order in batch:
+                orders_by_id.setdefault(order.id, order)
+            if len(batch) < 500:
+                break
+            oldest = min(order.created_at for order in batch)
+            if oldest == until:
+                break  # progreso nulo: timestamps empatados en el borde
+            until = oldest
+        return list(orders_by_id.values())
+
+    def cancel_order(self, order_id: uuid.UUID) -> None:
+        """Cancela una orden huérfana (rollback distribuido: la póliza local
+        murió tras el submit — la orden no puede quedar viva sin dueño)."""
+        self._client.cancel_order_by_id(order_id)
 
     def get_trade_activities(self, after: datetime | None = None) -> list[dict[str, Any]]:
         """Fills reales (activity_type=fill) del endpoint /v2/account/activities.

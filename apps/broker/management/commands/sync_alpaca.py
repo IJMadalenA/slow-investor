@@ -20,6 +20,7 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone as dj_timezone
 
+from apps.broker import events
 from apps.broker.alpaca_service import (
     AlpacaService,
     activity_fields,
@@ -34,20 +35,16 @@ from apps.tactics.models import TradeBlueprint
 class Command(BaseCommand):
     help = "Sincroniza órdenes y fills del broker con las pólizas (idempotente)."
 
-    def _isolation_error(self, blueprint: TradeBlueprint, step: str, exc: Exception) -> None:
-        """Fallo de una póliza aislado: evento ERROR y la corrida sigue.
-        La póliza no cambia de estado — el próximo sync reintenta."""
-        company = blueprint.outcome.verdict.company
-        SystemEvent.objects.create(
-            kind=SystemEvent.Kind.ERROR,
-            company=company,
-            message=f"{company.ticker}: sync falló en {step} — {exc}",
-            payload={
-                "ticker": company.ticker,
-                "blueprint": str(blueprint.pk),
-                "step": step,
-                "detail": str(exc)[:500],
-            },
+    def _isolation_error(self, blueprint: TradeBlueprint, step: str, exc: Exception) -> bool:
+        """Fallo de una póliza aislado: evento ERROR con dedup (mismo
+        póliza+step+error = un solo evento en el ledger). La póliza no cambia
+        de estado — el próximo sync reintenta. True si el evento es nuevo."""
+        return events.record_error(
+            company=blueprint.outcome.verdict.company,
+            ticker=blueprint.outcome.verdict.company.ticker,
+            blueprint_id=blueprint.pk,
+            step=step,
+            exc=exc,
         )
 
     def handle(self, *args: str, **options: str) -> None:
@@ -66,16 +63,20 @@ class Command(BaseCommand):
         )
 
         # --- fase 1: red sin locks (batch + aislada por póliza) ---
+        batch_ok = False
         broker_state: dict[uuid.UUID, Order] = {}
         try:
-            # Un solo HTTP para todas las órdenes de la cuenta; el sync solo
+            # Batch (paginado) de todas las órdenes de la cuenta; el sync solo
             # necesita las nuestras.
             for order in service.get_orders_all():
                 broker_state[order.id] = order
+            batch_ok = True
         except Exception as exc:  # aislamiento por diseño
+            # UN evento agregado: 106 eventos idénticos por corrida es tormenta
+            events.record_error(
+                company=None, ticker="batch", blueprint_id=None, step="get_orders_all", exc=exc
+            )
             stats["errors"] += 1
-            for blueprint in open_blueprints:
-                self._isolation_error(blueprint, "get_orders_all", exc)
 
         activities_by_order: dict[uuid.UUID, list[dict]] = {}
         try:
@@ -95,7 +96,21 @@ class Command(BaseCommand):
         for blueprint in open_blueprints:
             broker_order = broker_state.get(blueprint.broker_order_id)
             if broker_order is None:
-                continue  # su get_order falló — ya quedó en el ledger
+                if batch_ok:
+                    # El batch OK pero la orden no está: Alpaca purga el
+                    # historial (~90 días) — visible en el ledger, sin cambio
+                    # de estado (el próximo sync reintenta).
+                    events.record_error(
+                        company=blueprint.outcome.verdict.company,
+                        ticker=blueprint.outcome.verdict.company.ticker,
+                        blueprint_id=blueprint.pk,
+                        step="orden_ausente_del_broker",
+                        exc=RuntimeError(
+                            f"la orden {blueprint.broker_order_id} ya no existe en el broker"
+                        ),
+                    )
+                    stats["errors"] += 1
+                continue
             try:
                 with transaction.atomic():
                     ticker = blueprint.outcome.verdict.company.ticker
@@ -187,7 +202,8 @@ class Command(BaseCommand):
         for blueprint in oco_pending:
             ticker = blueprint.outcome.verdict.company.ticker
             try:
-                oco = service.submit_oco(blueprint, qty=int(blueprint.broker_filled_qty))
+                # Decimal directo: truncar un fill fraccional vendería de menos
+                oco = service.submit_oco(blueprint, qty=blueprint.broker_filled_qty)
                 with transaction.atomic():
                     locked = TradeBlueprint.objects.select_for_update().get(pk=blueprint.pk)
                     if locked.broker_oco_order_id is None:

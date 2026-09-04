@@ -2,6 +2,10 @@
 
 import httpx
 
+# Early binding: el import a nivel módulo congela la función ANTES de que
+# el autouse _no_searxng del conftest la stubee — estos tests prueban la
+# función real vía respx. NO convertir a import tardío (perdería el
+# original y el stub del conftest los silenciaría).
 from apps.market.services.news import MAX_RESULTS, get_company_news
 
 SEARXNG_URL = "http://searxng:8080/search"
