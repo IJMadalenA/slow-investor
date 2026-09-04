@@ -15,7 +15,7 @@ APCA (schema validado contra la spec oficial de Alpaca).
 from __future__ import annotations
 
 import uuid
-from decimal import Decimal
+from decimal import ROUND_DOWN, ROUND_UP, Decimal
 from typing import Any
 
 import httpx
@@ -59,6 +59,18 @@ def map_broker_status(broker_status: str) -> str | None:
     return _STATUS_MAP.get(str(broker_status).lower())
 
 
+# Restricción del broker (42210000): sin sub-penny en símbolos >= $1.
+# Ponytail: 2dp universal — válido siempre; passthrough sub-penny solo si
+# algún día la precisión importa en símbolos < $1.
+_PENNY = Decimal("0.01")
+
+
+def _penny(price: Decimal, rounding: str) -> float:
+    """Precio válido para Alpaca en la dirección conservadora: la entrada y
+    el TP JAMÁS pagan más (ROUND_DOWN), el SL JAMÁS se aleja (ROUND_UP)."""
+    return float(Decimal(price).quantize(_PENNY, rounding=rounding))
+
+
 def client_order_id(blueprint_id: uuid.UUID, suffix: str = "") -> uuid.UUID:
     """Id determinista por póliza: re-enviar la misma póliza no duplica orden."""
     return uuid.uuid5(_BLUEPRINT_NS, f"{blueprint_id}{suffix}")
@@ -100,7 +112,7 @@ class AlpacaService:
             side=OrderSide.BUY,
             type="limit",
             time_in_force=TimeInForce(blueprint.entry_tif.lower()),
-            limit_price=float(blueprint.limit_price),
+            limit_price=_penny(blueprint.limit_price, ROUND_DOWN),
             client_order_id=str(client_order_id(blueprint.pk)),
         )
         order = self._client.submit_order(order_data=request)
@@ -116,10 +128,10 @@ class AlpacaService:
             side=OrderSide.SELL,
             type="limit",
             time_in_force=TimeInForce.GTC,
-            limit_price=float(blueprint.tp_price),
+            limit_price=_penny(blueprint.tp_price, ROUND_DOWN),
             order_class=OrderClass.OCO,
-            take_profit=TakeProfitRequest(limit_price=float(blueprint.tp_price)),
-            stop_loss=StopLossRequest(stop_price=float(blueprint.sl_price)),
+            take_profit=TakeProfitRequest(limit_price=_penny(blueprint.tp_price, ROUND_DOWN)),
+            stop_loss=StopLossRequest(stop_price=_penny(blueprint.sl_price, ROUND_UP)),
             client_order_id=str(client_order_id(blueprint.pk, ":oco")),
         )
         order = self._client.submit_order(order_data=request)

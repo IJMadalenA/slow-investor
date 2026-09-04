@@ -153,6 +153,44 @@ def test_map_broker_status_d1_mapping() -> None:
     assert map_broker_status("calculated") is None
 
 
+# --- cuantización penny (restricción del broker: sin sub-penny >= $1) ----------
+
+
+@PAPER_ENV
+def test_emit_orders_rounds_limit_price_to_penny_conservative(db, monkeypatch) -> None:
+    """422 sub-penny del broker real: el adapter cuantiza la entrada a penny
+    ROUND_DOWN (jamás paga más de lo que la póliza congeló)."""
+    bp = _blueprint_row()
+    bp.limit_price = Decimal("609.9812")
+    bp.save(update_fields=["limit_price"])
+    fake = _inject_fake_client(monkeypatch)
+
+    call_command("emit_orders")
+
+    assert len(fake.submitted) == 1
+    assert fake.submitted[0].limit_price == 609.98
+
+
+@PAPER_ENV
+def test_submit_oco_rounds_legs_conservatively(db, monkeypatch) -> None:
+    """OCO: TP ROUND_DOWN (vende antes, jamás sobre el FV) y SL ROUND_UP
+    (dispara antes, jamás aleja el stop — doctrina SL inmutable)."""
+    bp = _blueprint_row()
+    bp.tp_price = Decimal("43.3077")
+    bp.sl_price = Decimal("37.8055")
+    bp.broker_filled_qty = Decimal("14.0000")
+    fake = _inject_fake_client(monkeypatch)
+
+    from apps.broker.alpaca_service import AlpacaService as Svc
+
+    Svc().submit_oco(bp, qty=14)
+
+    req = fake.submitted[0]
+    assert req.take_profit.limit_price == 43.30
+    assert req.stop_loss.stop_price == 37.81
+    assert req.limit_price == 43.30
+
+
 # --- emit_orders ----------------------------------------------------------------
 
 

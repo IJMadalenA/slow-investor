@@ -65,6 +65,7 @@ class Command(BaseCommand):
                                 "ticker": ticker,
                                 "blueprint": str(locked.pk),
                                 "status": status_code,
+                                "detail": str(exc)[:500],
                             },
                         )
                         stats["rejected"] += 1
