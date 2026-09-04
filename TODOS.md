@@ -2768,3 +2768,8 @@ Tests nuevos: 5 (orphan-cancel, dedup entre corridas, agregado de batch, orden a
 - Anomalías exhibidas, jamás corregidas: `unknown` (posición Alpaca sin blueprint = compra manual) y `mismatched` (blueprint FILLED sin posición = salida sin resolver).
 - Superficie: `GET /api/v1/broker/positions` + CLI `positions_alpaca` (mismo servicio, patrón Q2). Smoke real: 6/6 posiciones reconciliadas, 0 desconocidas, 0 sin posición.
 - Suite: **1380 passed**. Gates ×3 limpios.
+
+### Fase A.2+ bis — Espejo en PANORAMA (2026-09-04)
+- Panel `BROKER // ALPACA · ESPEJO` full-width bajo el grid CARTERA//STRESS: tabla Ticker/Qty/Precio medio/Ahora/P&L/OCO/Match + posiciones manuales del operador (`manual`, sin blueprint) + anomalías SIN POSICIÓN + meta con conteos y P&L agregado. Best-effort: broker caído → "ESPEJO INDISPONIBLE", dashboard nunca muere (test).
+- Hallazgo de hermeticidad: el constructor de TradingClient resuelve DNS y el .env real carga ALPACA_PAPER=True en todos los tests → autouse `_no_alpaca` en conftest (stub del seam `_build_client`, fail-loud conservado); los tests de broker inyectan fake encima (última escritura gana).
+- Suite: **1382 passed**. Gates ×3 limpios. Smoke real: 200 + 6 posiciones + P&L en vivo.
