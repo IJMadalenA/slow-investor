@@ -2713,3 +2713,22 @@ Auditoría completa del diff de la sesión (a2c7c8f → e63a0e2). 12 hallazgos, 
 | M5 | **Lifecycle del OCO sin monitorear** (TP/SL fill no reconciliado; póliza queda FILLED eterna) → primer ítem de Fase A.2 (feature del RFC, no defecto) | SCOPE | A.2 |
 
 Plan aprobado: 5 etapas recursivas dev+verify, commit por etapa. Etapas 1-2 arreglan lo crítico/high, 3 los medium, 4 los low, 5 deploy + verificación real end-to-end + cierre.
+
+### Plan de remediación EJECUTADO (2026-09-04) — 6 commits
+| Hallazgo | Fix | Commit |
+|---|---|---|
+| C1 enums SDK | `status_str()` canónico + fakes con `OrderStatus` real; verificado en producción (`broker_status='new'`) | E1 |
+| H2 aislamiento | fase-red / fase-tx / fase-OCO separadas; `except` per-blueprint → SystemEvent ERROR + continue | E2 |
+| H3 red en locks | `get_order` y `submit_oco` FUERA de `atomic()`; re-entrega OCO segura por dedup `client_order_id:oco` | E2 |
+| H4 429 terminal | `REJECT_TERMINAL_STATUS = {400, 404, 422}`; 429/5xx → ERROR + skip (reintenta cron) | E2 |
+| M6 suspended | → PLACED (se sigue vigilando) | E3 |
+| M7 fraccionales | OCO qty Decimal-as-string (sin truncar) | E3 |
+| M8 activities | `after=` 30 días (margen 2880x sobre cron) | E3 |
+| M13 N+1 | `get_orders_all()` batch — 1 HTTP por sync | E3 |
+| M9 DNS | guard `getaddrinfo` en conftest → **expuso leak SearXNG real de brief** (verde por accidente de entorno: el hostname ni resolvía en host); fix `_no_searxng` autouse | E4 |
+| L10 acoplamiento | `tests/tactics_helpers.py` compartido (test_fase_o y test_broker importan de ahí) | E4 |
+| L11 assert | `BrokerProtocolError` explícito | E4 |
+| L12 string-datetime | `parse_datetime` + guard | E4 |
+| M5 lifecycle OCO | **Pendiente Fase A.2** (feature del RFC: reconciliar fills del OCO, cierre de póliza, P&L real) | A.2 |
+
+Suite: 1361 passed ×2 (~50s). Gates limpios. Sync real: 106/0 errores, broker_status canónico.
