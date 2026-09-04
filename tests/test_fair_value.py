@@ -250,6 +250,7 @@ def test_fair_value_unknown_ticker_raises() -> None:
 
 @pytest.mark.django_db
 @respx.mock
+@pytest.mark.usefixtures("real_dei_via_respx")
 def test_dei_fallback_enables_anchors_for_ifrs_ticker() -> None:
     """F41/D2: income IFRS sin shares → portada SEC (dei) completa las anclas."""
     respx.get(DEI_URL).mock(

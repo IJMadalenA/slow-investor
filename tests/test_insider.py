@@ -522,6 +522,8 @@ def test_resolve_index_failure_is_silent(monkeypatch) -> None:
     def boom(url, **kwargs):
         raise httpx.ConnectError("SEC caída")
 
+    # fallo determinista: el retry del fetch_cached no puede ganar — sin backoff
+    monkeypatch.setattr("time.sleep", lambda seconds: None)
     monkeypatch.setattr("apps.filings.services.insider.httpx.get", boom)
     assert _resolve_form4_xml_url(1, "0000000-00-000004", "doc.html") is None
 

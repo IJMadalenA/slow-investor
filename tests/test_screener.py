@@ -546,6 +546,7 @@ def _seed_onon() -> Any:
 
 @pytest.mark.django_db
 @respx.mock
+@pytest.mark.usefixtures("real_dei_via_respx")
 def test_dei_fallback_fills_missing_shares_cap() -> None:
     """F37.1/ONON: shares ausentes → dei de portada x precio local; yield sobre ese cap."""
     respx.get(DEI_URL).mock(

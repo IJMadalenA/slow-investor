@@ -24,6 +24,21 @@ from apps.supply_chain.models import DiscoveryQueue, Extraction, SupplierMention
 from apps.supply_chain.services import discovery as mod
 from apps.supply_chain.services.tribunal import TribunalResult
 
+
+@pytest.fixture(autouse=True)
+def _fake_profile_enrichment(monkeypatch):
+    """Enriquecimiento determinista: expand_graph rellena el nombre de la
+    empresa creada vía fetch_company_profile (SEC/FMP reales). Sin este stub
+    los tests del ciclo dependen de la respuesta VIVA de SEC para COHR."""
+    monkeypatch.setattr(
+        "apps.filings.services.profile.fetch_company_profile",
+        lambda ticker: {"name": "Coherent Corp" if ticker.upper() == "COHR" else ticker},
+    )
+    # El digest Telegram del drenaje (late-import en _process_candidates)
+    # jamás sale de los tests.
+    monkeypatch.setattr("apps.core.services.alerts.send_telegram_alert", lambda text: True)
+
+
 # --- helpers de grafo sintético ------------------------------------------------
 
 

@@ -13,6 +13,13 @@ from apps.market.models import DailyPrice
 from apps.supply_chain.models import TribunalVerdict, VerdictOutcome
 
 
+@pytest.fixture(autouse=True)
+def _no_telegram(monkeypatch):
+    """Los endpoints notifican vía _notify al terminar — jamás sale de tests.
+    Los tests que prueban el comportamiento de Telegram re-parchean encima."""
+    monkeypatch.setattr("apps.core.api_orchestration.send_telegram_alert", lambda text: True)
+
+
 @pytest.fixture
 def company(db) -> Company:
     return Company.objects.create(ticker="ORCH", cik="0009988776", sic="3571")
@@ -107,6 +114,13 @@ def test_process_discovery_endpoint(company: Company) -> None:
 def test_prudence_monitor_endpoint(company: Company, monkeypatch, settings) -> None:
     settings.TACTICAL_NOMINAL_EQUITY = 10000
     _seed(company, monkeypatch)
+    # ingesta trimestral (SEC real + backoff) y Telegram (saldría al chat del
+    # operador): fuera del alcance de este test — solo se verifica el shape.
+    monkeypatch.setattr(
+        "apps.supply_chain.services.inflections._ensure_quarterly_statements",
+        lambda tickers: None,
+    )
+    monkeypatch.setattr("apps.core.services.alerts.send_telegram_alert", lambda text: False)
     response = Client().post("/api/v1/supply-chain/prudence-monitor")
     assert response.status_code == 200
     body = response.json()

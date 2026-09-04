@@ -22,6 +22,13 @@ from apps.supply_chain.services.outcomes import (
 from apps.supply_chain.services.tribunal import BUY_LEVELS, SELL_LEVELS
 
 
+@pytest.fixture(autouse=True)
+def _no_telegram(monkeypatch):
+    """score_verdicts notifica por Telegram al terminar — jamás sale de tests.
+    El test que verifica el comportamiento de alertas re-parchea encima."""
+    monkeypatch.setattr("apps.core.services.alerts.send_telegram_alert", lambda text: True)
+
+
 def _company(ticker: str = "MSFT") -> Company:
     return Company.objects.create(ticker=ticker)
 

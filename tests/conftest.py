@@ -54,6 +54,41 @@ def funnel_logs(caplog: pytest.LogCaptureFixture) -> Iterator[pytest.LogCaptureF
     apps_logger.propagate = old_propagate
 
 
+class RealNetworkAccess(BaseException):
+    """Bypassa los `except Exception` de los servicios: un test que toca red
+    real muere en voz alta en vez de ser tragado por un fallback."""
+
+
+@pytest.fixture(autouse=True)
+def _no_real_network(monkeypatch):
+    """Guard de hermeticidad: los tests jamás tocan la red real.
+
+    Cualquier connect saliente (httpx, urllib, yfinance, openbb...) lanza con
+    mensaje claro. Allowlist: la Postgres de tests (localhost/127.0.0.1/db,
+    TCP y unix sockets). Un test que pasa hoy gracias a un 404 de SEC con 7s
+    de backoff es un test frágil: falla aquí y se mockea en la frontera del
+    servicio. Hereda de BaseException a propósito: si un servicio traga
+    `except Exception`, el leak NO puede esconderse tras un fallback.
+    """
+    import socket
+
+    real_connect = socket.socket.connect
+
+    def guarded_connect(self, address):
+        if isinstance(address, tuple) and address:
+            host = address[0]
+            allowed = isinstance(host, str) and (
+                host in {"localhost", "db"} or host.startswith("127.") or host == "::1"
+            )
+            if not allowed:
+                raise RealNetworkAccess(
+                    f"test toca red real ({host!r}) — mockea en la frontera del servicio"
+                )
+        return real_connect(self, address)
+
+    monkeypatch.setattr(socket.socket, "connect", guarded_connect)
+
+
 @pytest.fixture(autouse=True)
 def _no_market_reference(monkeypatch):
     """Fase N-bis: el Oráculo Externo (yfinance) OFF por defecto — cero red en
@@ -62,3 +97,44 @@ def _no_market_reference(monkeypatch):
         "apps.market.services.reference_shares.reference_shares",
         lambda ticker: None,
     )
+
+
+@pytest.fixture(autouse=True)
+def _no_sec_dei(monkeypatch):
+    """DEI de la SEC OFF: los tests usan CIKs ficticios que hoy cuestan un 404
+    real + 7s de backoff por llamada. None es determinista y equivalente al
+    resultado actual (excepción tragada). Los tests de DEI re-parchean
+    explícitamente en su namespace y siguen mandando sobre este autouse."""
+    monkeypatch.setattr(
+        "apps.fundamentals.services.intrinsic.dei_shares_outstanding", lambda cik: None
+    )
+    monkeypatch.setattr("apps.market.services.fair_value.dei_shares_outstanding", lambda cik: None)
+    monkeypatch.setattr("apps.market.services.screener.dei_shares_outstanding", lambda cik: None)
+    monkeypatch.setattr(
+        "apps.fundamentals.services.intrinsic.fetch_sic_from_edgar", lambda cik: None
+    )
+
+
+@pytest.fixture(autouse=True)
+def _no_profile_http(request, monkeypatch):
+    """fetch_company_profile OFF (mapa SEC de tickers + FMP real: openbb toca
+    la red aunque el test mockee por encima). Excepción: tests.test_profile
+    prueba la función en sí con fakes de openbb en sys.modules."""
+    if request.module.__name__ == "tests.test_profile":
+        return
+    monkeypatch.setattr("apps.filings.services.profile.fetch_company_profile", lambda ticker: {})
+
+
+@pytest.fixture
+def real_dei_via_respx(_no_sec_dei, monkeypatch):
+    """Restaura la función DEI real para tests que la ejercitan vía respx
+    (transport-level). Depende de _no_sec_dei para ejecutarse DESPUÉS y así
+    sobreescribir su parche."""
+    from apps.filings.services import dei_shares as dei_mod
+
+    for namespace in (
+        "apps.fundamentals.services.intrinsic.dei_shares_outstanding",
+        "apps.market.services.fair_value.dei_shares_outstanding",
+        "apps.market.services.screener.dei_shares_outstanding",
+    ):
+        monkeypatch.setattr(namespace, dei_mod.dei_shares_outstanding)

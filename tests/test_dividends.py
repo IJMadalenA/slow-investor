@@ -273,6 +273,9 @@ def test_obb_fetch_other_errors_still_raise(monkeypatch) -> None:
 
     from apps.core.services.client import UpstreamError
 
+    # fallo determinista: el retry del fetch_cached no puede ganar — sin backoff
+    monkeypatch.setattr("time.sleep", lambda seconds: None)
+
     def fake_dividends(**kwargs):
         raise ConnectionError("network down")
 

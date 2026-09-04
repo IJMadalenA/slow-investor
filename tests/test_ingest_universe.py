@@ -4,6 +4,13 @@ import pytest
 from django.test import Client
 
 
+@pytest.fixture(autouse=True)
+def _no_telegram(monkeypatch):
+    """El digest Telegram de _notify jamás sale de los tests (los endpoints
+    notifican al terminar). Los escenarios de fallo se prueban en su fichero."""
+    monkeypatch.setattr("apps.core.api_orchestration.send_telegram_alert", lambda text: True)
+
+
 @pytest.mark.django_db
 def test_ingest_universe_parallel_counts(admin_client: Client, monkeypatch) -> None:
     from apps.core.services import pipeline
