@@ -155,7 +155,7 @@ class AlpacaService:
         page_token: str | None = None
         while True:
             params: dict[str, Any] = {
-                "activity_types": "fill",
+                "activity_types": "FILL",
                 "direction": "asc",
                 "page_size": 100,
             }
