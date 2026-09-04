@@ -2732,3 +2732,15 @@ Plan aprobado: 5 etapas recursivas dev+verify, commit por etapa. Etapas 1-2 arre
 | M5 lifecycle OCO | **Pendiente Fase A.2** (feature del RFC: reconciliar fills del OCO, cierre de póliza, P&L real) | A.2 |
 
 Suite: 1361 passed ×2 (~50s). Gates limpios. Sync real: 106/0 errores, broker_status canónico.
+
+### Auditoría Ronda 2 — remedio del remedio (2026-09-04) · `9ffb296`
+La reestructura E2/E3 dejó 5 cabos; todos cerrados:
+- **B1** (medio-alto): el truncado `int(broker_filled_qty)` seguía vivo en el call-side del sync — el fix fraccional de E3 era código muerto. Ahora el Decimal viaja íntegro al adapter.
+- **B2** (medio): **rollback distribuido** — si el engine borra la póliza entre submit y save (ventana normal), la orden quedaba huérfana viva en el broker (llenaría sin OCO ni registro). Ahora: `cancel_order(order.id)` + evento ERROR con dedup `BROKER:orphan:{order_id}`.
+- **B3** (medio): tormenta de ledger — `_isolation_error` creaba eventos crudos sin dedup (96/día si una póliza persiste rota; 106 de golpe si cae el batch). Nuevo `apps/broker/events.py`: `record_error` con dedup_key `BROKER:{ticker}:{step}:{fingerprint}` (patrón Fase 57-B) + evento AGREGADO único en fallo de batch.
+- **B4** (bajo): `get_orders_all` sin paginación (cliff en 500 órdenes) → cursor `until` sobre created_at, protocolo página-llena (el SDK de órdenes no expone page_token).
+- **B5** (bajo): orden purgada por Alpaca (~90 días) = silencio eterno → evento ERROR "ya no existe en el broker", sin cambio de estado.
+- **B7**: comentario de early-binding en test_news (el stub _no_searxng no lo silencia por el import a nivel módulo — no convertir a import tardío).
+- **B8 (veredicto del operador)**: el dashboard de Alpaca es SOLO LECTURA para el humano. No se mapea `replaced` ni se persigue `replaced_by` — YAGNI: cero código para un acto de insubordinación contra el sistema. Django es la única fuente de verdad.
+
+Tests nuevos: 5 (orphan-cancel, dedup entre corridas, agregado de batch, orden ausente, paginación 1001 en 3 llamadas). Suite: **1366 passed ×2** (~50s). Sync real: 106/0 errores.
