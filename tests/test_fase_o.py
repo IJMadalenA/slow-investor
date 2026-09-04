@@ -7,7 +7,6 @@ reposo bajo el precio que NO consume heat ni cap del nivel hasta que el
 mercado cruza el LIMIT (check_resting_fills).
 """
 
-from datetime import date, timedelta
 from decimal import Decimal
 from unittest.mock import patch
 
@@ -17,11 +16,8 @@ from django.test import Client
 from apps.core.models import SystemEvent
 from apps.core.services.pipeline import ensure_data
 from apps.filings.models import Company
-from apps.fundamentals.models import ValuationFact
 from apps.market.models import DailyPrice
 from apps.supply_chain.models import VerdictOutcome
-from apps.supply_chain.services.tribunal import TribunalResult
-from apps.supply_chain.services.verdict_store import record_verdict
 from apps.tactics.models import TradeBlueprint
 from apps.tactics.services.blueprint import (
     check_resting_fills,
@@ -29,6 +25,21 @@ from apps.tactics.services.blueprint import (
     run_blueprint_engine,
 )
 from apps.tactics.services.sizing import ATR_MULTIPLE, RR_MIN, size_position
+from tests.tactics_helpers import (
+    TODAY,
+)
+from tests.tactics_helpers import (
+    make_anchor as _anchor,
+)
+from tests.tactics_helpers import (
+    make_company as _company,
+)
+from tests.tactics_helpers import (
+    make_prices as _prices,
+)
+from tests.tactics_helpers import (
+    make_verdict as _verdict,
+)
 
 pytestmark = pytest.mark.django_db
 
@@ -40,15 +51,6 @@ def _equity_base(monkeypatch):
         "apps.tactics.services.blueprint.equity_base",
         lambda: (Decimal("3202.10"), "drill"),
     )
-
-
-from tests.tactics_helpers import (
-    TODAY,
-    make_anchor as _anchor,
-    make_company as _company,
-    make_prices as _prices,
-    make_verdict as _verdict,
-)
 
 
 @pytest.fixture
