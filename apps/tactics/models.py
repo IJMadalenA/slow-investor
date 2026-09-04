@@ -89,6 +89,20 @@ class TradeBlueprint(TimeStampedUUIDModel):
         max_length=12, choices=OrderStatus.choices, null=True, blank=True
     )
 
+    # --- trazabilidad del broker (Fase A.1, adapter Alpaca paper) ---
+    # La máquina de estados de arriba gobierna el ciclo; broker_status guarda
+    # el estado crudo de Alpaca (audit fiel sin inventar estados).
+    broker_order_id = models.UUIDField(null=True, blank=True, unique=True)
+    client_order_id = models.UUIDField(null=True, blank=True, unique=True)
+    broker_oco_order_id = models.UUIDField(null=True, blank=True, unique=True)
+    broker_status = models.CharField(max_length=32, null=True, blank=True)
+    broker_filled_qty = models.DecimalField(max_digits=12, decimal_places=4, null=True, blank=True)
+    broker_filled_avg_price = models.DecimalField(
+        max_digits=12, decimal_places=4, null=True, blank=True
+    )
+    submitted_at = models.DateTimeField(null=True, blank=True)
+    last_synced_at = models.DateTimeField(null=True, blank=True)
+
     class Meta:
         constraints = [
             # SL estrictamente bajo la entrada: la póliza no se negocia.

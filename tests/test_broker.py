@@ -1,0 +1,426 @@
+"""Tests del brazo de ejecución Alpaca (Fase A.1).
+
+Doctrina: hermético total. El TradingClient se sustituye por un fake en el
+seam _build_client — el adapter real construye los requests y los tests
+verifican exactamente lo que viajaría al broker. El guard _no_real_network
+del conftest mata cualquier leak en voz alta.
+"""
+
+from __future__ import annotations
+
+import uuid
+from decimal import Decimal
+from types import SimpleNamespace
+
+import pytest
+from django.core.exceptions import ImproperlyConfigured
+from django.core.management import call_command
+from django.test import override_settings
+from django.utils import timezone as dj_timezone
+
+from apps.broker.alpaca_service import (
+    PAPER_BASE_URL,
+    AlpacaService,
+    activity_fields,
+    client_order_id,
+    map_broker_status,
+)
+from apps.broker.models import BrokerFillEvent
+from apps.core.models import SystemEvent
+from apps.filings.models import Company
+from apps.market.models import DailyPrice
+from apps.supply_chain.models import TribunalVerdict, VerdictOutcome
+from apps.tactics.models import TradeBlueprint
+from apps.tactics.services import blueprint as blueprint_svc
+
+PAPER_ENV = override_settings(
+    ALPACA_PAPER=True, ALPACA_KEY_ID="test-key", ALPACA_SECRET_KEY="test-secret"
+)
+
+
+class FakeTradingClient:
+    """Doble del TradingClient: registra lo que el adapter le pide enviar."""
+
+    def __init__(self) -> None:
+        self.submitted: list = []
+        self.responses: list = []
+        self.orders: dict[uuid.UUID, SimpleNamespace] = {}
+        self.activities: list[dict] = []
+        self._by_cid: dict[str, SimpleNamespace] = {}
+
+    def submit_order(self, order_data):
+        cid = str(order_data.client_order_id)
+        if cid in self._by_cid:
+            return self._by_cid[cid]  # Alpaca dedup: re-emisión = orden existente
+        self.submitted.append(order_data)
+        response = SimpleNamespace(
+            id=uuid.uuid4(),
+            client_order_id=order_data.client_order_id,
+            status="accepted",
+            submitted_at=dj_timezone.now(),
+        )
+        self.responses.append(response)
+        self._by_cid[cid] = response
+        return response
+
+    def get_order_by_id(self, order_id):
+        return self.orders[uuid.UUID(str(order_id))]
+
+
+def _company(ticker: str) -> Company:
+    return Company.objects.create(ticker=ticker, name=f"{ticker} Corp", exchange="NASDAQ")
+
+
+def _blueprint_row(
+    ticker: str = "BRKR", status: str = TradeBlueprint.Status.RESTING
+) -> TradeBlueprint:
+    company = _company(ticker)
+    verdict = TribunalVerdict.objects.create(company=company, verdict="BUY")
+    outcome = VerdictOutcome.objects.create(verdict=verdict, thesis_state="VIGENTE")
+    return TradeBlueprint.objects.create(
+        outcome=outcome,
+        atr_value=Decimal("1.0000"),
+        atr_period=14,
+        atr_multiple=Decimal("2.00"),
+        entry_price=Decimal("40.0000"),
+        fair_value_price=Decimal("43.3000"),
+        equity_value=Decimal("100000.00"),
+        risk_pct=Decimal("1.00"),
+        sl_price=Decimal("37.8000"),
+        stop_distance=Decimal("2.2000"),
+        tp_price=Decimal("43.3000"),
+        shares=14,
+        capital_at_risk=Decimal("30.80"),
+        position_value=Decimal("560.00"),
+        limit_price=Decimal("40.0000"),
+        entry_tif="GTC" if status == TradeBlueprint.Status.RESTING else "DAY",
+        oco_spec={"oco_tif": "GTC"},
+        status=status,
+    )
+
+
+def _inject_fake_client(monkeypatch) -> FakeTradingClient:
+    fake = FakeTradingClient()
+    monkeypatch.setattr(AlpacaService, "_build_client", staticmethod(lambda: fake), raising=True)
+    # El activities real consulta httpx (fuera del seam del client): en tests
+    # se alimenta del fake — su proyección se prueba aparte.
+    monkeypatch.setattr(AlpacaService, "get_trade_activities", lambda self, ids: fake.activities)
+    return fake
+
+
+# --- kill-switch ontológico ---------------------------------------------------
+
+
+def test_service_init_crashes_without_paper_switch() -> None:
+    """ALPACA_PAPER=False = intentar operar sin el switch: crash loud."""
+    with (
+        override_settings(ALPACA_PAPER=False, ALPACA_KEY_ID="k", ALPACA_SECRET_KEY="s"),
+        pytest.raises(ImproperlyConfigured, match="ALPACA_PAPER"),
+    ):
+        AlpacaService()
+
+
+def test_service_init_crashes_without_credentials() -> None:
+    with (
+        override_settings(ALPACA_PAPER=True, ALPACA_KEY_ID="", ALPACA_SECRET_KEY=""),
+        pytest.raises(ImproperlyConfigured, match="no configurados"),
+    ):
+        AlpacaService()
+
+
+@PAPER_ENV
+def test_paper_env_boots_service_on_paper_url() -> None:
+    """Con el switch activo el servicio arranca y solo conoce paper-api."""
+    AlpacaService()
+    assert PAPER_BASE_URL == "https://paper-api.alpaca.markets"
+
+
+# --- idempotencia estructural ---------------------------------------------------
+
+
+def test_client_order_id_is_deterministic_per_blueprint() -> None:
+    bp_id = uuid.uuid4()
+    assert client_order_id(bp_id) == client_order_id(bp_id)
+    assert client_order_id(bp_id) != client_order_id(bp_id, ":oco")
+
+
+def test_map_broker_status_d1_mapping() -> None:
+    assert map_broker_status("accepted") == "PLACED"
+    assert map_broker_status("filled") == "FILLED"
+    assert map_broker_status("canceled") == "CANCELLED"
+    assert map_broker_status("expired") == "CANCELLED"
+    assert map_broker_status("rejected") == "REJECTED"
+    assert map_broker_status("calculated") is None
+
+
+# --- emit_orders ----------------------------------------------------------------
+
+
+@PAPER_ENV
+def test_emit_orders_submits_limit_with_frozen_tif(db, monkeypatch) -> None:
+    """RESTING→GTC, GENERATED→DAY: LIMIT al precio congelado, client_order_id
+    determinista. El adapter real construye el request — el fake solo registra."""
+    resting = _blueprint_row(status=TradeBlueprint.Status.RESTING)
+    generated = _blueprint_row("BRK2", status=TradeBlueprint.Status.GENERATED)
+    fake = _inject_fake_client(monkeypatch)
+
+    call_command("emit_orders")
+
+    by_client = {str(req.client_order_id): req for req in fake.submitted}
+    assert len(fake.submitted) == 2
+    assert by_client[str(client_order_id(resting.pk))].time_in_force.value == "gtc"
+    assert by_client[str(client_order_id(generated.pk))].time_in_force.value == "day"
+    entry = by_client[str(client_order_id(resting.pk))]
+    assert entry.limit_price == 40.0
+    assert entry.qty == 14
+    assert entry.side.value == "buy"
+
+    resting.refresh_from_db()
+    assert resting.order_status == "PLACED"
+    assert resting.broker_order_id == fake.responses[0].id
+    assert resting.client_order_id == client_order_id(resting.pk)
+    assert resting.broker_status == "accepted"
+    assert resting.submitted_at is not None
+    assert SystemEvent.objects.filter(kind="tactics", message__icontains="PLACED").exists()
+
+
+@PAPER_ENV
+def test_emit_orders_rerun_is_a_noop(db, monkeypatch) -> None:
+    """Re-corrida: pólizas ya colocadas jamás re-emiten (idempotencia)."""
+    _blueprint_row()
+    fake = _inject_fake_client(monkeypatch)
+    call_command("emit_orders")
+    assert len(fake.submitted) == 1
+    call_command("emit_orders")
+    assert len(fake.submitted) == 1
+
+
+@PAPER_ENV
+def test_emit_orders_marks_rejected_on_4xx(db, monkeypatch) -> None:
+    """Rechazo del broker (HTTP 4xx) → REJECTED terminal + evento epitafio."""
+    import httpx
+    from alpaca.common.exceptions import APIError
+
+    bp = _blueprint_row()
+    _inject_fake_client(monkeypatch)
+
+    def raise_unprocessable(self, blueprint):
+        request = httpx.Request("POST", PAPER_BASE_URL)
+        response = httpx.Response(422, request=request)
+        raise APIError(
+            '{"code":10041000,"message":"unprocessable"}',
+            http_error=httpx.HTTPStatusError("422", request=request, response=response),
+        )
+
+    monkeypatch.setattr(AlpacaService, "submit_order", raise_unprocessable)
+    call_command("emit_orders")
+    bp.refresh_from_db()
+    assert bp.order_status == "REJECTED"
+    assert SystemEvent.objects.filter(message__icontains="RECHAZADA").exists()
+
+
+# --- sync_alpaca ----------------------------------------------------------------
+
+
+def _seed_broker_state(
+    fake: FakeTradingClient,
+    order_id: uuid.UUID,
+    status: str,
+    filled_qty: str,
+    filled_avg: str | None,
+    activities: list[dict],
+) -> None:
+    fake.orders[order_id] = SimpleNamespace(
+        id=order_id, status=status, filled_qty=filled_qty, filled_avg_price=filled_avg
+    )
+    fake.activities = activities
+
+
+@PAPER_ENV
+def test_sync_marks_filled_and_emits_oco_once(db, monkeypatch) -> None:
+    """Fill completo → FILLED + BrokerFillEvent + OCO GTC una sola vez.
+    Re-corrida del sync: cero efectos nuevos (idempotencia doble)."""
+    bp = _blueprint_row()
+    fake = _inject_fake_client(monkeypatch)
+
+    call_command("emit_orders")
+    bp.refresh_from_db()
+    entry_order_id = bp.broker_order_id
+    activity_id = "20260904120000000::045b3b8d-5b45-4eba-ba46-c3a3345d8255"
+    _seed_broker_state(
+        fake,
+        entry_order_id,
+        status="filled",
+        filled_qty="14",
+        filled_avg="40.0000",
+        activities=[
+            {
+                "id": activity_id,
+                "order_id": str(entry_order_id),
+                "qty": "14",
+                "price": "40.00",
+                "cum_qty": "14",
+                "side": "buy",
+                "symbol": "BRKR",
+                "transaction_time": "2026-09-04T12:00:00Z",
+            }
+        ],
+    )
+
+    call_command("sync_alpaca")
+
+    bp.refresh_from_db()
+    assert bp.order_status == "FILLED"
+    assert bp.broker_status == "filled"
+    assert bp.broker_filled_qty == Decimal("14.0000")
+    assert bp.broker_filled_avg_price == Decimal("40.0000")
+    assert bp.last_synced_at is not None
+    # OCO: GTC, con las piernas TP/SL congeladas de la póliza.
+    assert bp.broker_oco_order_id is not None
+    oco_req = fake.submitted[1]
+    assert oco_req.order_class.value == "oco"
+    assert oco_req.time_in_force.value == "gtc"
+    assert oco_req.take_profit.limit_price == 43.3
+    assert oco_req.stop_loss.stop_price == 37.8
+    assert oco_req.qty == 14
+    assert oco_req.client_order_id == str(client_order_id(bp.pk, ":oco"))
+    # Fill registrado una sola vez + eventos.
+    assert BrokerFillEvent.objects.filter(blueprint=bp).count() == 1
+    fill = BrokerFillEvent.objects.get(blueprint=bp)
+    assert fill.qty == Decimal("14")
+    assert fill.price == Decimal("40.00")
+    assert SystemEvent.objects.filter(message__icontains="FILL").exists()
+    assert SystemEvent.objects.filter(message__icontains="OCO GTC").exists()
+
+    # Re-corrida: nada nuevo (ni fill, ni OCO, ni eventos).
+    call_command("sync_alpaca")
+    assert len(fake.submitted) == 2  # solo entrada + OCO original
+    assert BrokerFillEvent.objects.count() == 1
+    assert SystemEvent.objects.filter(message__icontains="OCO GTC").count() == 1
+
+
+@PAPER_ENV
+def test_sync_records_cancelled_terminal(db, monkeypatch) -> None:
+    """canceled del broker → CANCELLED + epitafio; sin OCO (nada que proteger)."""
+    bp = _blueprint_row()
+    fake = _inject_fake_client(monkeypatch)
+    call_command("emit_orders")
+    bp.refresh_from_db()
+    _seed_broker_state(
+        fake, bp.broker_order_id, status="canceled", filled_qty="0", filled_avg=None, activities=[]
+    )
+
+    call_command("sync_alpaca")
+
+    bp.refresh_from_db()
+    assert bp.order_status == "CANCELLED"
+    assert bp.broker_oco_order_id is None
+    assert SystemEvent.objects.filter(message__icontains="terminó en CANCELLED").exists()
+
+
+@PAPER_ENV
+def test_sync_partial_fill_stays_alive(db, monkeypatch) -> None:
+    """Fill parcial: cantidad/precio actualizan; la orden sigue PLACED, sin OCO."""
+    bp = _blueprint_row()
+    fake = _inject_fake_client(monkeypatch)
+    call_command("emit_orders")
+    bp.refresh_from_db()
+    _seed_broker_state(
+        fake,
+        bp.broker_order_id,
+        status="partially_filled",
+        filled_qty="5",
+        filled_avg="40.0000",
+        activities=[],
+    )
+
+    call_command("sync_alpaca")
+
+    bp.refresh_from_db()
+    assert bp.order_status == "PLACED"
+    assert bp.broker_status == "partially_filled"
+    assert bp.broker_filled_qty == Decimal("5.0000")
+    assert bp.broker_oco_order_id is None
+
+
+@PAPER_ENV
+def test_emit_rerun_recovers_orphan_after_crash(db, monkeypatch) -> None:
+    """Emit crasheado post-submit (póliza sin trazabilidad, orden viva en el
+    broker): la re-corrida de emit recupera el enlace SIN duplicar la orden
+    (Alpaca dedup por client_order_id) y el sync termina en FILLED legal."""
+    bp = _blueprint_row()
+    fake = _inject_fake_client(monkeypatch)
+    call_command("emit_orders")
+    bp.refresh_from_db()
+    entry_order_id = bp.broker_order_id
+    # Simular el crash: la fila pierde la trazabilidad del emit.
+    TradeBlueprint.objects.filter(pk=bp.pk).update(
+        broker_order_id=None, client_order_id=None, order_status=None
+    )
+    _seed_broker_state(
+        fake, entry_order_id, status="filled", filled_qty="14", filled_avg="40.0000", activities=[]
+    )
+
+    call_command("emit_orders")  # recuperación: mismo client_order_id → misma orden
+    bp.refresh_from_db()
+    assert bp.broker_order_id == entry_order_id
+    assert bp.order_status == "PLACED"
+    assert len(fake.responses) == 1  # jamás hubo segunda orden en el broker
+
+    call_command("sync_alpaca")
+    bp.refresh_from_db()
+    assert bp.order_status == "FILLED"  # PLACED→FILLED, sin ValidationError
+
+
+# --- guard D2: el broker dicta la verdad sobre RESTING colocadas -----------------
+
+
+@pytest.mark.django_db
+def test_check_resting_fills_skips_blueprints_with_broker_order(db) -> None:
+    """Póliza RESTING ya emitida: el cruce local del cierre NO la voltea —
+    Alpaca decide (fill real, quizá parcial, a precio real)."""
+    bp = _blueprint_row()
+    bp.broker_order_id = uuid.uuid4()
+    bp.save(update_fields=["broker_order_id"])
+    company = bp.outcome.verdict.company
+    DailyPrice.objects.create(
+        company=company, trade_date="2026-09-04", close=39.0
+    )  # cruza el LIMIT
+
+    stats = blueprint_svc.check_resting_fills()
+    assert stats["filled"] == []
+    bp.refresh_from_db()
+    assert bp.status == TradeBlueprint.Status.RESTING
+
+
+@pytest.mark.django_db
+def test_check_resting_fills_still_flips_unplaced_resting(db) -> None:
+    """Sin orden en broker, el circuito local de Fase O sigue intacto."""
+    bp = _blueprint_row()
+    company = bp.outcome.verdict.company
+    DailyPrice.objects.create(company=company, trade_date="2026-09-04", close=39.0)
+
+    stats = blueprint_svc.check_resting_fills()
+    assert stats["count"] == 1
+    bp.refresh_from_db()
+    assert bp.status == TradeBlueprint.Status.GENERATED
+
+
+# --- proyección de actividades ---------------------------------------------------
+
+
+def test_activity_fields_projects_decimal_and_raw() -> None:
+    raw = {
+        "id": "act-1",
+        "order_id": str(uuid.uuid4()),
+        "qty": "10",
+        "price": "3.27",
+        "cum_qty": "10",
+        "side": "buy",
+        "transaction_time": "2026-09-04T12:00:00Z",
+    }
+    fields = activity_fields(raw)
+    assert fields["qty"] == Decimal("10")
+    assert fields["price"] == Decimal("3.27")
+    assert fields["occurred_at"] == "2026-09-04T12:00:00Z"
+    assert fields["raw"] is raw

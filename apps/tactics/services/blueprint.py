@@ -499,10 +499,14 @@ def check_resting_fills() -> dict[str, Any]:
 
     Se invoca diariamente tras el scoring (WF03) cuando los precios están
     frescos. Los que no llenan permanecen en REPOSO esperando al ancla.
+    Fase A.1 (D2): pólizas con orden ya en el broker las gobierna Alpaca
+    (fill real, quizá parcial, a precio real) — el cruce local se retira.
     """
 
     filled: list[str] = []
-    for blueprint in TradeBlueprint.objects.filter(status=TradeBlueprint.Status.RESTING):
+    for blueprint in TradeBlueprint.objects.filter(
+        status=TradeBlueprint.Status.RESTING, broker_order_id__isnull=True
+    ):
         company = blueprint.outcome.verdict.company
         latest = (
             DailyPrice.objects.filter(company=company, close__isnull=False)

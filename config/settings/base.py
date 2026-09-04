@@ -25,6 +25,11 @@ class Env(BaseSettings):
     openbb_fmp_api_key: str = ""
     openbb_tiingo_token: str = ""
     openbb_alpha_vantage_api_key: str = ""
+    # Fase A.1: brazo de ejecución Alpaca (solo paper). ALPACA_PAPER=False con
+    # credenciales presentes = arranque crash (kill-switch ontológico).
+    alpaca_paper: bool = False
+    alpaca_key_id: str = ""
+    alpaca_secret_key: str = ""
     nlp_engine_url: str = "http://nlp_engine:8001"
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""
@@ -81,6 +86,7 @@ INSTALLED_APPS = [
     "apps.nlp",
     "apps.whales",
     "apps.tactics",
+    "apps.broker",
 ]
 
 MIDDLEWARE = [
@@ -452,6 +458,12 @@ LOGGING = {
 # Fase 73: equity operable REAL de la cuenta (posiciones + cash, Alpaca paper).
 # Manda sobre la cartera registrada, que solo refleja posiciones.
 TACTICAL_NOMINAL_EQUITY = env.tactical_nominal_equity
+
+# --- Fase A.1: brazo de ejecución Alpaca (adapter aislado en apps/broker) ---
+# Solo paper-api: la ruta live NO existe en el código de esta fase.
+ALPACA_PAPER = env.alpaca_paper
+ALPACA_KEY_ID = env.alpaca_key_id
+ALPACA_SECRET_KEY = env.alpaca_secret_key
 
 # --- Observabilidad Fase 2: autopsia de código vía GlitchTip (Sentry-SDK) ---
 # Doctrina: el SDK SOLO se inicializa si SENTRY_DSN existe en el .env. Sin

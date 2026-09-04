@@ -1,0 +1,178 @@
+"""Adapter Alpaca (Fase A.1) — el único módulo que conoce al broker.
+
+Brazo tonto por doctrina: traduce pólizas ya decididas a órdenes LIMIT y
+reporta la realidad del broker. Nada de lógica de negocio vive aquí (la
+máquina de estados y el heat son de tactics; las decisiones, del engine).
+
+Kill-switch: sin ALPACA_PAPER=True y credenciales, toda operación crashea
+con ImproperlyConfigured. La URL live NO existe en este módulo.
+
+Nota de SDK (alpaca-py 0.44): TradingClient no envuelve el endpoint de
+activities — get_trade_activities lo consulta vía httpx con la misma auth
+APCA (schema validado contra la spec oficial de Alpaca).
+"""
+
+from __future__ import annotations
+
+import uuid
+from decimal import Decimal
+from typing import Any
+
+import httpx
+from alpaca.trading.client import TradingClient
+from alpaca.trading.enums import OrderClass, OrderSide, TimeInForce
+from alpaca.trading.models import Order
+from alpaca.trading.requests import (
+    LimitOrderRequest,
+    StopLossRequest,
+    TakeProfitRequest,
+)
+from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured
+
+PAPER_BASE_URL = "https://paper-api.alpaca.markets"
+
+# Namespace determinista: el mismo blueprint produce el mismo
+# client_order_id en cualquier proceso (re-emisión = orden existente).
+_BLUEPRINT_NS = uuid.uuid5(uuid.NAMESPACE_URL, "slow-investor:blueprints")
+
+# Mapa Alpaca -> máquina inmutable de TradeBlueprint (D1: sin estados nuevos).
+_STATUS_MAP = {
+    "new": "PLACED",
+    "accepted": "PLACED",
+    "pending_new": "PLACED",
+    "pending_replace": "PLACED",
+    "pending_cancel": "PLACED",
+    "done_for_day": "PLACED",
+    "held": "PLACED",
+    "filled": "FILLED",
+    "canceled": "CANCELLED",
+    "expired": "CANCELLED",
+    "rejected": "REJECTED",
+    "stopped": "CANCELLED",
+    "suspended": "CANCELLED",
+}
+
+
+def map_broker_status(broker_status: str) -> str | None:
+    """Estado crudo del broker → OrderStatus de la póliza (None = ignorar)."""
+    return _STATUS_MAP.get(str(broker_status).lower())
+
+
+def client_order_id(blueprint_id: uuid.UUID, suffix: str = "") -> uuid.UUID:
+    """Id determinista por póliza: re-enviar la misma póliza no duplica orden."""
+    return uuid.uuid5(_BLUEPRINT_NS, f"{blueprint_id}{suffix}")
+
+
+def _require_paper_config() -> None:
+    if not settings.ALPACA_PAPER:
+        raise ImproperlyConfigured(
+            "kill-switch Alpaca: ALPACA_PAPER debe ser True para operar (fase A.1)"
+        )
+    if not (settings.ALPACA_KEY_ID and settings.ALPACA_SECRET_KEY):
+        raise ImproperlyConfigured(
+            "kill-switch Alpaca: ALPACA_KEY_ID/ALPACA_SECRET_KEY no configurados"
+        )
+
+
+class AlpacaService:
+    """Envoltorios finos sobre TradingClient. Sin estado, sin decisiones."""
+
+    def __init__(self) -> None:
+        _require_paper_config()
+        self._client = self._build_client()
+
+    @staticmethod
+    def _build_client() -> TradingClient:
+        """Seam único para tests: inyectar un cliente fake sin tocar la red."""
+        return TradingClient(
+            api_key=settings.ALPACA_KEY_ID,
+            secret_key=settings.ALPACA_SECRET_KEY,
+            paper=True,  # ponytail: ruta live ausente por diseño en A.1
+        )
+
+    def submit_order(self, blueprint: Any) -> Order:
+        """LIMIT de entrada: TIF congelado en la póliza (RESTING→GTC,
+        GENERATED→DAY ya lo decidió el engine — el adapter no opina)."""
+        request = LimitOrderRequest(
+            symbol=blueprint.outcome.verdict.company.ticker,
+            qty=blueprint.shares,
+            side=OrderSide.BUY,
+            type="limit",
+            time_in_force=TimeInForce(blueprint.entry_tif.lower()),
+            limit_price=float(blueprint.limit_price),
+            client_order_id=str(client_order_id(blueprint.pk)),
+        )
+        order = self._client.submit_order(order_data=request)
+        assert not isinstance(order, dict), "respuesta inesperada del broker"
+        return order
+
+    def submit_oco(self, blueprint: Any, qty: int) -> Order:
+        """Protección post-fill (doctrina aprobada: OCO en GTC, sin ceder TIF).
+        TP LIMIT arriba, SL STOP abajo — la matemática ya está congelada."""
+        request = LimitOrderRequest(
+            symbol=blueprint.outcome.verdict.company.ticker,
+            qty=qty,
+            side=OrderSide.SELL,
+            type="limit",
+            time_in_force=TimeInForce.GTC,
+            limit_price=float(blueprint.tp_price),
+            order_class=OrderClass.OCO,
+            take_profit=TakeProfitRequest(limit_price=float(blueprint.tp_price)),
+            stop_loss=StopLossRequest(stop_price=float(blueprint.sl_price)),
+            client_order_id=str(client_order_id(blueprint.pk, ":oco")),
+        )
+        order = self._client.submit_order(order_data=request)
+        assert not isinstance(order, dict), "respuesta inesperada del broker"
+        return order
+
+    def get_order(self, order_id: uuid.UUID) -> Order:
+        # El SDK anota Order | dict (variantes no-JSON); la llamada estándar
+        # siempre devuelve el modelo pydantic.
+        order = self._client.get_order_by_id(order_id)
+        assert not isinstance(order, dict), "respuesta inesperada del broker"
+        return order
+
+    def get_trade_activities(self, order_ids: list[uuid.UUID]) -> list[dict[str, Any]]:
+        """Fills reales (activity_type=fill) del endpoint /v2/account/activities.
+        Devuelve dicts crudos; la dedup por activity id es del llamador."""
+        activities: list[dict[str, Any]] = []
+        page_token: str | None = None
+        while True:
+            params: dict[str, Any] = {
+                "activity_types": "fill",
+                "direction": "asc",
+                "page_size": 100,
+                "order_ids": ",".join(str(oid) for oid in order_ids),
+            }
+            if page_token:
+                params["page_token"] = page_token
+            response = httpx.get(
+                f"{PAPER_BASE_URL}/v2/account/activities",
+                params=params,
+                headers={
+                    "APCA-API-KEY-ID": settings.ALPACA_KEY_ID,
+                    "APCA-API-SECRET-KEY": settings.ALPACA_SECRET_KEY,
+                },
+                timeout=30.0,
+            )
+            response.raise_for_status()
+            batch = response.json()
+            activities.extend(batch)
+            page_token = response.headers.get("x-next-page-token")
+            if not page_token or not batch:
+                break
+        return activities
+
+
+def activity_fields(activity: dict[str, Any]) -> dict[str, Any]:
+    """Proyección del dict crudo de actividad a columnas del evento."""
+    return {
+        "order_id": uuid.UUID(str(activity["order_id"])),
+        "side": str(activity.get("side", "buy")),
+        "qty": Decimal(str(activity["qty"])),
+        "price": Decimal(str(activity["price"])),
+        "cum_qty": Decimal(str(activity["cum_qty"])),
+        "occurred_at": activity["transaction_time"],
+        "raw": activity,
+    }
