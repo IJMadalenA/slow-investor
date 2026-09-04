@@ -238,6 +238,32 @@ def run_sync(service: AlpacaService | None = None) -> dict[str, int]:
                     oco_pending.append(locked)
                     continue
 
+                if (
+                    locked.order_status == TradeBlueprint.OrderStatus.FILLED
+                    and locked.broker_oco_order_id is None
+                    and locked.broker_filled_qty
+                    and locked.broker_filled_qty < 1
+                ):
+                    # F4-2: fill fraccional = posición DESNUDA (sin OCO posible
+                    # por guard de cantidad) — jamás silencio ante exposición.
+                    ticker = locked.outcome.verdict.company.ticker
+                    if events.record_error(
+                        company=locked.outcome.verdict.company,
+                        ticker=ticker,
+                        blueprint_id=locked.pk,
+                        step="fill_fraccional_sin_escudo",
+                        exc=RuntimeError(
+                            f"fill fraccional {locked.broker_filled_qty} "
+                            f"@{locked.broker_filled_avg_price} sin protección OCO "
+                            "— exposición desnuda, requiere decisión del operador"
+                        ),
+                    ):
+                        stats["errors"] += 1
+                        alert_lines.append(
+                            f"🚨 {ticker}: fill fraccional DESNUDO "
+                            f"({locked.broker_filled_qty}) sin OCO"
+                        )
+
                 _watch_oco(locked, broker_state, stats, alert_lines)
         except Exception as exc:  # aislamiento por diseño
             stats["errors"] += 1

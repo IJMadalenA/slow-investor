@@ -1096,3 +1096,31 @@ def test_broker_sync_endpoint_fails_loud_on_crash(db, monkeypatch) -> None:
     response = Client().post("/api/v1/broker/sync")
 
     assert response.status_code == 500
+
+
+@PAPER_ENV
+def test_fractional_fill_is_flagged_naked_and_idempotent(db, monkeypatch) -> None:
+    """F4-2: fill fraccional (<1 acción) sin OCO posible = posición desnuda →
+    evento ERROR con dedup (visible pero sin inundar el ledger) + alerta.
+    Idempotente: dos corridas, un solo evento."""
+    bp = _blueprint_row()
+    fake = _inject_fake_client(monkeypatch)
+    call_command("emit_orders")
+    bp.refresh_from_db()
+    assert bp.broker_order_id is not None
+    fake.orders[bp.broker_order_id] = SimpleNamespace(
+        id=bp.broker_order_id,
+        status=OrderStatus.FILLED,
+        filled_qty="0.5",
+        filled_avg_price="40.0000",
+    )
+
+    call_command("sync_alpaca")
+    call_command("sync_alpaca")
+
+    bp.refresh_from_db()
+    assert bp.order_status == "FILLED"
+    assert bp.broker_oco_order_id is None  # jamás se emite OCO fraccional
+    errors = SystemEvent.objects.filter(kind="error", message__icontains="fraccional")
+    assert errors.count() == 1
+    assert "DESNUDA" in errors.get().message or "desnuda" in errors.get().message
