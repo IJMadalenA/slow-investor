@@ -2692,3 +2692,24 @@ Monitor de inflexiones XBRL (múltiplos vs crecimiento, márgenes secuenciales, 
 - **Intervenciones quirúrgicas auditadas en SystemEvent**: (1) reset de 9 REJECTED a null tras el bug de cuantización, (2) cancelación de 9 órdenes RESTING/DAY en broker + eliminación de sus filas tras el bug de TIF. Epitafios previos preservados.
 - **Estado final**: 106 pólizas PLACED en Alpaca paper (97 RESTING/GTC + 9 GENERATED/DAY), 0 rechazadas, 0 fills (mercado cerrado). El engine regeneró el barrido completo de outcomes VIGENTE (97 resting nuevas vs 13 pólizas del run anterior — el world-sweep con equity $100K amplió el universo). Primer sync_alpaca: 106 sync, 0 efectos (idempotencia real confirmada).
 - **Pendiente operador**: (1) revisar el universo ampliado de 97 resting — es doctrina pura pero multiplica ×8 la exposición potencial en cola; (2) sync cada 15 min vía cron/n8n (workflow 05 pendiente); (3) issue GlitchTip SLOW-INVESTOR-6J (ModuleNotFoundError alpaca, resuelto por rebuild) y 6I (ASGI en restarts MCP) pueden marcarse resolved.
+
+## Auditoría A.1 + Plan de Remediación (2026-09-04, aprobado por el operador)
+Auditoría completa del diff de la sesión (a2c7c8f → e63a0e2). 12 hallazgos, 1 crítico confirmado contra producción (str() sobre enums del SDK rompe map_broker_status → el sync jamás detectaría fills).
+
+| # | Hallazgo | Severidad | Etapa |
+|---|---|---|---|
+| C1 | str(order.status) sobre enum OrderStatus → map → None: circuito de fills roto en producción; broker_status="OrderStatus.NEW" en DB; tests lo enmascararon (fakes con strings planos) | CRÍTICO | E1 |
+| H2 | Sin aislamiento per-blueprint: una excepción mata la corrida entera (106 sin procesar) | HIGH | E2 |
+| H3 | HTTP (get_order/submit_oco, 30s timeout) dentro de atomic+select_for_update — locks compiten con el heat del engine | HIGH | E2 |
+| H4 | 429 (rate limit transitorio) tratado como REJECTED terminal | HIGH | E2 |
+| M6 | suspended/stopped → CANCELLED terminal: suspended que reanuda muere invisible | MEDIUM | E3 |
+| M7 | int(broker_filled_qty) trunca fraccionales | MEDIUM | E3 |
+| M8 | get_trade_activities sin after= — crece linealmente | MEDIUM | E3 |
+| M13 | N+1 HTTP: 106 get_order por sync | MEDIUM | E3 |
+| M9 | Guard de red no intercepta DNS (getaddrinfo) | LOW | E4 |
+| L10 | Test cruzado test_broker ← test_fase_o | LOW | E4 |
+| L11 | assert not isinstance desaparece con python -O | LOW | E4 |
+| L12 | occurred_at como string ISO crudo | LOW | E4 |
+| M5 | **Lifecycle del OCO sin monitorear** (TP/SL fill no reconciliado; póliza queda FILLED eterna) → primer ítem de Fase A.2 (feature del RFC, no defecto) | SCOPE | A.2 |
+
+Plan aprobado: 5 etapas recursivas dev+verify, commit por etapa. Etapas 1-2 arreglan lo crítico/high, 3 los medium, 4 los low, 5 deploy + verificación real end-to-end + cierre.
