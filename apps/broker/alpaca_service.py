@@ -59,6 +59,13 @@ def map_broker_status(broker_status: str) -> str | None:
     return _STATUS_MAP.get(str(broker_status).lower())
 
 
+def status_str(status: Any) -> str:
+    """Estado del SDK a string canónico. alpaca-py devuelve enums
+    (str() da 'OrderStatus.NEW' — rompe el mapa y ensucia la DB)."""
+    value = getattr(status, "value", status)
+    return str(value).lower()
+
+
 # Restricción del broker (42210000): sin sub-penny en símbolos >= $1.
 # Ponytail: 2dp universal — válido siempre; passthrough sub-penny solo si
 # algún día la precisión importa en símbolos < $1.
@@ -74,6 +81,13 @@ def _penny(price: Decimal, rounding: str) -> float:
 def client_order_id(blueprint_id: uuid.UUID, suffix: str = "") -> uuid.UUID:
     """Id determinista por póliza: re-enviar la misma póliza no duplica orden."""
     return uuid.uuid5(_BLUEPRINT_NS, f"{blueprint_id}{suffix}")
+
+
+def _as_order(response: Order | dict[str, Any]) -> Order:
+    """El SDK anota Order | dict (variantes no-JSON de la API); la llamada
+    estándar siempre devuelve el modelo pydantic."""
+    assert not isinstance(response, dict), "respuesta inesperada del broker"
+    return response
 
 
 def _require_paper_config() -> None:
@@ -115,9 +129,7 @@ class AlpacaService:
             limit_price=_penny(blueprint.limit_price, ROUND_DOWN),
             client_order_id=str(client_order_id(blueprint.pk)),
         )
-        order = self._client.submit_order(order_data=request)
-        assert not isinstance(order, dict), "respuesta inesperada del broker"
-        return order
+        return _as_order(self._client.submit_order(order_data=request))
 
     def submit_oco(self, blueprint: Any, qty: int) -> Order:
         """Protección post-fill (doctrina aprobada: OCO en GTC, sin ceder TIF).
@@ -134,16 +146,12 @@ class AlpacaService:
             stop_loss=StopLossRequest(stop_price=_penny(blueprint.sl_price, ROUND_UP)),
             client_order_id=str(client_order_id(blueprint.pk, ":oco")),
         )
-        order = self._client.submit_order(order_data=request)
-        assert not isinstance(order, dict), "respuesta inesperada del broker"
-        return order
+        return _as_order(self._client.submit_order(order_data=request))
 
     def get_order(self, order_id: uuid.UUID) -> Order:
         # El SDK anota Order | dict (variantes no-JSON); la llamada estándar
         # siempre devuelve el modelo pydantic.
-        order = self._client.get_order_by_id(order_id)
-        assert not isinstance(order, dict), "respuesta inesperada del broker"
-        return order
+        return _as_order(self._client.get_order_by_id(order_id))
 
     def get_trade_activities(self) -> list[dict[str, Any]]:
         """Fills reales (activity_type=fill) del endpoint /v2/account/activities.

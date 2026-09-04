@@ -13,6 +13,7 @@ from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
+from alpaca.trading.enums import OrderStatus
 from django.core.exceptions import ImproperlyConfigured
 from django.core.management import call_command
 from django.test import override_settings
@@ -56,7 +57,7 @@ class FakeTradingClient:
         response = SimpleNamespace(
             id=uuid.uuid4(),
             client_order_id=order_data.client_order_id,
-            status="accepted",
+            status=OrderStatus.PENDING_NEW,
             submitted_at=dj_timezone.now(),
         )
         self.responses.append(response)
@@ -104,7 +105,7 @@ def _inject_fake_client(monkeypatch) -> FakeTradingClient:
     monkeypatch.setattr(AlpacaService, "_build_client", staticmethod(lambda: fake), raising=True)
     # El activities real consulta httpx (fuera del seam del client): en tests
     # se alimenta del fake — su proyección se prueba aparte.
-    monkeypatch.setattr(AlpacaService, "get_trade_activities", lambda self, ids: fake.activities)
+    monkeypatch.setattr(AlpacaService, "get_trade_activities", lambda self: fake.activities)
     return fake
 
 
@@ -217,7 +218,7 @@ def test_emit_orders_submits_limit_with_frozen_tif(db, monkeypatch) -> None:
     assert resting.order_status == "PLACED"
     assert resting.broker_order_id == fake.responses[0].id
     assert resting.client_order_id == client_order_id(resting.pk)
-    assert resting.broker_status == "accepted"
+    assert resting.broker_status == "pending_new"
     assert resting.submitted_at is not None
     assert SystemEvent.objects.filter(kind="tactics", message__icontains="PLACED").exists()
 
@@ -263,11 +264,13 @@ def test_emit_orders_marks_rejected_on_4xx(db, monkeypatch) -> None:
 def _seed_broker_state(
     fake: FakeTradingClient,
     order_id: uuid.UUID,
-    status: str,
+    status: OrderStatus,
     filled_qty: str,
     filled_avg: str | None,
     activities: list[dict],
 ) -> None:
+    """Estados como enums reales del SDK: el fake debe reproducir la forma
+    del broker, no su versión idealizada (C1 se ocultó con strings planos)."""
     fake.orders[order_id] = SimpleNamespace(
         id=order_id, status=status, filled_qty=filled_qty, filled_avg_price=filled_avg
     )
@@ -288,7 +291,7 @@ def test_sync_marks_filled_and_emits_oco_once(db, monkeypatch) -> None:
     _seed_broker_state(
         fake,
         entry_order_id,
-        status="filled",
+        status=OrderStatus.FILLED,
         filled_qty="14",
         filled_avg="40.0000",
         activities=[
@@ -345,7 +348,12 @@ def test_sync_records_cancelled_terminal(db, monkeypatch) -> None:
     call_command("emit_orders")
     bp.refresh_from_db()
     _seed_broker_state(
-        fake, bp.broker_order_id, status="canceled", filled_qty="0", filled_avg=None, activities=[]
+        fake,
+        bp.broker_order_id,
+        status=OrderStatus.CANCELED,
+        filled_qty="0",
+        filled_avg=None,
+        activities=[],
     )
 
     call_command("sync_alpaca")
@@ -366,7 +374,7 @@ def test_sync_partial_fill_stays_alive(db, monkeypatch) -> None:
     _seed_broker_state(
         fake,
         bp.broker_order_id,
-        status="partially_filled",
+        status=OrderStatus.PARTIALLY_FILLED,
         filled_qty="5",
         filled_avg="40.0000",
         activities=[],
@@ -396,7 +404,12 @@ def test_emit_rerun_recovers_orphan_after_crash(db, monkeypatch) -> None:
         broker_order_id=None, client_order_id=None, order_status=None
     )
     _seed_broker_state(
-        fake, entry_order_id, status="filled", filled_qty="14", filled_avg="40.0000", activities=[]
+        fake,
+        entry_order_id,
+        status=OrderStatus.FILLED,
+        filled_qty="14",
+        filled_avg="40.0000",
+        activities=[],
     )
 
     call_command("emit_orders")  # recuperación: mismo client_order_id → misma orden

@@ -14,7 +14,12 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone as dj_timezone
 
-from apps.broker.alpaca_service import AlpacaService, activity_fields, map_broker_status
+from apps.broker.alpaca_service import (
+    AlpacaService,
+    activity_fields,
+    map_broker_status,
+    status_str,
+)
 from apps.broker.models import BrokerFillEvent
 from apps.core.models import SystemEvent
 from apps.tactics.models import TradeBlueprint
@@ -50,7 +55,7 @@ class Command(BaseCommand):
         for blueprint in open_blueprints:
             ticker = blueprint.outcome.verdict.company.ticker
             broker_order = service.get_order(blueprint.broker_order_id)
-            broker_status = str(broker_order.status)
+            broker_status = status_str(broker_order.status)
             mapped = map_broker_status(broker_status)
             with transaction.atomic():
                 locked = TradeBlueprint.objects.select_for_update().get(pk=blueprint.pk)

@@ -12,7 +12,7 @@ from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone as dj_timezone
 
-from apps.broker.alpaca_service import AlpacaService, client_order_id
+from apps.broker.alpaca_service import AlpacaService, client_order_id, status_str
 from apps.core.models import SystemEvent
 from apps.tactics.models import TradeBlueprint
 
@@ -74,7 +74,7 @@ class Command(BaseCommand):
 
                 locked.broker_order_id = order.id
                 locked.client_order_id = client_order_id(locked.pk)
-                locked.broker_status = str(order.status)
+                locked.broker_status = status_str(order.status)
                 locked.submitted_at = order.submitted_at or dj_timezone.now()
                 locked.last_synced_at = dj_timezone.now()
                 locked.order_status = TradeBlueprint.OrderStatus.PLACED
