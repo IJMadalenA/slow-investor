@@ -1425,7 +1425,9 @@ def test_run_heartbeat_alpaca_down_propagates(db, monkeypatch) -> None:
     errorWorkflow de n8n → Telegram de crash). Doble cobertura del silencio."""
     from apps.broker.services.heartbeat import run_heartbeat
 
-    _inject_fake_client(monkeypatch)
+    fake = _inject_fake_client(monkeypatch)
+    closed: list[int] = []
+    fake._session = SimpleNamespace(close=lambda: closed.append(1))
     monkeypatch.setattr(
         AlpacaService,
         "get_account",
@@ -1433,6 +1435,7 @@ def test_run_heartbeat_alpaca_down_propagates(db, monkeypatch) -> None:
     )
     with pytest.raises(BrokerProtocolError):
         run_heartbeat()
+    assert closed == [1]  # el finally libera la sesión incluso al morir
 
 
 @PAPER_ENV
@@ -1888,3 +1891,42 @@ def test_assimilation_warns_on_manual_lot_collision(db, monkeypatch) -> None:
     collisions = SystemEvent.objects.filter(message__icontains="lote manual")
     assert collisions.count() == 1
     assert "BRKR" in collisions.get().message
+
+
+@PAPER_ENV
+def test_mirror_ignores_resolved_exits(db, monkeypatch) -> None:
+    """R6-1: una póliza resuelta (OCO ejecutado) es historia con su evento —
+    jamás cartera, jamás 'SIN POSICIÓN' en falso."""
+    from apps.broker.services.mirror import run_mirror
+
+    bp = _blueprint_row()
+    TradeBlueprint.objects.filter(pk=bp.pk).update(
+        order_status="FILLED",
+        broker_filled_qty=Decimal("14"),
+        broker_filled_avg_price=Decimal("40.0000"),
+        oco_resolved_at=dj_timezone.now(),
+        exit_price=Decimal("43.3000"),
+        exit_kind="TP",
+    )
+    fake = _inject_fake_client(monkeypatch)
+    fake.positions = []
+
+    data = run_mirror()
+
+    assert data["positions"] == []
+    assert data["mismatched"] == []
+    assert data["total"] == 0
+
+
+@PAPER_ENV
+def test_run_heartbeat_never_closes_injected_service(db, monkeypatch) -> None:
+    fake = _inject_fake_client(monkeypatch)
+    closed: list[int] = []
+    fake._session = SimpleNamespace(close=lambda: closed.append(1))
+    svc = AlpacaService()
+    fake.account = _account()
+
+    from apps.broker.services.heartbeat import run_heartbeat
+
+    run_heartbeat(service=svc)
+    assert closed == []

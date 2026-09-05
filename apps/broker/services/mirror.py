@@ -43,8 +43,11 @@ def _snapshot(svc: AlpacaService) -> dict[str, Any]:
     positions: dict[str, dict[str, Any]] = {p["symbol"]: p for p in svc.get_positions()}
 
     grouped: dict[str, dict[str, Any]] = {}
+    # Ronda 6 (R6-1): una póliza RESUELTA (OCO ejecutado) es historia con su
+    # evento inmutable — jamás cartera ni anomalía. Sin el filtro, la primera
+    # salida real delataría "SIN POSICIÓN" en falso para siempre.
     for bp in TradeBlueprint.objects.filter(
-        order_status=TradeBlueprint.OrderStatus.FILLED
+        order_status=TradeBlueprint.OrderStatus.FILLED, oco_resolved_at__isnull=True
     ).select_related("outcome__verdict__company"):
         ticker = bp.outcome.verdict.company.ticker
         qty = bp.broker_filled_qty or Decimal("0")
