@@ -1338,10 +1338,10 @@ def test_dashboard_survives_broker_crash(db, monkeypatch) -> None:
 
 
 def _account(
-    equity: str = "100014.53",
-    cash: str = "85000.00",
-    bp: str = "185000.00",
-    last: str = "99950.00",
+    equity: str | None = "100014.53",
+    cash: str | None = "85000.00",
+    bp: str | None = "185000.00",
+    last: str | None = "99950.00",
 ) -> SimpleNamespace:
     return SimpleNamespace(equity=equity, cash=cash, buying_power=bp, last_equity=last)
 
@@ -1477,3 +1477,83 @@ def test_dashboard_without_account_still_200(db, monkeypatch) -> None:
     response = _admin_client().get("/admin/dashboard/")
     assert response.status_code == 200
     assert "EQUITY" not in response.content.decode()
+
+
+# --- Hardening B.1 (V3+V5): el sistema ante el abismo --------------------------
+
+
+@PAPER_ENV
+def test_get_account_missing_fields_raise_named(db, monkeypatch) -> None:
+    """Campos Optional[str] de la API con None/vacío → error de dominio con
+    el campo nombrado, jamás un InvalidOperation crudo."""
+    fake = _inject_fake_client(monkeypatch)
+    fake.account = _account(equity=None)
+    with pytest.raises(BrokerProtocolError, match="equity"):
+        AlpacaService().get_account()
+    fake.account = _account(bp="")
+    with pytest.raises(BrokerProtocolError, match="buying_power"):
+        AlpacaService().get_account()
+
+
+@PAPER_ENV
+def test_get_account_rejects_non_finite(db, monkeypatch) -> None:
+    """nan/inf/1e999 parsean como Decimal válido: envenenan aritmética
+    futura (B.3). La frontera los rechaza explícitamente."""
+    fake = _inject_fake_client(monkeypatch)
+    fake.account = _account(bp="nan")
+    with pytest.raises(BrokerProtocolError, match="buying_power"):
+        AlpacaService().get_account()
+    fake.account = _account(cash="inf")
+    with pytest.raises(BrokerProtocolError, match="cash"):
+        AlpacaService().get_account()
+
+
+@PAPER_ENV
+def test_run_heartbeat_timeout_propagates_and_500(db, monkeypatch) -> None:
+    """Timeout absoluto de Alpaca: el latido muere en voz alta (jamás un 🟢
+    falso) y el endpoint responde 500 → errorWorkflow → Telegram."""
+    import httpx
+
+    from apps.broker.services.heartbeat import run_heartbeat
+
+    _inject_fake_client(monkeypatch)
+    monkeypatch.setattr(
+        AlpacaService,
+        "get_account",
+        lambda self: (_ for _ in ()).throw(httpx.ReadTimeout("tiempo agotado /v2/account")),
+    )
+    with pytest.raises(httpx.ReadTimeout):
+        run_heartbeat()
+    with patch(
+        "apps.broker.services.heartbeat.run_heartbeat",
+        side_effect=httpx.ReadTimeout("timeout"),
+    ):
+        response = Client().post("/api/v1/broker/heartbeat")
+    assert response.status_code == 500
+
+
+@PAPER_ENV
+def test_run_heartbeat_db_locked_propagates_and_500(db, monkeypatch) -> None:
+    """Base de datos bloqueada: propagación cruda (el centinela no silencia
+    entropía) y 500 del endpoint — doble cobertura intacta."""
+    from django.db import OperationalError
+
+    from apps.broker.services import heartbeat
+    from apps.broker.services.heartbeat import run_heartbeat
+
+    fake = _inject_fake_client(monkeypatch)
+    fake.account = _account()
+
+    class Locked:
+        def filter(self, *args, **kwargs):
+            raise OperationalError("base de datos bloqueada")
+
+    monkeypatch.setattr(heartbeat, "TradeBlueprint", SimpleNamespace(objects=Locked()))
+    with pytest.raises(OperationalError):
+        run_heartbeat()
+    with patch(
+        "apps.broker.services.heartbeat.run_heartbeat",
+        side_effect=OperationalError("lock"),
+    ):
+        response = Client().post("/api/v1/broker/heartbeat")
+    assert response.status_code == 500

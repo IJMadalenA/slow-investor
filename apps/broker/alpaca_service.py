@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime, timedelta
-from decimal import ROUND_DOWN, ROUND_UP, Decimal
+from decimal import ROUND_DOWN, ROUND_UP, Decimal, InvalidOperation
 from typing import Any
 
 import httpx
@@ -121,6 +121,24 @@ def _require_paper_config() -> None:
         raise ImproperlyConfigured(
             "kill-switch Alpaca: ALPACA_KEY_ID/ALPACA_SECRET_KEY no configurados"
         )
+
+
+def _account_money(name: str, raw: Any) -> Decimal:
+    """Casteo estricto del Tesoro (hardening B.1): la frontera del broker
+    jamás admite None, vacío, no-numérico ni no-finito (nan/inf/1e999
+    parsean como Decimal válido y envenenan aritmética futura). Toda
+    anomalía = error de dominio con el campo nombrado — jamás un
+    InvalidOperation crudo dejando trazas ilegibles."""
+    display = str(raw)[:40]
+    if raw is None or not str(raw).strip():
+        raise BrokerProtocolError(f"campo de cuenta ilegible: {name}={display!r}")
+    try:
+        value = Decimal(str(raw))
+    except InvalidOperation:
+        raise BrokerProtocolError(f"campo de cuenta ilegible: {name}={display!r}") from None
+    if not value.is_finite():
+        raise BrokerProtocolError(f"campo de cuenta ilegible: {name}={display!r}")
+    return value
 
 
 class AlpacaService:
@@ -233,10 +251,10 @@ class AlpacaService:
         if account is None or isinstance(account, dict):
             raise BrokerProtocolError("cuenta ilegible del broker")
         return {
-            "equity": Decimal(str(account.equity)),
-            "cash": Decimal(str(account.cash)),
-            "buying_power": Decimal(str(account.buying_power)),
-            "last_equity": Decimal(str(account.last_equity)),
+            "equity": _account_money("equity", account.equity),
+            "cash": _account_money("cash", account.cash),
+            "buying_power": _account_money("buying_power", account.buying_power),
+            "last_equity": _account_money("last_equity", account.last_equity),
         }
 
     def cancel_order(self, order_id: uuid.UUID) -> None:
