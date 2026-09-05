@@ -1054,14 +1054,21 @@ def test_oco_canceled_alerts_operator(db, monkeypatch) -> None:
     )
     call_command("sync_alpaca")
     bp.refresh_from_db()
-    _seed_oco_state(fake, bp.broker_oco_order_id, OrderStatus.CANCELED, legs=[])
+    old_oco = bp.broker_oco_order_id
+    _seed_oco_state(fake, old_oco, OrderStatus.CANCELED, legs=[])
+    fake.orders[old_oco] = SimpleNamespace(
+        id=old_oco, status=OrderStatus.CANCELED, filled_qty=None, filled_avg_price=None
+    )
 
     call_command("sync_alpaca")
 
     bp.refresh_from_db()
-    assert bp.broker_oco_status == "canceled"
+    # L4-2 (decreto): el Vigía delata Y cura en el mismo pase
     assert bp.order_status == "FILLED"  # el entry no se re-escribe
     assert SystemEvent.objects.filter(kind="error", message__icontains="SIN escudo").exists()
+    assert bp.broker_oco_order_id != old_oco  # re-escudo con cid versionado
+    new_oco = bp.broker_oco_order_id
+    assert SystemEvent.objects.filter(dedup_key__startswith=f"RESHIELD:{new_oco}").exists()
 
 
 @PAPER_ENV
@@ -2644,3 +2651,172 @@ def test_trailing_endpoint_200_and_fail_loud(db, monkeypatch) -> None:
     ):
         response = Client().post("/api/v1/broker/trailing")
     assert response.status_code == 500
+
+
+# --- L4-1: la tormenta 429 (fail-fast y aborto de corrida) ---------------------
+
+
+def _rate_limited(order_id):
+    raise APIError('{"code": 429, "message": "rate limit exceeded"}')
+
+
+@PAPER_ENV
+def test_trailing_429_aborts_whole_run(db, monkeypatch) -> None:
+    """429 en el primer cancel: la corrida entera SE ABORTA (las demás
+    posiciones jamás se tocan — sus escudos viven) y delata con dedup."""
+    from apps.broker.services.trailing import run_trailing
+
+    first = _to_trail_state(monkeypatch, price="46.00")  # trampa 1 (429 aquí)
+    second = _blueprint_row(ticker="BRK2")
+    TradeBlueprint.objects.filter(pk=second.pk).update(
+        order_status="FILLED",
+        broker_filled_qty=Decimal("10"),
+        broker_filled_avg_price=Decimal("40.0000"),
+        broker_oco_order_id=uuid.uuid4(),
+        oco_resolved_at=None,
+    )
+    from apps.market.models import DailyPrice
+
+    DailyPrice.objects.create(
+        company_id=second.outcome.verdict.company_id,
+        trade_date=dj_timezone.localdate(),
+        close=46.0,
+    )
+    fake = _inject_fake_client(monkeypatch)
+    attempts = {"n": 0}
+
+    def limited(order_id):
+        attempts["n"] += 1
+        raise APIError('{"code": 429, "message": "rate limit exceeded"}')
+
+    fake.cancel_order_by_id = limited  # ty: ignore[invalid-assignment]
+
+    stats = run_trailing()
+
+    assert stats["errors"] == 1
+    assert stats["trailing"] == 0
+    # solo UN cancel intentado: el aborto protegió a la segunda posición
+    assert attempts["n"] == 1
+    second.refresh_from_db()
+    assert second.sl_price == Decimal("37.8000")  # su escudo jamás se tocó
+    assert SystemEvent.objects.filter(message__icontains="trailing_rate_limited").count() == 1
+
+
+@PAPER_ENV
+def test_trailing_submit_429_fails_fast_no_retry_burn(db, monkeypatch) -> None:
+    """429 en el re-submit: SIN segunda tirada (reintentar en 429 = auto-
+    penalización) — error delatado y diferido; el Vigía re-escudará."""
+    from apps.broker.services.trailing import run_trailing
+
+    bp = _to_trail_state(monkeypatch, price="46.00")
+    old_oco = bp.broker_oco_order_id
+    fake = _inject_fake_client(monkeypatch)
+    fake.cancel_order_by_id = lambda oid: None  # ty: ignore[invalid-assignment]  # el cancel pasa
+
+    real_submit = AlpacaService.submit_oco
+    submits = {"n": 0}
+
+    def limited(self, blueprint, qty, cid_suffix=":oco"):
+        submits["n"] += 1
+        raise APIError('{"code": 429, "message": "rate limit"}')
+
+    monkeypatch.setattr(AlpacaService, "submit_oco", limited)
+    run_trailing()
+
+    bp.refresh_from_db()
+    assert submits["n"] == 1  # fail-fast: jamás segunda tirada en 429
+    assert bp.sl_price == Decimal("37.8000")  # jamás re-marca a medias
+    assert bp.broker_oco_order_id == old_oco
+    _ = real_submit
+
+
+# --- L4-2: el auto-re-escudo del Vigía (delata Y cura) -------------------------
+
+
+@PAPER_ENV
+def test_vigia_auto_re_shields_naked_position(db, monkeypatch) -> None:
+    """OCO cancelado sin resolver (desnudez del trailing): el Vigía delata
+    (SIN ESCUDO) Y re-escuda — OCO nuevo con sl/tp vigentes y cid versionado.
+    El run siguiente ve el escudo vivo: cero repeticiones."""
+    bp = _blueprint_row()
+    fake = _inject_fake_client(monkeypatch)
+    call_command("emit_orders")
+    bp.refresh_from_db()
+    fake.orders[bp.broker_order_id] = SimpleNamespace(
+        id=bp.broker_order_id,
+        status=OrderStatus.FILLED,
+        filled_qty="14",
+        filled_avg_price="40.0000",
+    )
+    call_command("sync_alpaca")
+    bp.refresh_from_db()
+    old_oco = bp.broker_oco_order_id
+    _seed_oco_state(fake, old_oco, OrderStatus.CANCELED, legs=[])
+    fake.orders[old_oco] = SimpleNamespace(
+        id=old_oco, status=OrderStatus.CANCELED, filled_qty=None, filled_avg_price=None
+    )
+
+    call_command("sync_alpaca")
+
+    bp.refresh_from_db()
+    # delata...
+    assert SystemEvent.objects.filter(message__icontains="SIN escudo").exists()
+    # ...y cura: OCO nuevo con sl/tp vigentes, cid versionado
+    assert bp.broker_oco_order_id != old_oco
+    new_oco = bp.broker_oco_order_id
+    fake.orders[new_oco] = SimpleNamespace(
+        id=new_oco, status=OrderStatus.NEW, filled_qty=None, filled_avg_price=None
+    )
+    assert SystemEvent.objects.filter(dedup_key__startswith=f"RESHIELD:{new_oco}").count() == 1
+    submitted_ocos = [
+        r
+        for r in fake.responses
+        if str(getattr(r, "client_order_id", "")).startswith(str(client_order_id(bp.pk))[:8])
+    ]
+    assert submitted_ocos  # el nuevo OCO viajó con cid versionado
+
+    call_command("sync_alpaca")  # escudo vivo: cero repeticiones
+    bp.refresh_from_db()
+    assert bp.broker_oco_order_id == new_oco
+
+
+@PAPER_ENV
+def test_vigia_reshield_failure_delates_and_retries(db, monkeypatch) -> None:
+    """El re-escudo falla (broker sin aire): la desnudez queda delatada, la
+    póliza reintenta cualificada, y el siguiente ciclo completa la cura."""
+    bp = _blueprint_row()
+    fake = _inject_fake_client(monkeypatch)
+    call_command("emit_orders")
+    bp.refresh_from_db()
+    fake.orders[bp.broker_order_id] = SimpleNamespace(
+        id=bp.broker_order_id,
+        status=OrderStatus.FILLED,
+        filled_qty="14",
+        filled_avg_price="40.0000",
+    )
+    call_command("sync_alpaca")
+    bp.refresh_from_db()
+    old_oco = bp.broker_oco_order_id
+    fake.orders[old_oco] = SimpleNamespace(
+        id=old_oco, status=OrderStatus.CANCELED, filled_qty=None, filled_avg_price=None
+    )
+
+    real_submit = AlpacaService.submit_oco
+    attempts = {"n": 0}
+
+    def down(self, blueprint, qty, cid_suffix=":oco"):
+        attempts["n"] += 1
+        if attempts["n"] == 1:
+            raise RuntimeError("broker sin aire")
+        return real_submit(self, blueprint, qty, cid_suffix)
+
+    monkeypatch.setattr(AlpacaService, "submit_oco", down)
+
+    call_command("sync_alpaca")  # la cura falla: delatada
+    bp.refresh_from_db()
+    assert bp.broker_oco_order_id == old_oco  # jamás re-marca a ciegas
+    assert SystemEvent.objects.filter(message__icontains="fallo en re-escudo").count() == 1
+
+    call_command("sync_alpaca")  # el broker respira: cura completa
+    bp.refresh_from_db()
+    assert bp.broker_oco_order_id != old_oco

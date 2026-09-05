@@ -27,6 +27,13 @@ from apps.tactics.services.sizing import RR_MIN
 
 logger = logging.getLogger(__name__)
 
+
+def _is_rate_limited(exc: Exception) -> bool:
+    """HTTP 429 del broker: throttling real, no ruido transitorio. Reintentar
+    en caliente = auto-penalización (L4-1)."""
+    return 429 in (getattr(exc, "code", None), getattr(exc, "status_code", None))
+
+
 TRAIL_TRIGGER = Decimal("2.00")  # avance ≥ 2×ATR activa el trinquete
 TRAIL_DISTANCE = Decimal("2.00")  # nuevo SL = precio − 2×ATR
 _RETRY_SUBMIT = 2  # una re-tirada inmediata: el escudo jamás queda desnudo por un toque
@@ -83,7 +90,7 @@ def _trail(svc: AlpacaService) -> dict[str, Any]:
 
         try:
             _move_shield(svc, blueprint, new_sl, new_tp, stats, alert_lines)
-        except Exception as exc:  # aislamiento por diseño
+        except Exception as exc:
             stats["errors"] += 1
             events.record_error(
                 company=blueprint.outcome.verdict.company,
@@ -92,6 +99,18 @@ def _trail(svc: AlpacaService) -> dict[str, Any]:
                 step="trailing",
                 exc=exc,
             )
+            if _is_rate_limited(exc):
+                # L4-1: la tormenta aborta la corrida ENTERA — las posiciones
+                # restantes jamás se tocan (sus escudos viven: los cancels
+                # fallidos no desnudan) y el próximo ciclo reintenta.
+                events.record_error(
+                    company=blueprint.outcome.verdict.company,
+                    ticker=ticker,
+                    blueprint_id=blueprint.pk,
+                    step="trailing_rate_limited",
+                    exc=exc,
+                )
+                break
 
     if alert_lines:
         try:
@@ -136,6 +155,18 @@ def _move_shield(
             )
             break
         except Exception as exc:
+            if _is_rate_limited(exc):
+                # L4-1: 429 no se reintenta en caliente (auto-penalización) —
+                # fail-fast: el Vigía re-escudará en el próximo pase.
+                events.record_error(
+                    company=blueprint.outcome.verdict.company,
+                    ticker=ticker,
+                    blueprint_id=blueprint.pk,
+                    step="trailing_resubmit",
+                    exc=exc,
+                )
+                stats["errors"] += 1
+                return
             if attempt == _RETRY_SUBMIT - 1:
                 events.record_error(
                     company=blueprint.outcome.verdict.company,

@@ -75,6 +75,7 @@ def _reconcile(service: AlpacaService) -> dict[str, int]:
         "unknown": 0,
         "exits": 0,
         "oco_canceled": 0,
+        "re_shielded": 0,
     }
     alert_lines: list[str] = []
 
@@ -155,6 +156,7 @@ def _reconcile(service: AlpacaService) -> dict[str, int]:
 
     # --- fase 2: transacciones cortas de solo-escritura ---
     oco_pending: list[TradeBlueprint] = []
+    re_shield_pending: list[TradeBlueprint] = []
     for blueprint in open_blueprints:
         broker_order = broker_state.get(blueprint.broker_order_id)
         if broker_order is None and batch_ok and _record_missing_order(blueprint):
@@ -290,7 +292,7 @@ def _reconcile(service: AlpacaService) -> dict[str, int]:
                             f"({locked.broker_filled_qty}) sin OCO"
                         )
 
-                _watch_oco(locked, broker_state, stats, alert_lines)
+                _watch_oco(locked, broker_state, stats, alert_lines, re_shield_pending)
         except Exception as exc:  # aislamiento por diseño
             stats["errors"] += 1
             _isolation_error(blueprint, "reconcile", exc)
@@ -330,6 +332,68 @@ def _reconcile(service: AlpacaService) -> dict[str, int]:
         except Exception as exc:  # aislamiento por diseño
             stats["errors"] += 1
             _isolation_error(blueprint, "submit_oco", exc)
+
+    # --- fase 3.5: auto-re-escudo (L4-2) — la desnudez se cura en ≤15 min ---
+    for blueprint in re_shield_pending:
+        ticker = blueprint.outcome.verdict.company.ticker
+        old_oco = blueprint.broker_oco_order_id
+        try:
+            # cid versionado por la cadena: reusar ':oco' haría que Alpaca
+            # devuelva el OCO cancelado (dedup) — un escudo fantasma.
+            new_oco = service.submit_oco(
+                blueprint,
+                qty=blueprint.broker_filled_qty,
+                cid_suffix=f":oco:{old_oco}",
+            )
+            with transaction.atomic():
+                locked = TradeBlueprint.objects.select_for_update().get(pk=blueprint.pk)
+                if locked.oco_resolved_at is not None or locked.broker_oco_order_id != old_oco:
+                    # carrera: el estado cambió durante el vuelo — huérfano,
+                    # rollback B2 (la orden no puede quedar viva sin dueño).
+                    service.cancel_order(new_oco.id)
+                    events.record_event(
+                        kind=SystemEvent.Kind.ERROR,
+                        company=locked.outcome.verdict.company,
+                        message=(
+                            f"{ticker}: OCO de re-escudo huérfano cancelado "
+                            f"({new_oco.id}) — el estado cambió durante el vuelo"
+                        ),
+                        payload={"ticker": ticker, "broker_order_id": str(new_oco.id)},
+                        dedup_key=f"BROKER:orphan:{new_oco.id}",
+                    )
+                    stats["errors"] += 1
+                    continue
+                locked.broker_oco_order_id = new_oco.id
+                locked.broker_oco_status = status_str(new_oco.status)
+                locked.last_synced_at = dj_timezone.now()
+                locked.save(
+                    update_fields=[
+                        "broker_oco_order_id",
+                        "broker_oco_status",
+                        "last_synced_at",
+                        "updated_at",
+                    ]
+                )
+                events.record_event(
+                    kind=SystemEvent.Kind.TACTICS,
+                    company=locked.outcome.verdict.company,
+                    message=(
+                        f"{ticker}: 🔒 RE-ESCUDO — OCO huérfano re-emitido "
+                        f"({old_oco} → {new_oco.id}) con sl/tp vigentes "
+                        "(auto-curación L4-2)"
+                    ),
+                    payload={
+                        "ticker": ticker,
+                        "blueprint": str(locked.pk),
+                        "old_oco": str(old_oco),
+                    },
+                    dedup_key=f"RESHIELD:{new_oco.id}",
+                )
+                stats["re_shielded"] += 1
+                alert_lines.append(f"🔒 {ticker}: escudo re-emitido automáticamente")
+        except Exception as exc:  # aislamiento por diseño
+            stats["errors"] += 1
+            _isolation_error(blueprint, "re-escudo", exc)
 
     # --- alerta al operador: solo si hubo ejecuciones (silencio absoluto
     # en corridas sin eventos). CLI y endpoint comparten este canal (Q2). ---
@@ -390,6 +454,7 @@ def _watch_oco(
     broker_state: dict[uuid.UUID, Order],
     stats: dict[str, int],
     alert_lines: list[str],
+    re_shield_pending: list[TradeBlueprint],
 ) -> None:
     """M5 — el Vigía: reconcilia el ciclo de vida del OCO de una póliza
     FILLED. Resolución idempotente (guard oco_resolved_at + dedup_key) y
@@ -415,11 +480,14 @@ def _watch_oco(
             step="oco_canceled",
             exc=RuntimeError(
                 f"el OCO {locked.broker_oco_order_id} terminó en {oco_status} "
-                "sin resolver: posición SIN escudo — requiere decisión del operador"
+                "sin resolver: posición SIN escudo — re-escudo automático (L4-2)"
             ),
         ):
             stats["oco_canceled"] += 1
-            alert_lines.append(f"🚨 {ticker}: OCO {oco_status} SIN RESOLVER — posición sin escudo")
+        # L4-2 (decreto): delata Y cura — el re-escudo nace FUERA del lock
+        # (fase 3.5) con sl/tp vigentes y cid versionado por cadena.
+        alert_lines.append(f"🚨 {ticker}: OCO {oco_status} SIN RESOLVER — posición sin escudo")
+        re_shield_pending.append(locked)
     locked.save()
 
 
