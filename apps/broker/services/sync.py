@@ -54,10 +54,14 @@ def _record_missing_order(blueprint: TradeBlueprint) -> bool:
 def run_sync(service: AlpacaService | None = None) -> dict[str, int]:
     """Reconciliación idempotente con el broker. Devuelve stats del run."""
     svc = service or AlpacaService()
+    # L2-A1: solo cierra quien crea — el servicio inyectado es del caller
+    # (el dashboard lo reutiliza para la cuenta tras el espejo).
+    owns = service is None
     try:
         return _reconcile(svc)
     finally:
-        svc.close()
+        if owns:
+            svc.close()
 
 
 def _reconcile(service: AlpacaService) -> dict[str, int]:
@@ -345,6 +349,25 @@ def _assimilate_position(locked: TradeBlueprint) -> None:
     OCO no hay lote del sistema — el operador decide su destino)."""
     if locked.position_id is not None or locked.broker_filled_avg_price is None:  # ty: ignore[unresolved-attribute]
         return
+    # B4-2: colisión con lote manual preexistente del mismo ticker — la
+    # asimilación procede (la verdad del sistema) pero DELATA una sola vez:
+    # los caps podrían duplicar la exposición; decide el operador.
+    if Position.objects.filter(
+        company=locked.outcome.verdict.company,
+        status=Position.Status.ACTIVE,
+        blueprints__isnull=True,
+    ).exists():
+        ticker = locked.outcome.verdict.company.ticker
+        events.record_event(
+            kind=SystemEvent.Kind.TACTICS,
+            company=locked.outcome.verdict.company,
+            message=(
+                f"{ticker}: lote manual ACTIVE preexistente — la asimilación "
+                "autónoma crea un segundo lote (caps podrían duplicar exposición)"
+            ),
+            payload={"ticker": ticker, "blueprint": str(locked.pk)},
+            dedup_key=f"CARTERA:colision:{ticker}",
+        )
     locked.position = Position.objects.create(
         company=locked.outcome.verdict.company,
         shares=locked.broker_filled_qty,

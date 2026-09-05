@@ -29,10 +29,14 @@ def run_mirror(service: AlpacaService | None = None) -> dict[str, Any]:
       sin resolver).
     """
     svc = service or AlpacaService()
+    # L2-A1: solo cierra quien crea — el servicio inyectado es del caller
+    # (el dashboard lo reutiliza para la cuenta tras el espejo).
+    owns = service is None
     try:
         return _snapshot(svc)
     finally:
-        svc.close()
+        if owns:
+            svc.close()
 
 
 def _snapshot(svc: AlpacaService) -> dict[str, Any]:

@@ -29,10 +29,12 @@ def run_heartbeat(service: AlpacaService | None = None) -> dict[str, Any]:
     silencio: mensaje ausente O crash alertado = servidor muerto.
     """
     svc = service or AlpacaService()
+    owns = service is None  # L2-A1: solo cierra quien crea
     try:
         return _probe(svc)
     finally:
-        svc.close()
+        if owns:
+            svc.close()
 
 
 def _probe(svc: AlpacaService) -> dict[str, Any]:

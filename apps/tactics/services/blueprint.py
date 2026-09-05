@@ -15,6 +15,7 @@ from typing import Any
 
 from django.conf import settings
 from django.db import IntegrityError, connection, transaction
+from django.db.models import Q
 
 from apps.core.models import SystemEvent
 from apps.filings.models import Company
@@ -88,19 +89,24 @@ def _live_blueprints(for_update: bool = False) -> Any:
     Con for_update=True las filas se blinda con SELECT FOR UPDATE: el lector
     del heat de cartera serialization contra otros generadores (A-2).
     """
-    qs = TradeBlueprint.objects.filter(status=TradeBlueprint.Status.GENERATED).exclude(
-        order_status__in=_DEAD_BLUEPRINT_ORDER_STATUS
-    )
+    qs = TradeBlueprint.objects.filter(
+        # Ronda 5 (B4-3): el heat cuenta el riesgo REAL sin importar la
+        # táctica — una RESTING que el broker llena antes del chequeo diario
+        # deja de ser ciega al cap desde el primer sync.
+        Q(status=TradeBlueprint.Status.GENERATED)
+        | Q(order_status=TradeBlueprint.OrderStatus.FILLED, oco_resolved_at__isnull=True)
+    ).exclude(order_status__in=_DEAD_BLUEPRINT_ORDER_STATUS)
     return qs.select_for_update() if for_update else qs
 
 
 def heat_used() -> Decimal:
     """Riesgo abierto total: capital en riesgo de blueprints vivos.
 
-    Vivos = GENERATED sin order_status muerto y SIN salida resuelta
-    (B.2: oco_resolved_at no nulo = lote cerrado = riesgo liberado —
-    el decreto DRY lo computa desde la forma del blueprint, jamás
-    duplicando stop_distance en Position)."""
+    Vivos = GENERATED con orden viva (intención) + FILLED sin salida
+    resuelta (riesgo real, sin importar la táctica — ronda 5). B.2:
+    oco_resolved_at no nulo = lote cerrado = riesgo liberado — el decreto
+    DRY lo computa desde la forma del blueprint, jamás duplicando
+    stop_distance en Position."""
     return sum(
         (
             Decimal(v)

@@ -1704,9 +1704,8 @@ def test_oco_exit_closes_position_and_liberates_heat(db, monkeypatch) -> None:
     )
     call_command("sync_alpaca")
     bp.refresh_from_db()
-    # flujo real: la póliza táctica GENERATED es la que consume heat
-    # (RESTING solo congela intención — doctrina de TIF)
-    TradeBlueprint.objects.filter(pk=bp.pk).update(status="GENERATED")
+    # ronda 5 (B4-3): el heat cuenta el riesgo REAL sin importar la táctica
+    # (RESTING llenada por el broker ya consume cap desde el primer sync)
     heat_open = heat_used()
     assert heat_open == Decimal("30.80")  # 14 acciones x 2.20 de distancia
 
@@ -1766,3 +1765,126 @@ def test_migration_0006_position_is_reversible(db) -> None:
             "WHERE table_name='tactics_tradeblueprint' AND column_name='position_id'"
         )
         assert cursor.fetchone() is not None  # y resucitó
+
+
+@PAPER_ENV
+def test_run_sync_never_closes_injected_service(db, monkeypatch) -> None:
+    """L2-A1: el servicio inyectado es del caller — el wrapper jamás cierra
+    la sesión ajena (el dashboard la reutiliza para la cuenta)."""
+    fake = _inject_fake_client(monkeypatch)
+    closed: list[int] = []
+    fake._session = SimpleNamespace(close=lambda: closed.append(1))
+    svc = AlpacaService()
+
+    from apps.broker.services.sync import run_sync
+
+    run_sync(service=svc)
+    assert closed == []
+
+    svc.close()  # el caller cierra cuando quiere
+    assert closed == [1]
+
+
+@PAPER_ENV
+def test_run_mirror_never_closes_injected_service(db, monkeypatch) -> None:
+    fake = _inject_fake_client(monkeypatch)
+    closed: list[int] = []
+    fake._session = SimpleNamespace(close=lambda: closed.append(1))
+    svc = AlpacaService()
+
+    from apps.broker.services.mirror import run_mirror
+
+    run_mirror(service=svc)
+    assert closed == []
+
+
+@PAPER_ENV
+def test_heat_counts_filled_from_resting(db, monkeypatch) -> None:
+    """B4-3: la póliza RESTING que el broker llena ANTES del chequeo diario
+    ya consume cap desde el primer sync — la ventana ciega muere."""
+    from apps.tactics.services.blueprint import heat_used
+
+    bp = _blueprint_row()  # táctica RESTING (el flujo natural antes del flip)
+    fake = _inject_fake_client(monkeypatch)
+    call_command("emit_orders")
+    bp.refresh_from_db()
+    fake.orders[bp.broker_order_id] = SimpleNamespace(
+        id=bp.broker_order_id,
+        status=OrderStatus.FILLED,
+        filled_qty="14",
+        filled_avg_price="40.0000",
+    )
+
+    call_command("sync_alpaca")
+
+    bp.refresh_from_db()
+    assert bp.status == "RESTING"  # táctica intacta (el chequeo diario la moverá)
+    assert heat_used() == Decimal("30.80")  # el riesgo REAL ya cuenta
+
+
+@PAPER_ENV
+def test_fill_without_avg_price_emits_oco_and_heals_lot_later(db, monkeypatch) -> None:
+    """El broker reporta el fill sin precio medio (transitorio): el OCO nace
+    (qty es verdad) pero el lote espera — jamás inventado. El ciclo
+    siguiente, con el precio reportado, asimila solo (auto-reparación)."""
+    bp = _blueprint_row()
+    fake = _inject_fake_client(monkeypatch)
+    call_command("emit_orders")
+    bp.refresh_from_db()
+    fake.orders[bp.broker_order_id] = SimpleNamespace(
+        id=bp.broker_order_id,
+        status=OrderStatus.FILLED,
+        filled_qty="14",
+        filled_avg_price=None,
+    )
+    call_command("sync_alpaca")
+    bp.refresh_from_db()
+    assert bp.broker_oco_order_id is not None
+    assert _positions_count() == 0  # sin precio no hay lote
+
+    fake.orders[bp.broker_order_id] = SimpleNamespace(
+        id=bp.broker_order_id,
+        status=OrderStatus.FILLED,
+        filled_qty="14",
+        filled_avg_price="40.0000",
+    )
+    call_command("sync_alpaca")
+    bp.refresh_from_db()
+    assert bp.position is not None
+    assert _positions_count() == 1
+    assert bp.position.average_buy_price == Decimal("40.0000")
+
+
+@PAPER_ENV
+def test_assimilation_warns_on_manual_lot_collision(db, monkeypatch) -> None:
+    """B4-2: si el operador registró a mano un lote ACTIVE del mismo ticker,
+    la asimilación procede (la verdad del sistema) pero DELATA la colisión
+    una sola vez (dedup) — los caps podrían duplicar; decisión del operador."""
+    from apps.portfolio.models import Position
+
+    bp = _blueprint_row()
+    fake = _inject_fake_client(monkeypatch)
+    Position.objects.create(
+        company=bp.outcome.verdict.company,
+        shares=Decimal("10"),
+        average_buy_price=Decimal("39.0000"),
+        entry_date=dj_timezone.localdate(),
+        status=Position.Status.ACTIVE,  # lote manual del operador, sin póliza
+    )
+    call_command("emit_orders")
+    bp.refresh_from_db()
+    fake.orders[bp.broker_order_id] = SimpleNamespace(
+        id=bp.broker_order_id,
+        status=OrderStatus.FILLED,
+        filled_qty="14",
+        filled_avg_price="40.0000",
+    )
+
+    call_command("sync_alpaca")
+    call_command("sync_alpaca")
+
+    bp.refresh_from_db()
+    assert _positions_count() == 2  # el manual vive + el autónomo nace
+    collisions = SystemEvent.objects.filter(message__icontains="lote manual")
+    assert collisions.count() == 1
+    assert "BRKR" in collisions.get().message
