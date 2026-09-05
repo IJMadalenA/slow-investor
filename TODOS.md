@@ -2790,3 +2790,12 @@ Tests nuevos: 5 (orphan-cancel, dedup entre corridas, agregado de batch, orden a
 - **V5 sellado**: 4 tests del abismo — campos faltantes (equity None, bp ""), non-finite (nan, inf), `httpx.ReadTimeout` propagado + endpoint 500, `OperationalError` de DB propagado + endpoint 500. La doble cobertura del silencio queda probada en todos los vectores.
 - Veredictos de auditoría: V1 correcto por doctrina (fail-loud, jamás 🟢 falso), V2 ORM limpio (4 COUNT indexados, 1/día), V4 sin fuga (claves en headers, red interna, consistencia de la casa). Corrección de récord: `1e999` es matemáticamente FINITO (is_finite=True) — el rechazo no-finito aplica a nan/inf.
 - Suite: **1393 passed**. Gates ×3 limpios. Latido real re-verificado tras el hardening.
+
+### Fase B.2 — Conciencia de Cartera (2026-09-05)
+- **Migración tactics.0006**: `TradeBlueprint.position` (FK SET_NULL) — la forma (póliza) enlaza su materia actuada (lote Position). Reversibilidad probada por test (down 0005 → up 0006).
+- **Asimilación** (`_assimilate_position`): el lote nace con el escudo — en emisión OCO (fase 3) y retroactiva (fase 2) para fills heredados; idempotente por FK-null guard + persiste su propio FK (hallazgo: `_watch_oco` puede early-return sin save — el FK jamás muere en memoria). F4-2 intacto: desnudo delata, jamás asimila.
+- **Extinción**: OCO resuelto → lote CLOSED + evento con P&L cerrado (doctrina B.2 reemplaza el registro manual de A.2 por decreto del operador).
+- **Heat DRY**: `heat_used()` (y su re-chequeo bajo advisory lock) excluye `oco_resolved_at` — riesgo liberado = lote cerrado, computado desde la forma del blueprint.
+- **Coexistencia**: lote manual del operador (sin póliza) + lotes autónomos (enlazados) en la misma tabla — la cartera del dashboard (CARTERA // STRESS) vive de Position: ahora poblada.
+- **Certificación L2 previa**: close() idempotente + try/finally en 3 entry points + 1 construcción por vista del dashboard + snapshot único del oráculo (agregación condicional, 4→2 statements).
+- Suite: **1401 passed**. Gates ×3 limpios. Smoke real: 7/7 FILLED asimilados (HRMY 2 lotes) + 1 lote manual coexistiendo.
