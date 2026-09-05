@@ -2784,3 +2784,9 @@ Tests nuevos: 5 (orphan-cancel, dedup entre corridas, agregado de batch, orden a
 - **Oráculo de Capital (Riesgo Cero)**: `get_account()` proyecta equity/cash/buying_power/last_equity en Decimal (anti-dict como el resto). Solo display: meta del espejo del dashboard (`EQUITY $X · BP $Z`). El motor de sizing aún no lee de aquí — conexión en B.3.
 - Smoke real: 104 pólizas vivas · 7 OCOs · 13 fills hoy · EQUITY $99,968.59 · BP $168,901.02.
 - Suite: **1389 passed**. Gates ×3 limpios.
+
+### Hardening B.1 — Auditoría forense (2026-09-05)
+- **V3 erradicado**: los 4 campos de TradeAccount son `Optional[str]` (verificado contra el SDK) y `Decimal('nan')/('inf')` parsean como válidos → `_account_money()` estricto: None/vacío/no-parseable/**no-finito** → `BrokerProtocolError` con el campo nombrado (repr truncado 40ch). Jamás InvalidOperation crudo ni NaN envenenando la aritmética de B.3.
+- **V5 sellado**: 4 tests del abismo — campos faltantes (equity None, bp ""), non-finite (nan, inf), `httpx.ReadTimeout` propagado + endpoint 500, `OperationalError` de DB propagado + endpoint 500. La doble cobertura del silencio queda probada en todos los vectores.
+- Veredictos de auditoría: V1 correcto por doctrina (fail-loud, jamás 🟢 falso), V2 ORM limpio (4 COUNT indexados, 1/día), V4 sin fuga (claves en headers, red interna, consistencia de la casa). Corrección de récord: `1e999` es matemáticamente FINITO (is_finite=True) — el rechazo no-finito aplica a nan/inf.
+- Suite: **1393 passed**. Gates ×3 limpios. Latido real re-verificado tras el hardening.
