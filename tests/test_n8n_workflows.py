@@ -298,16 +298,6 @@ def test_tribunal_agents_carry_grounding_rule(workflows) -> None:
         assert "Never contradict the verified metrics" in system, name
 
 
-def test_daily_alerts_direct_cron_to_alerts(workflows) -> None:
-    """Fase 73: Teable retirado del circuito — el cron dispara las alertas
-    directamente (el portfolio vive en el admin de Django)."""
-    wf = next(data for name, data in workflows if name.startswith("04_"))
-    nodes = {n["name"] for n in wf["nodes"]}
-    assert "Sync Teable Positions" not in nodes
-    cron_main = wf["connections"]["Alerts Cron 14:00 L-V"]["main"][0][0]["node"]
-    assert cron_main == "Build & send daily alerts"
-
-
 def test_radar_v2_runs_every_3_days_with_universe(workflows) -> None:
     """Radar V2 (opción B): corre cada 3 días y el ciclo completo vive en
     Django (universo → RSS → 48h → FinBERT). Sin hardcode de tickers."""

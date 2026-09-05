@@ -303,7 +303,7 @@ n8n (cron/orquestación) ──HTTP──▶ web (Django+Ninja) ──▶ servic
                                         │   │                                        (XBRL 10-K/10-Q, precios)
                                         │   └──▶ OpenRouter (deepseek-v4-flash) ── supply-chain analysis
                                         ▼
-                              Postgres ◀── Teable (inspección/edición)
+                              Postgres (única fuente de verdad)
 
 Workflows n8n (`n8n_workflows/`): `01_daily_ingestion` (cron 02:00),
 `02_investment_committee` (tribunal multi-agente: Quant → Supply Auditor →

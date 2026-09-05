@@ -168,14 +168,7 @@ UNFOLD = {
         },
     },
     "STYLES": [lambda request: static("css/nerv_unfold.css")],
-    "SITE_LINKS": [
-        {
-            "name": "Teable",
-            "url": "http://localhost:8603",
-            "icon": "table_chart",
-            "target": "_blank",
-        },
-    ],
+    "SITE_LINKS": [],
     "SIDEBAR": {
         "navigation": [
             {

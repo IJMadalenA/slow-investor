@@ -20,7 +20,7 @@ services:
   web:
     # Esquema de puertos host personalizado (rango 86xx, evita conflictos con
     # stacks genéricos 8000/8080/8081): web 8600 · nlp 8601 · mcp 8602 ·
-    # teable 8603 · n8n 5681 (preexistente, fijo por OAuth). Los puertos
+    # n8n 5681 (preexistente, fijo por OAuth). Los puertos
     # INTERNOS de container no cambian: n8n/workflows siguen en http://web:8000.
     build: .
     env_file:
@@ -83,37 +83,6 @@ services:
     command: ["python", "mcp_server.py", "--transport", "http", "--host", "0.0.0.0", "--port", "8002"]
     depends_on:
       db:
-        condition: service_healthy
-
-  teable-cache:
-    image: redis:7-alpine
-    command: ["redis-server", "--appendonly", "yes", "--requirepass", "teable_redis"]
-    volumes:
-      - teable_cache:/data
-    restart: always
-    healthcheck:
-      test: ["CMD-SHELL", "redis-cli -a teable_redis --raw incr ping >/dev/null 2>&1 || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-
-  teable:
-    image: ghcr.io/teableio/teable:latest
-    environment:
-      TIMEZONE: UTC
-      PRISMA_DATABASE_URL: postgresql://slow_investor:slow_investor@db:5432/slow_investor
-      PUBLIC_ORIGIN: http://localhost:8603
-      BACKEND_CACHE_PROVIDER: redis
-      BACKEND_CACHE_REDIS_URI: redis://default:teable_redis@teable-cache:6379/0
-    ports:
-      - "8603:3000"
-    restart: always
-    volumes:
-      - teable_data:/app/.assets
-    depends_on:
-      db:
-        condition: service_healthy
-      teable-cache:
         condition: service_healthy
 
   nlp_engine:
@@ -271,8 +240,6 @@ services:
 
 volumes:
   db_data:
-  teable_cache:
-  teable_data:
   n8n_data:
   searxng_cache:
   nlp_models:

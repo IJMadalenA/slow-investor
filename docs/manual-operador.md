@@ -12,7 +12,7 @@ SEC (filings, estados financieros, precios, insiders, dividendos), los
 procesa con matemática determinista (Piotroski, Altman, valuación) y un
 Tribunal LLM multi-agente, y entrega veredictos de compra/venta con
 propuestas de sizing. Todo corre local en Docker: Django + Postgres + n8n +
-FinBERT (GPU) + Teable. Sin servicios de pago ni claves de terceros.
+FinBERT (GPU). Sin servicios de pago ni claves de terceros.
 
 ---
 
@@ -24,7 +24,7 @@ El sistema funciona solo. Esto es lo que corre cada día sin intervención:
 |---|---|---|
 | 02:00 | WF 01 · Universe Ingestion | Ingesta completa del universo activo (~32 tickers): filings, estados financieros, precios, 10-K, insiders, dividendos |
 | 06:00 (cada 3 días) | WF 05 · Semantic Radar v2 | Escanea titulares RSS del universo → sentiment FinBERT → joyas del sweep |
-| 10:00 | WF 08 · Daily Alerts | Sincroniza cartera desde Teable → envía alertas Telegram (ex-dividendos, filings próximos, BUYs caducados, ballenas 🐋) |
+| 10:00 | WF 08 · Daily Alerts | Envía alertas Telegram (ex-dividendos, filings próximos, BUYs caducados, ballenas 🐋) |
 | 10:00 | WF 06 · Outcome Scoring | Mide veredictos del Tribunal vencidos contra el mercado · margin watcher |
 | 10:30 | WF 09 · Recheck Stale Buys | Re-delibera (hasta 5) posiciones BUY sin refresh en 30+ días — presupuesto ≤5/semana |
 | Lunes 10:00 | WF 07 · Weekly Report | Digest Telegram semanal: embudo, drift de veredictos, outcomes, joyas, scorecard por fuente, cartera |
@@ -75,7 +75,7 @@ siguiente corrida semanal/quincenal repone lo perdido sin duplicar alertas.
 ### CRUD de datos
 
 Los modelos ingestado son **solo lectura** (los escribe el pipeline, no tú).
-Las posiciones de cartera se inyectan desde Teable (sync automático 10:00).
+Las posiciones de cartera viven en el admin de Django (el único modelo escribible).
 Borrar sí está permitido para higiene de datos.
 
 **Empresas**: cada fila tiene enlace "Panorama" → ficha de análisis completa.
@@ -95,7 +95,7 @@ empresa.
 | 05 | Semantic Radar v2 | Cada 3d 06:00 | GET `/universe` → titulares RSS Yahoo → POST `/nlp/headlines` → sentiment FinBERT. Alimenta joyas y sweep | Se retrasa 3 días (pérdida mínima) |
 | 06 | Outcome Scoring | Diario 10:00 | POST `/tribunal/score` mide veredictos vencidos vs mercado · POST `/margin/check` detecta cheap/overpaid | 24h después |
 | 07 | Weekly Report | Lunes 10:00 | POST `/reports/weekly` → Telegram: embudo 7d, drift, outcomes, joyas, scorecard | Se pierde esa semana (re-lunes) |
-| 08 | Daily Alerts | Diario 10:00 | POST `/portfolio/sync-teable` → POST `/alerts/daily` → Telegram: ex-divs, filings, BUYs caducados, ballenas | 24h después |
+| 08 | Daily Alerts | Diario 10:00 | POST `/alerts/daily` → Telegram: ex-divs, filings, BUYs caducados, ballenas | 24h después |
 | 09 | Recheck Stale Buys | Diario 10:30 | GET `/tribunal/stale-buys` → hasta 5 re-deliberaciones POST `/tribunal/evaluate` (presupuesto 429 server-side) | 24h después |
 | 10 | Monitor de Prudencia | Miércoles 22:00 (quincenal, semanas ISO impares) | POST `/supply-chain/prudence-monitor`: inflexiones (techo BUY, reversión SELL) + scorecard guard | Error Handler WF 99 → Telegram técnico |
 | 11 | Ciclo de Valor y Táctica | Domingo 18:00 | POST `/fundamentals/ingest-anchors` → SOLO si OK → POST `/tactics/generate-blueprints`. Cadena causal inquebrantable | Error Handler WF 99 |
@@ -250,7 +250,6 @@ POST /tribunal/evaluate                    # Tribunal síncrono (source=n8n)
 POST /tribunal/score                       # medir outcomes
 POST /margin/check                         # cheap/overpaid
 POST /alerts/daily                         # alertas Telegram
-POST /portfolio/sync-teable                # sync cartera
 POST /reports/weekly                       # informe semanal
 POST /fundamentals/ingest-anchors          # F59: anclas intrínsecas (WF 11 paso 1)
 POST /tactics/generate-blueprints          # F58: blueprints Risk-First (WF 11 paso 2)
@@ -293,7 +292,7 @@ directamente — sin que tú abras el panel.
 
 | Síntoma | Dónde mirar | Acción |
 |---|---|---|
-| No llegan alertas Telegram | n8n → WF 08 Execution | Verifica el nodo que falló; si `sync-teable` falla, las alertas salen igual |
+| No llegan alertas Telegram | n8n → WF 08 Execution | Verifica el nodo que falló; los fallos del cron no silencian las alertas |
 | Panorama carga vacío | Admin → Monitor 診断 | Revisa embudo de ingesta; ejecuta `ensure-data` manual si hace falta |
 | Evaluar da "bloqueo estructural" | TODOS §37.2 | El ticker tiene defecto conocido (SEC vacío, financieras); no se puede evaluar |
 | Evaluar da "ingesta incompleta" | Panel Monitor → IngestionRun | Mira qué paso falló; re-intenta tras corregir la causa |
@@ -309,7 +308,6 @@ directamente — sin que tú abras el panel.
 |---|---|---|
 | SEC EDGAR | Filings, 10-K, statements XBRL, Form 4 insiders, 13F | Gratis (User-Agent de la casa) |
 | Yahoo Finance RSS | Titulares por ticker (radar semántico) | Gratis (RSS público) |
-| Teable | Cartera de posiciones (inyectada, sync bidireccional) | Local self-hosted |
 | Capitol Trades (scraper) | Transacciones del Congreso (STOCK Act) | Gratis (scraper soberano) |
 | OpenRouter | LLM para Tribunal MAGI (~$0.005/evaluación) | Pago por uso (ínfimo) |
 | FinBERT local (GPU) | Sentiment de titulares | Gratis (local) |

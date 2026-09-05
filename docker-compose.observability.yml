@@ -167,7 +167,7 @@ services:
 
 networks:
   # Red real generada por docker-compose.yml (proyecto slow_investor).
-  # External: Kuma resuelve web/n8n/db/mcp/teable por DNS de Docker.
+  # External: Kuma resuelve web/n8n/db/mcp por DNS de Docker.
   slow_investor_default:
     external: true
   # Red propia de la fase de observabilidad: hueco para Prometheus/Grafana

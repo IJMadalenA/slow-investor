@@ -23,7 +23,7 @@ from apps.portfolio.models import Position
 @admin.register(Position)
 class PositionAdmin(ModelAdmin):
     """Único modelo escribible del admin (Fase 73): el registro de trades vive
-    aquí, no en Teable. El resto del admin sigue readonly por doctrina."""
+    aquí. El resto del admin sigue readonly por doctrina."""
 
     # --- Changelist ---
     list_display = [
