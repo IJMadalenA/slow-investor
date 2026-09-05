@@ -2799,3 +2799,10 @@ Tests nuevos: 5 (orphan-cancel, dedup entre corridas, agregado de batch, orden a
 - **Coexistencia**: lote manual del operador (sin póliza) + lotes autónomos (enlazados) en la misma tabla — la cartera del dashboard (CARTERA // STRESS) vive de Position: ahora poblada.
 - **Certificación L2 previa**: close() idempotente + try/finally en 3 entry points + 1 construcción por vista del dashboard + snapshot único del oráculo (agregación condicional, 4→2 statements).
 - Suite: **1401 passed**. Gates ×3 limpios. Smoke real: 7/7 FILLED asimilados (HRMY 2 lotes) + 1 lote manual coexistiendo.
+
+### Ronda 5 — Mitigación total (2026-09-05)
+- **A1 erradicado**: guard de propiedad en los 3 wrappers — solo cierra quien crea; el servicio inyectado del dashboard vive hasta su finally propio (tests de no-cierre en sync+mirror).
+- **B4-3 erradicado**: `_live_blueprints()` cuenta FILLED sin resolver sin importar la táctica (unión Q) — la póliza RESTING que el broker llena antes del chequeo diario consume cap desde el primer sync (test). Producción: heat=1075.91 = riesgo real completo.
+- **Auto-reparación probada**: fill sin avg_price → OCO nace (qty es verdad), lote espera jamás inventado; el ciclo siguiente con precio reportado asimila solo.
+- **B4-2 (decretado)**: colisión con lote manual ACTIVE del mismo ticker → asimilación procede + evento dedup `CARTERA:colision:{ticker}` (caps podrían duplicar; decide el operador). Test: 2 lotes coexisten, 1 sola advertencia.
+- Suite: **1406 passed**. Gates ×3 limpios.
