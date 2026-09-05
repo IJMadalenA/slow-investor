@@ -2820,3 +2820,125 @@ def test_vigia_reshield_failure_delates_and_retries(db, monkeypatch) -> None:
     call_command("sync_alpaca")  # el broker respira: cura completa
     bp.refresh_from_db()
     assert bp.broker_oco_order_id != old_oco
+
+
+# --- Auditoría Holística: L5-2 (fuga de secretos) y L5-1 (purga por edad) -----
+
+
+@PAPER_ENV
+def test_telegram_never_leaks_token_in_logs(db, monkeypatch, caplog) -> None:
+    """L5-2: un ConnectError se registra SOLO por su tipo — la URL con el
+    bot-token muere dentro del helper y jamás llega a logs/Sentry."""
+    import logging as logging_mod
+
+    import httpx
+
+    from apps.core.services import alerts as alerts_mod
+
+    monkeypatch.setattr(alerts_mod.settings, "TELEGRAM_BOT_TOKEN", "SECRETTOKEN123")
+    monkeypatch.setattr(alerts_mod.settings, "TELEGRAM_CHAT_ID", "12345")
+
+    called = []
+
+    def boom(url=None, **kwargs):
+        called.append(url)
+        request = httpx.Request("POST", url or alerts_mod.TELEGRAM_API)
+        raise httpx.ConnectError(
+            f"error al enviar una solicitud a {url or alerts_mod.TELEGRAM_API}",
+            request=request,
+        )
+
+    monkeypatch.setattr(alerts_mod.httpx, "post", boom)
+    # el autouse _no_telegram del conftest stub-a la función — el test debe
+    # ejercitar la REAL: reload del módulo (el patch de httpx.post persiste:
+    # el módulo recargado rebindea el MISMO httpx ya parcheado).
+    import importlib
+
+    importlib.reload(alerts_mod)
+
+    with caplog.at_level(logging_mod.WARNING, logger="apps.core.services.alerts"):
+        sent = alerts_mod.send_telegram_alert("prueba")
+
+    assert called  # la función REAL corrió: el boom fue invocado
+    assert sent is False
+    assert "SECRETTOKEN123" not in caplog.text
+    assert "bot" not in caplog.text
+    assert "ConnectError" in caplog.text  # el tipo del error sí queda
+
+
+@PAPER_ENV
+def test_unknown_old_order_is_purged(db, monkeypatch) -> None:
+    """L5-1: orden ABIERTA sin dueño con edad > 10 min = huérfano de crash
+    (ventana de vuelo de emit = segundos) → auto-cancel + evento de purga."""
+    ghost = uuid.uuid4()
+    fake = _inject_fake_client(monkeypatch)
+    fake.orders[ghost] = SimpleNamespace(
+        id=ghost,
+        status=OrderStatus.NEW,
+        filled_qty=None,
+        filled_avg_price=None,
+        created_at=dj_timezone.now() - timedelta(minutes=15),
+    )
+
+    call_command("sync_alpaca")
+
+    assert fake.canceled == [ghost]  # aniquilación automática
+    assert SystemEvent.objects.filter(dedup_key__startswith=f"ORPHAN_PURGED:{ghost}").exists()
+
+    call_command("sync_alpaca")  # idempotente: ya purgada, una sola voz
+    assert SystemEvent.objects.filter(dedup_key__startswith=f"ORPHAN_PURGED:{ghost}").count() == 1
+
+
+@PAPER_ENV
+def test_unknown_young_order_is_only_flagged(db, monkeypatch) -> None:
+    """Orden joven (< gracia): la carrera emit→save está viva — solo delata,
+    jamás cancela (la ley B8 protege las órdenes en vuelo)."""
+    ghost = uuid.uuid4()
+    fake = _inject_fake_client(monkeypatch)
+    fake.orders[ghost] = SimpleNamespace(
+        id=ghost,
+        status=OrderStatus.NEW,
+        filled_qty=None,
+        filled_avg_price=None,
+        created_at=dj_timezone.now() - timedelta(seconds=30),
+    )
+
+    call_command("sync_alpaca")
+
+    assert fake.canceled == []  # jamás cancela en la ventana de vuelo
+    assert SystemEvent.objects.filter(dedup_key__startswith=f"BROKER:unknown:{ghost}").exists()
+    assert not SystemEvent.objects.filter(dedup_key__startswith=f"ORPHAN_PURGED:{ghost}").exists()
+
+
+@PAPER_ENV
+def test_purge_failure_delates_and_retries(db, monkeypatch) -> None:
+    """El cancel de la purga falla (broker caído): error delatado y el run
+    siguiente completa la aniquilación (self-healing)."""
+    ghost = uuid.uuid4()
+    fake = _inject_fake_client(monkeypatch)
+    fake.orders[ghost] = SimpleNamespace(
+        id=ghost,
+        status=OrderStatus.NEW,
+        filled_qty=None,
+        filled_avg_price=None,
+        created_at=dj_timezone.now() - timedelta(minutes=15),
+    )
+
+    real_cancel = fake.cancel_order_by_id
+    attempts = {"n": 0}
+
+    def down(order_id):
+        attempts["n"] += 1
+        if attempts["n"] == 1:
+            raise RuntimeError("broker caído")
+        return real_cancel(order_id)
+
+    fake.cancel_order_by_id = down  # ty: ignore[invalid-assignment]
+
+    call_command("sync_alpaca")
+    assert attempts["n"] == 1
+    assert SystemEvent.objects.filter(dedup_key__startswith=f"ORPHAN_PURGED:{ghost}").count() == 0
+
+    call_command("sync_alpaca")  # el broker respira
+    assert attempts["n"] == 2
+    assert SystemEvent.objects.filter(dedup_key__startswith=f"ORPHAN_PURGED:{ghost}").count() == 1

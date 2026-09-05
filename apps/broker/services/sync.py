@@ -37,6 +37,7 @@ from apps.tactics.models import TradeBlueprint
 logger = logging.getLogger(__name__)
 
 ACTIVITIES_WINDOW_DAYS = 30
+ORPHAN_PURGE_GRACE_MINUTES = 10  # ventana de vuelo de emit: segundos (L5-1)
 
 
 def _record_missing_order(blueprint: TradeBlueprint) -> bool:
@@ -76,6 +77,7 @@ def _reconcile(service: AlpacaService) -> dict[str, int]:
         "exits": 0,
         "oco_canceled": 0,
         "re_shielded": 0,
+        "orphans_purged": 0,
     }
     alert_lines: list[str] = []
 
@@ -129,11 +131,40 @@ def _reconcile(service: AlpacaService) -> dict[str, int]:
                 "broker_order_id", flat=True
             )
         )
+        purge_grace = timedelta(minutes=ORPHAN_PURGE_GRACE_MINUTES)
         for order_id, order in broker_state.items():
             if order_id in known_ids:
                 continue
             if status_str(order.status) not in OPEN_BROKER_STATUSES:
                 continue  # terminal: el broker ya la archivó, no es riesgo
+            ticker = getattr(order, "symbol", "?")
+            # L5-1 (decreto): la carrera emit→save vive SEGUNDOS. Una orden
+            # ABIERTA sin dueño con edad > gracia es un huérfano de crash —
+            # se aniquila (cancel 404-tolerante) y queda evento inmutable.
+            created_at = getattr(order, "created_at", None)
+            if created_at is not None and dj_timezone.is_naive(created_at):
+                created_at = dj_timezone.make_aware(created_at)
+            age = dj_timezone.now() - created_at if created_at is not None else None
+            if age is not None and age > purge_grace:
+                try:
+                    service.cancel_order(order_id)
+                except Exception as exc:  # el broker sangra: reintenta el próximo run
+                    stats["errors"] += 1
+                    _isolation_error(blueprint=None, step="orphan_purge", exc=exc, ticker=ticker)
+                    continue
+                events.record_event(
+                    kind=SystemEvent.Kind.ERROR,
+                    company=None,
+                    message=(
+                        f"{ticker}: orden huérfana PURGADA ({order_id}) — abierta "
+                        f"sin dueño desde hace {int(age.total_seconds() // 60)} min "
+                        "(purga por edad L5-1)"
+                    ),
+                    payload={"ticker": ticker, "broker_order_id": str(order_id)},
+                    dedup_key=f"ORPHAN_PURGED:{order_id}",
+                )
+                stats["orphans_purged"] += 1
+                continue
             ticker = getattr(order, "symbol", "?")
             created = events.record_event(
                 kind=SystemEvent.Kind.ERROR,
@@ -540,13 +571,18 @@ def _resolve_oco(
     alert_lines.append(f"{ticker}: SALIDA {exit_kind} {exit_price} ({pnl_pct})")
 
 
-def _isolation_error(blueprint: TradeBlueprint, step: str, exc: Exception) -> bool:
+def _isolation_error(
+    blueprint: TradeBlueprint | None,
+    step: str,
+    exc: Exception,
+    ticker: str | None = None,
+) -> bool:
     """ERROR con dedup: mismo póliza+step+error = un solo evento en el ledger."""
-    company = blueprint.outcome.verdict.company
+    company = blueprint.outcome.verdict.company if blueprint else None
     return events.record_error(
         company=company,
-        ticker=company.ticker,
-        blueprint_id=blueprint.pk,
+        ticker=ticker or (company.ticker if company else "?"),
+        blueprint_id=blueprint.pk if blueprint else None,
         step=step,
         exc=exc,
     )
