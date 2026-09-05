@@ -2842,3 +2842,9 @@ Tests nuevos: 5 (orphan-cancel, dedup entre corridas, agregado de batch, orden a
 - **Inmunidades demostradas**: heartbeat (lectura pura) vs sync (escrituras) sin deadlocks (MVCC, READ COMMITTED, locks por fila sin orden multi-fila); PANORAMA con queries acotadas ([:5]/count); get_trade_activities acotado a 30 días; ensenada terminal canibalizada-tesis-viva = decreto diferido (renace con outcome nuevo); ceiling documentado: _sacrifice materializa el pool RESTING (RAM irrelevante <10K trampas).
 - **Nota Arquitectónica Post-4-meses**: Portfolio Volatility Targeting (matriz de covarianza dictando pesos por correlación — ver entrada Fase B.3).
 - Suite: **1442 passed**. Gates ×3 limpios.
+
+### L5-prod — La lección de la purga en producción (2026-09-05)
+- **Incidente autocurado**: la purga L5-1, armada con el agujero latente `known_ids` (solo ids de ENTRADA — los 7 padres OCO eran "desconocidos" desde A.2, oculto por el dedup del delata), aniquiló los 7 escudos. La maquinaria de los niveles anteriores (L4-2 re-escudo + alarmas) contuvo y curó el incidente.
+- **Tres curas de raíz**: (1) `known_ids` incluye los OCOs de TODOS los blueprints — el escudo jamás es huérfano (test); (2) **limbo `pending_cancel`**: Alpaca papel congela la cancelación de OCOs con piernas held — la verdad de las piernas (todas no llenables) mata el limbo y el Vigía re-escuda; pierna NEW (llenable) se respeta (test con ambos caminos); (3) **bomba latente en serie**: `get_orders_all` con `nested=False` devuelve el OCO padre con `legs=None` — `_resolve_oco` crashearía en su PRIMERA salida real y el limbo jamás se curaría. `nested=True` (test: el batch lleva piernas).
+- **Estado post-incidente**: 7 re-escudos reintentando cada 15 min (403 held_for_orders hasta que Alpaca libere las reservas del cancel — mercado cerrado, riesgo cero); alarmas completas en el ledger.
+- Suite: **1445 passed**. Gates ×3 limpios.
