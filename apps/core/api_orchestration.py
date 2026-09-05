@@ -260,6 +260,47 @@ def broker_positions(request):
         raise _fail("espejo de cartera", exc) from None
 
 
+_emit_running = threading.Event()
+
+
+@router.post("/broker/emit")
+def broker_emit(request):
+    """Emisión Risk-First al bróker (Workflow 08, lunes 12:00).
+
+    Coloca las pólizas RESTING/GENERATED sin colocar: LIMIT + GTC o DAY
+    según brecha. La lógica es la del management command emit_orders
+    (aristocracia, ledger, sacrificio) — aquí solo el disparo, con
+    single-flight para que un doble trigger no duplique órdenes.
+    """
+    if _emit_running.is_set():
+        return {"skipped": True, "reason": "emisión ya en curso"}
+    _emit_running.set()
+    try:
+        # handle() directo (call_command escribiría el retorno en stdout y el
+        # CLI rompería con un dict): los stats llegan por atributo.
+        from apps.broker.management.commands.emit_orders import Command
+
+        command = Command()
+        command.handle()
+        stats = command.stats
+    except Exception as exc:
+        raise _fail("emisión al bróker", exc) from None
+    finally:
+        _emit_running.clear()
+    if stats["emitted"]:
+        _notify(
+            f"📡 EMISIÓN · {stats['emitted']} órdenes al bróker, {stats['rejected']} rechazadas"
+        )
+    logger.info(
+        "emit: %s emitidas, %s rechazadas, %s omitidas, %s errores",
+        stats["emitted"],
+        stats["rejected"],
+        stats["skipped"],
+        stats["errors"],
+    )
+    return stats
+
+
 @router.post("/broker/heartbeat")
 def broker_heartbeat(request):
     """El Centinela (B.1): latido diario de infraestructura (Workflow 12).

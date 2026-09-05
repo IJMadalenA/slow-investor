@@ -386,6 +386,8 @@ class Command(BaseCommand):
                 stats["errors"] += 1
                 self._isolation_error(blueprint, "reject", exc)
 
+        self.stats = stats  # el endpoint /broker/emit lo lee tras handle() (un retorno
+        # escrito por Django execute() rompería el CLI con un dict en stdout)
         self.stdout.write(
             f"emit_orders: {stats['emitted']} emitidas, {stats['rejected']} rechazadas, "
             f"{stats['skipped']} omitidas, {stats['errors']} errores aislados"

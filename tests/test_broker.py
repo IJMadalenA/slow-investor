@@ -3056,3 +3056,45 @@ def test_batch_carries_oco_legs(db, monkeypatch) -> None:
     call_command("sync_alpaca")
 
     assert captured and captured[0].nested is True
+
+
+@PAPER_ENV
+def test_broker_emit_endpoint_places_orders_and_returns_stats(db, monkeypatch) -> None:
+    """El 08 encadena la emisión: endpoint comparte el command con el CLI."""
+    from django.test import Client
+
+    _blueprint_row()
+    _inject_fake_client(monkeypatch)
+
+    response = Client().post("/api/v1/broker/emit")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["emitted"] == 1
+    bp = TradeBlueprint.objects.first()
+    assert bp is not None and bp.broker_order_id is not None
+
+
+@PAPER_ENV
+def test_broker_emit_endpoint_skips_when_already_running(db, monkeypatch) -> None:
+    """Single-flight: el 2º trigger concurrente no duplica órdenes."""
+    from django.test import Client
+    import apps.core.api_orchestration as orch
+
+    _blueprint_row()
+    _inject_fake_client(monkeypatch)
+    called: list[int] = []
+
+    def slow_handle(self, *args, **kw):
+        called.append(1)
+        self.stats = {"emitted": 1, "rejected": 0, "skipped": 0, "errors": 0}
+
+    monkeypatch.setattr("apps.broker.management.commands.emit_orders.Command.handle", slow_handle)
+    orch._emit_running.set()
+
+    response = Client().post("/api/v1/broker/emit")
+
+    assert response.status_code == 200
+    assert response.json() == {"skipped": True, "reason": "emisión ya en curso"}
+    assert called == []
+    orch._emit_running.clear()
