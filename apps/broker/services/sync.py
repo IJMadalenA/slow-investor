@@ -131,6 +131,13 @@ def _reconcile(service: AlpacaService) -> dict[str, int]:
                 "broker_order_id", flat=True
             )
         )
+        # EL ESCUDO TAMBIÉN ES NUESTRO (lección de la purga en producción):
+        # los padres OCO son órdenes top-level con id propio — jamás huérfanos.
+        known_ids.update(
+            TradeBlueprint.objects.exclude(broker_oco_order_id=None).values_list(
+                "broker_oco_order_id", flat=True
+            )
+        )
         purge_grace = timedelta(minutes=ORPHAN_PURGE_GRACE_MINUTES)
         for order_id, order in broker_state.items():
             if order_id in known_ids:
@@ -480,6 +487,20 @@ def _assimilate_position(locked: TradeBlueprint) -> None:
     locked.save(update_fields=["position", "updated_at"])
 
 
+_LEGS_UNFILLABLE = {"canceled", "held", "rejected", "expired"}
+
+
+def _legs_unfillable(oco: Order) -> bool:
+    """La verdad de las piernas: un OCO en pending_cancel con TODAS las
+    piernas no llenables (held/canceled/rejected/expired) está muerto para
+    efectos prácticos — Alpaca papel congela la cancelación de OCOs y el
+    limbo jamás se asienta solo."""
+    legs = oco.legs or []
+    if not legs:
+        return False  # sin piernas que oponer: escudo aún vivo, se respeta
+    return all(status_str(leg.status) in _LEGS_UNFILLABLE for leg in legs)
+
+
 def _watch_oco(
     locked: TradeBlueprint,
     broker_state: dict[uuid.UUID, Order],
@@ -502,6 +523,26 @@ def _watch_oco(
 
     if oco_status == "filled":
         _resolve_oco(locked, oco, stats, alert_lines)
+    elif oco_status == "pending_cancel" and _legs_unfillable(oco):
+        # El limbo de papel de Alpaca (hallazgo en producción): parent
+        # pending_cancel con piernas held = escudo congelado que jamás se
+        # asentará — la verdad de las piernas manda: muerto para efectos
+        # prácticos → el re-escudo (abajo) cura. Si el viejo llenara igual,
+        # el race-check del re-escudo cancela al huérfano (patrón B2).
+        ticker = locked.outcome.verdict.company.ticker
+        if events.record_error(
+            company=locked.outcome.verdict.company,
+            ticker=ticker,
+            blueprint_id=locked.pk,
+            step="oco_canceled",
+            exc=RuntimeError(
+                f"el OCO {locked.broker_oco_order_id} en pending_cancel con "
+                "piernas no llenables — escudo en limbo, re-escudo automático (L4-2)"
+            ),
+        ):
+            stats["oco_canceled"] += 1
+        alert_lines.append(f"🚨 {ticker}: OCO en LIMBO pending_cancel — re-escudando")
+        re_shield_pending.append(locked)
     elif oco_status in ("canceled", "expired", "rejected"):
         ticker = locked.outcome.verdict.company.ticker
         if events.record_error(

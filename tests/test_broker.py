@@ -2942,3 +2942,117 @@ def test_purge_failure_delates_and_retries(db, monkeypatch) -> None:
     call_command("sync_alpaca")  # el broker respira
     assert attempts["n"] == 2
     assert SystemEvent.objects.filter(dedup_key__startswith=f"ORPHAN_PURGED:{ghost}").count() == 1
+
+
+@PAPER_ENV
+def test_shield_oco_is_never_orphan(db, monkeypatch) -> None:
+    """La lección de la purga en producción: los padres OCO son órdenes
+    top-level con id propio — el escudo JAMÁS es huérfano, por viejo que sea."""
+    bp = _blueprint_row()
+    fake = _inject_fake_client(monkeypatch)
+    call_command("emit_orders")
+    bp.refresh_from_db()
+    fake.orders[bp.broker_order_id] = SimpleNamespace(
+        id=bp.broker_order_id,
+        status=OrderStatus.FILLED,
+        filled_qty="14",
+        filled_avg_price="40.0000",
+    )
+    call_command("sync_alpaca")
+    bp.refresh_from_db()
+    oco_id = bp.broker_oco_order_id
+    # el escudo vive desde ayer: edad > gracia, id ajeno a known_ids de entradas
+    fake.orders[oco_id] = SimpleNamespace(
+        id=oco_id,
+        status=OrderStatus.NEW,
+        filled_qty=None,
+        filled_avg_price=None,
+        created_at=dj_timezone.now() - timedelta(hours=26),
+    )
+
+    call_command("sync_alpaca")
+
+    assert fake.canceled == []  # jamás se purga el escudo
+    assert not SystemEvent.objects.filter(dedup_key__startswith=f"ORPHAN_PURGED:{oco_id}").exists()
+    bp.refresh_from_db()
+    assert bp.broker_oco_order_id == oco_id  # el escudo sigue vivo
+
+
+@PAPER_ENV
+def test_pending_cancel_limbo_with_unfillable_legs_re_shields(db, monkeypatch) -> None:
+    """El limbo de papel de Alpaca (hallazgo en producción): parent
+    pending_cancel con pierna held jamás se asienta — la verdad de las
+    piernas lo mata y el Vigía re-escuda. Pierna NEW (llenable) se respeta."""
+    bp = _blueprint_row()
+    fake = _inject_fake_client(monkeypatch)
+    call_command("emit_orders")
+    bp.refresh_from_db()
+    fake.orders[bp.broker_order_id] = SimpleNamespace(
+        id=bp.broker_order_id,
+        status=OrderStatus.FILLED,
+        filled_qty="14",
+        filled_avg_price="40.0000",
+    )
+    call_command("sync_alpaca")
+    bp.refresh_from_db()
+    old_oco = bp.broker_oco_order_id
+
+    held_leg = SimpleNamespace(status=OrderStatus.HELD, order_type="limit", filled_avg_price=None)
+    fake.orders[old_oco] = SimpleNamespace(
+        id=old_oco,
+        status=OrderStatus.PENDING_CANCEL,
+        legs=[held_leg],
+        filled_qty=None,
+        filled_avg_price=None,
+    )
+    call_command("sync_alpaca")
+    bp.refresh_from_db()
+    assert bp.broker_oco_order_id != old_oco  # re-escudado desde el limbo
+    assert SystemEvent.objects.filter(message__icontains="LIMBO").exists()
+
+    # control doctrinal: pierna NEW (llenable) se respeta — jamás doble escudo
+    bp2 = _blueprint_row(ticker="BRK2")
+    fake2_orders = fake.orders
+    call_command("emit_orders")
+    bp2.refresh_from_db()
+    fake.orders[bp2.broker_order_id] = SimpleNamespace(
+        id=bp2.broker_order_id,
+        status=OrderStatus.FILLED,
+        filled_qty="14",
+        filled_avg_price="40.0000",
+    )
+    call_command("sync_alpaca")
+    bp2.refresh_from_db()
+    oco2 = bp2.broker_oco_order_id
+    new_leg = SimpleNamespace(status=OrderStatus.NEW, order_type="limit", filled_avg_price=None)
+    fake.orders[oco2] = SimpleNamespace(
+        id=oco2,
+        status=OrderStatus.PENDING_CANCEL,
+        legs=[new_leg],
+        filled_qty=None,
+        filled_avg_price=None,
+    )
+    call_command("sync_alpaca")
+    bp2.refresh_from_db()
+    assert bp2.broker_oco_order_id == oco2  # el limbo con pierna viva se respeta
+
+
+@PAPER_ENV
+def test_batch_carries_oco_legs(db, monkeypatch) -> None:
+    """L5-prod (bombas latentes en serie): el batch con nested=False
+    devuelve el OCO padre con legs=None — la primera salida real
+    crashearía _resolve_oco y el limbo pending_cancel jamás se curaría.
+    nested=True trae la verdad completa."""
+    fake = _inject_fake_client(monkeypatch)
+    captured: list = []
+    real_get_orders = fake.get_orders
+
+    def capture_get_orders(filter):
+        captured.append(filter)
+        return real_get_orders(filter)
+
+    fake.get_orders = capture_get_orders  # ty: ignore[invalid-assignment]
+
+    call_command("sync_alpaca")
+
+    assert captured and captured[0].nested is True

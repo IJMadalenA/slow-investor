@@ -201,7 +201,9 @@ class AlpacaService:
             request = GetOrdersRequest(
                 status=QueryOrderStatus.ALL,
                 limit=500,
-                nested=False,
+                nested=True,  # las piernas del OCO viajan EN el batch — sin
+                # ellas _resolve_oco crashearía en su primera salida real y
+                # el limbo pending_cancel jamás se curaría (hallazgo L5-prod).
                 until=until,
             )
             batch = [
