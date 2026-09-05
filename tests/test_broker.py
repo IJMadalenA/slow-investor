@@ -167,9 +167,8 @@ def test_service_init_crashes_without_credentials() -> None:
 def test_paper_env_boots_service_on_paper_url(monkeypatch) -> None:
     """Con el switch activo el servicio arranca y solo conoce paper-api.
     Re-pronuncia el _build_client real (el autouse _no_alpaca lo stub-a)."""
-    from django.conf import settings
-
     from alpaca.trading.client import TradingClient
+    from django.conf import settings
 
     monkeypatch.setattr(
         AlpacaService,
@@ -1591,3 +1590,179 @@ def test_run_sync_closes_service_session(db, monkeypatch) -> None:
         with pytest.raises(RuntimeError):
             call_command("sync_alpaca")
     assert closed == [1, 1]  # cerró incluso con la corrida muerta
+
+
+# --- Fase B.2: Conciencia de Cartera (el lote nace y muere con el escudo) ------
+
+
+def _positions_count() -> int:
+    from apps.portfolio.models import Position
+
+    return Position.objects.count()
+
+
+@PAPER_ENV
+def test_sync_assimilates_position_on_oco_emit(db, monkeypatch) -> None:
+    """Fill + OCO emitido → Position ACTIVE nace con qty/precio reales y
+    FK enlazada. Re-corrida del Vigía: jamás un segundo lote."""
+    from apps.portfolio.models import Position
+
+    bp = _blueprint_row()
+    fake = _inject_fake_client(monkeypatch)
+    call_command("emit_orders")
+    bp.refresh_from_db()
+    fake.orders[bp.broker_order_id] = SimpleNamespace(
+        id=bp.broker_order_id,
+        status=OrderStatus.FILLED,
+        filled_qty="14",
+        filled_avg_price="40.0000",
+    )
+
+    call_command("sync_alpaca")
+    call_command("sync_alpaca")
+
+    bp.refresh_from_db()
+    assert _positions_count() == 1
+    pos = Position.objects.get()
+    assert bp.position_id == pos.id  # ty: ignore[unresolved-attribute]
+    assert pos.status == "ACTIVE"
+    assert pos.company == bp.outcome.verdict.company
+    assert pos.shares == Decimal("14.0000")
+    assert pos.average_buy_price == Decimal("40.0000")
+
+
+@PAPER_ENV
+def test_sync_backfills_position_for_legacy_filled(db, monkeypatch) -> None:
+    """FILL heredado (OCO ya vivo, sin lote — entorno paper): la asimilación
+    retroactiva nace su Position en la primera corrida del Vigía."""
+    from apps.portfolio.models import Position
+
+    bp = _blueprint_row()
+    fake = _inject_fake_client(monkeypatch)
+    call_command("emit_orders")
+    bp.refresh_from_db()
+    fake.orders[bp.broker_order_id] = SimpleNamespace(
+        id=bp.broker_order_id,
+        status=OrderStatus.FILLED,
+        filled_qty="14",
+        filled_avg_price="40.0000",
+    )
+    call_command("sync_alpaca")
+    bp.refresh_from_db()
+    # legado: se anula el lote como si nunca hubiera existido
+    Position.objects.all().delete()
+    bp.position = None
+    bp.save(update_fields=["position"])
+
+    call_command("sync_alpaca")
+
+    bp.refresh_from_db()
+    assert _positions_count() == 1
+    assert bp.position is not None
+
+
+@PAPER_ENV
+def test_two_blueprints_same_ticker_two_lots(db, monkeypatch) -> None:
+    """DCA por diseño: dos pólizas HRMY = dos lotes independientes."""
+    from apps.portfolio.models import Position
+
+    bp1 = _blueprint_row(ticker="HRMY")
+    bp2 = _blueprint_row(company=bp1.outcome.verdict.company)
+    fake = _inject_fake_client(monkeypatch)
+    call_command("emit_orders")
+    for bp in (bp1, bp2):
+        bp.refresh_from_db()
+        fake.orders[bp.broker_order_id] = SimpleNamespace(
+            id=bp.broker_order_id,
+            status=OrderStatus.FILLED,
+            filled_qty="35",
+            filled_avg_price="41.7500",
+        )
+
+    call_command("sync_alpaca")
+
+    assert _positions_count() == 2
+    assert Position.objects.filter(company__ticker="HRMY").count() == 2
+
+
+@PAPER_ENV
+def test_oco_exit_closes_position_and_liberates_heat(db, monkeypatch) -> None:
+    """Salida TP → lote CLOSED + el heat deja de contar su riesgo (decreto
+    DRY: el blueprint conoce su liberación vía oco_resolved_at)."""
+    from apps.portfolio.models import Position
+    from apps.tactics.services.blueprint import heat_used
+
+    bp = _blueprint_row()
+    fake = _inject_fake_client(monkeypatch)
+    call_command("emit_orders")
+    bp.refresh_from_db()
+    fake.orders[bp.broker_order_id] = SimpleNamespace(
+        id=bp.broker_order_id,
+        status=OrderStatus.FILLED,
+        filled_qty="14",
+        filled_avg_price="40.0000",
+    )
+    call_command("sync_alpaca")
+    bp.refresh_from_db()
+    # flujo real: la póliza táctica GENERATED es la que consume heat
+    # (RESTING solo congela intención — doctrina de TIF)
+    TradeBlueprint.objects.filter(pk=bp.pk).update(status="GENERATED")
+    heat_open = heat_used()
+    assert heat_open == Decimal("30.80")  # 14 acciones x 2.20 de distancia
+
+    filled_leg = _leg(OrderStatus.FILLED, "limit", "43.3000")
+    other_leg = _leg(OrderStatus.CANCELED, "stop", "37.8000")
+    _seed_oco_state(fake, bp.broker_oco_order_id, OrderStatus.FILLED, legs=[filled_leg, other_leg])
+
+    call_command("sync_alpaca")
+
+    bp.refresh_from_db()
+    pos = Position.objects.get()
+    assert pos.status == "CLOSED"
+    assert bp.oco_resolved_at is not None
+    assert heat_used() == Decimal("0.00")  # riesgo liberado al cerrar el lote
+    assert heat_open > heat_used()
+
+
+@PAPER_ENV
+def test_fractional_fill_assimilates_nothing(db, monkeypatch) -> None:
+    """F4-2 coherente con B.2: fill fraccional DESNUDO delata pero jamás
+    asimila lote — el operador decide su destino."""
+    bp = _blueprint_row()
+    fake = _inject_fake_client(monkeypatch)
+    call_command("emit_orders")
+    bp.refresh_from_db()
+    fake.orders[bp.broker_order_id] = SimpleNamespace(
+        id=bp.broker_order_id,
+        status=OrderStatus.FILLED,
+        filled_qty="0.5",
+        filled_avg_price="40.0000",
+    )
+
+    call_command("sync_alpaca")
+
+    assert _positions_count() == 0
+    assert SystemEvent.objects.filter(kind="error", message__icontains="fraccional").exists()
+
+
+@PAPER_ENV
+def test_migration_0006_position_is_reversible(db) -> None:
+    """La migración reversible: down a 0005 y de vuelta a 0006 sin pérdida."""
+    from django.core.management import call_command
+
+    call_command("migrate", "tactics", "0005", verbosity=0)
+    from django.db import connection
+
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_name='tactics_tradeblueprint' AND column_name='position_id'"
+        )
+        assert cursor.fetchone() is None  # la FK murió con el down
+    call_command("migrate", "tactics", "0006", verbosity=0)
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_name='tactics_tradeblueprint' AND column_name='position_id'"
+        )
+        assert cursor.fetchone() is not None  # y resucitó

@@ -97,12 +97,17 @@ def _live_blueprints(for_update: bool = False) -> Any:
 def heat_used() -> Decimal:
     """Riesgo abierto total: capital en riesgo de blueprints vivos.
 
-    Vivos = GENERATED sin order_status cancelado ni rechazado. ponytail: los
-    FILLED retienen su riesgo hasta que el operador cierre o la tesis muera
-    (STALE); si algún día existen lotes reales, mover el conteo a Position.
-    """
+    Vivos = GENERATED sin order_status muerto y SIN salida resuelta
+    (B.2: oco_resolved_at no nulo = lote cerrado = riesgo liberado —
+    el decreto DRY lo computa desde la forma del blueprint, jamás
+    duplicando stop_distance en Position)."""
     return sum(
-        (Decimal(v) for v in _live_blueprints().values_list("capital_at_risk", flat=True)),
+        (
+            Decimal(v)
+            for v in _live_blueprints()
+            .filter(oco_resolved_at__isnull=True)
+            .values_list("capital_at_risk", flat=True)
+        ),
         Decimal("0"),
     )
 
@@ -300,9 +305,9 @@ def generate_blueprint(outcome: VerdictOutcome) -> TradeBlueprint | None:
             live_heat = sum(
                 (
                     Decimal(v)
-                    for v in _live_blueprints(for_update=True).values_list(
-                        "capital_at_risk", flat=True
-                    )
+                    for v in _live_blueprints(for_update=True)
+                    .filter(oco_resolved_at__isnull=True)
+                    .values_list("capital_at_risk", flat=True)
                 ),
                 Decimal("0"),
             )

@@ -107,6 +107,15 @@ class TradeBlueprint(TimeStampedUUIDModel):
     oco_resolved_at = models.DateTimeField(null=True, blank=True)
     exit_price = models.DecimalField(max_digits=12, decimal_places=4, null=True, blank=True)
     exit_kind = models.CharField(max_length=2, null=True, blank=True)  # TP | SL
+    # B.2 — Conciencia de Cartera: el lote real en Position (la materia
+    # actuada). SET_NULL: borrar el lote jamás muere la póliza (la forma).
+    position = models.ForeignKey(
+        "portfolio.Position",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="blueprints",
+    )
 
     class Meta:
         constraints = [

@@ -31,6 +31,7 @@ from apps.broker.alpaca_service import (
 )
 from apps.broker.models import BrokerFillEvent
 from apps.core.models import SystemEvent
+from apps.portfolio.models import Position
 from apps.tactics.models import TradeBlueprint
 
 logger = logging.getLogger(__name__)
@@ -245,6 +246,15 @@ def _reconcile(service: AlpacaService) -> dict[str, int]:
                     oco_pending.append(locked)
                     continue
 
+                # B.2: asimilación retroactiva — FILLED con OCO ya vivo y
+                # sin lote (fills heredados del entorno paper) nace su Position.
+                if (
+                    locked.order_status == TradeBlueprint.OrderStatus.FILLED
+                    and locked.broker_oco_order_id is not None
+                    and locked.position_id is None  # ty: ignore[unresolved-attribute]
+                ):
+                    _assimilate_position(locked)
+
                 if (
                     locked.order_status == TradeBlueprint.OrderStatus.FILLED
                     and locked.broker_oco_order_id is None
@@ -286,7 +296,14 @@ def _reconcile(service: AlpacaService) -> dict[str, int]:
                 locked = TradeBlueprint.objects.select_for_update().get(pk=blueprint.pk)
                 if locked.broker_oco_order_id is None:
                     locked.broker_oco_order_id = oco.id
-                    locked.save(update_fields=["broker_oco_order_id", "updated_at"])
+                    _assimilate_position(locked)
+                    locked.save(
+                        update_fields=[
+                            "broker_oco_order_id",
+                            "position",
+                            "updated_at",
+                        ]
+                    )
                     events.record_event(
                         kind=SystemEvent.Kind.TACTICS,
                         company=locked.outcome.verdict.company,
@@ -318,6 +335,26 @@ def _reconcile(service: AlpacaService) -> dict[str, int]:
             logger.exception("telegram del vigía falló (trabajo preservado)")
 
     return stats
+
+
+def _assimilate_position(locked: TradeBlueprint) -> None:
+    """B.2 — Conciencia de Cartera: el lote nace con el escudo.
+
+    Idempotente por guard del FK: una póliza = un lote, jamás duplicado.
+    Doctrina F4-2 intacta: el fill fraccional DESNUDO jamás asimila (sin
+    OCO no hay lote del sistema — el operador decide su destino)."""
+    if locked.position_id is not None or locked.broker_filled_avg_price is None:  # ty: ignore[unresolved-attribute]
+        return
+    locked.position = Position.objects.create(
+        company=locked.outcome.verdict.company,
+        shares=locked.broker_filled_qty,
+        average_buy_price=locked.broker_filled_avg_price,
+        entry_date=dj_timezone.localdate(),
+        status=Position.Status.ACTIVE,
+    )
+    # El FK se persiste aquí: el guard de _watch_oco puede hacer return
+    # temprano sin save — el lote nace atado a su póliza, jamás en memoria.
+    locked.save(update_fields=["position", "updated_at"])
 
 
 def _watch_oco(
@@ -382,13 +419,16 @@ def _resolve_oco(
     locked.exit_kind = exit_kind
     locked.exit_price = exit_price
     locked.oco_resolved_at = filled_leg.filled_at or dj_timezone.now()
+    if locked.position_id is not None and locked.position.status == Position.Status.ACTIVE:  # ty: ignore[unresolved-attribute]
+        locked.position.status = Position.Status.CLOSED
+        locked.position.save(update_fields=["status", "updated_at"])
     events.record_event(
         kind=SystemEvent.Kind.TACTICS,
         company=locked.outcome.verdict.company,
         message=(
             f"{ticker}: {'📈 SALIDA TP' if exit_kind == 'TP' else '🛑 SALIDA SL'} "
             f"{exit_price} (entrada {entry}, {pnl_pct}) — póliza resuelta en el "
-            "broker. Registro manual en Portfolio (doctrina A.2)."
+            "broker. Lote Position CLOSED (doctrina B.2: cartera autónoma)."
         ),
         payload={
             "ticker": ticker,
