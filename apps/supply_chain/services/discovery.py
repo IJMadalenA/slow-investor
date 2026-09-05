@@ -42,10 +42,12 @@ WEEKLY_TOP_N = 5
 
 # Cerraduras del ciclo (Fase W, firmadas): cap semanal de análisis LLM y
 # deadline interno del FEED para acotar la latencia del ciclo síncrono.
-# Fase X (ampliación firmada): 20 análisis/22 min; DRAIN 10 MAGI (el timeout
-# de n8n se mantiene en 30 min — 22 < 30, margen intacto).
-DISCOVERY_FEED_CAP = 20
-DISCOVERY_CYCLE_DEADLINE_S = 1320
+# Decreto del operador (Bloque C, expansión): 25 análisis/27.5 min con el
+# presupuesto SEPARADO del watchlist (solo extractions origin=discovery
+# cuentan); DRAIN 10 MAGI. El timeout de n8n se mantiene en 30 min — 27.5 < 30,
+# margen mínimo; deadline_hit reanuda la semana siguiente si algo se corta.
+DISCOVERY_FEED_CAP = 25
+DISCOVERY_CYCLE_DEADLINE_S = 1650
 
 # Puntuación determinista (jerarquía, jamás veredicto): centralidad hasta 100,
 
@@ -438,9 +440,10 @@ def feed_graph(
     exclude_ids: set[Any] | None = None,
 ) -> dict[str, Any]:
     """FEED del grafo (Fase W): analiza con LLM los 10-K del universo vigilado
-    que aún no tienen extracción supply-chain. Cerraduras: cap semanal (10
-    extractions/7d) y deadline monotónico. Las empresas creadas por la
-    expansión de ESTA corrida quedan excluidas (anti-fan-out)."""
+    que aún no tienen extracción supply-chain. Cerraduras: cap semanal (25
+    extractions DISCOVERY/7d — separación ontológica: el gasto del watchlist
+    NO cuenta, decreto del operador) y deadline monotónico. Las empresas
+    creadas por la expansión de ESTA corrida quedan excluidas (anti-fan-out)."""
     import time as time_mod
 
     from apps.core.services.universe import active_universe
@@ -448,7 +451,9 @@ def feed_graph(
     from apps.supply_chain.models import Extraction
 
     week_ago = timezone.now() - timedelta(days=7)
-    weekly = Extraction.objects.filter(created_at__gte=week_ago).count()
+    weekly = Extraction.objects.filter(
+        created_at__gte=week_ago, origin=Extraction.Origin.DISCOVERY
+    ).count()
     stats: dict[str, Any] = {
         "analyzed": 0,
         "failed": 0,
@@ -479,7 +484,7 @@ def feed_graph(
             stats["deadline_hit"] = True
             return stats
         try:
-            analyze_company(company.ticker)
+            analyze_company(company.ticker, origin=Extraction.Origin.DISCOVERY)
             stats["analyzed"] += 1
             stats["companies"].append(company.ticker)
         except Exception as exc:

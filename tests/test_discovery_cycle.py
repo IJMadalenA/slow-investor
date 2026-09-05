@@ -42,12 +42,16 @@ def _fake_profile_enrichment(monkeypatch):
 # --- helpers de grafo sintético ------------------------------------------------
 
 
-def _client_company(ticker: str, name: str, sic: str = "3674") -> Company:
+def _client_company(
+    ticker: str, name: str, sic: str = "3674", origin: str = "watchlist"
+) -> Company:
     company = Company.objects.create(ticker=ticker, name=name, sic=sic)
     filing = Filing.objects.create(
         company=company, accession_number=f"000-{ticker}", form_type="10-K"
     )
-    Extraction.objects.create(company=company, filing=filing, model="test-model", status="ok")
+    Extraction.objects.create(
+        company=company, filing=filing, model="test-model", status="ok", origin=origin
+    )
     return company
 
 
@@ -140,23 +144,9 @@ def _watched_company(ticker: str, name: str) -> Company:
     return company
 
 
-@pytest.mark.django_db
-def test_feed_respects_weekly_cap(monkeypatch) -> None:
-    _watched_company("WCH", "Watched Corp")
-    calls: list[str] = []
-
-    monkeypatch.setattr(
-        "apps.supply_chain.services.extract.analyze_company",
-        lambda ticker, **kw: calls.append(ticker),
-    )
-    # Cap semanal agotado: 10 extractions en los últimos 7 días.
-    for i in range(mod.DISCOVERY_FEED_CAP):
-        _client_company(f"CAP{i}", f"Cap Corp {i}")  # 1 extracción cada uno
-
-    stats = mod.feed_graph()
-
-    assert stats["skipped_cap"] is True
-    assert calls == []
+# --- feed: cap semanal, anti-fan-out, deadline ----------------------------------
+# (el cap semanal viejo —cualquier extraction cuenta— evolucionó a la
+# separación ontológica: los dos test de abajo son su sucesión firmada)
 
 
 @pytest.mark.django_db
@@ -192,6 +182,45 @@ def test_feed_deadline_cuts(monkeypatch) -> None:
 
     assert stats["analyzed"] == 0
     assert stats["deadline_hit"] is True
+
+
+# --- separación ontológica de presupuestos (decreto del operador) ---------------
+
+
+@pytest.mark.django_db
+def test_feed_ignores_watchlist_spend(monkeypatch) -> None:
+    """El gasto del watchlist NO consume la cuota del FEED: ignorancia mutua."""
+    _watched_company("WCHW", "Watched Watchlist")
+    for i in range(mod.DISCOVERY_FEED_CAP):
+        _client_company(f"WLS{i}", f"Watchlist Corp {i}", origin="watchlist")
+
+    calls: list[tuple[str, Any]] = []
+    monkeypatch.setattr(
+        "apps.supply_chain.services.extract.analyze_company",
+        lambda ticker, **kw: calls.append((ticker, kw.get("origin"))),
+    )
+    stats = mod.feed_graph()
+
+    assert stats["skipped_cap"] is False
+    assert calls
+    assert all(origin == "discovery" for _, origin in calls)
+
+
+@pytest.mark.django_db
+def test_feed_counts_discovery_spend(monkeypatch) -> None:
+    """SU presupuesto: extractions origin=discovery agotadas → cap corta."""
+    for i in range(mod.DISCOVERY_FEED_CAP):
+        _client_company(f"DSC{i}", f"Discovery Corp {i}", origin="discovery")
+
+    calls: list[str] = []
+    monkeypatch.setattr(
+        "apps.supply_chain.services.extract.analyze_company",
+        lambda ticker, **kw: calls.append(ticker),
+    )
+    stats = mod.feed_graph()
+
+    assert stats["skipped_cap"] is True
+    assert calls == []
 
 
 # --- enqueue needs_data: solo para recién creadas -------------------------------

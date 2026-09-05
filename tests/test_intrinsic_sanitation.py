@@ -225,6 +225,6 @@ def test_sanitize_command_purges_and_keeps(monkeypatch) -> None:
 
 
 def test_amplified_caps() -> None:
-    assert discovery_mod.DISCOVERY_FEED_CAP == 20
-    assert discovery_mod.DISCOVERY_CYCLE_DEADLINE_S == 1320
+    assert discovery_mod.DISCOVERY_FEED_CAP == 25
+    assert discovery_mod.DISCOVERY_CYCLE_DEADLINE_S == 1650
     assert discovery_mod.DISCOVERY_RUN_CAP == 10

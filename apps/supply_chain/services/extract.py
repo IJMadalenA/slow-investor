@@ -301,9 +301,16 @@ def _summarize_risks(risks: RiskAnalysis) -> str:
 
 
 def analyze_company(
-    ticker: str, *, refresh: bool = False, model: str | None = None
+    ticker: str,
+    *,
+    refresh: bool = False,
+    model: str | None = None,
+    origin: str = "watchlist",
 ) -> SupplyChainResult:
     """Analiza el último 10-K/20-F del ticker: 3 llamadas LLM + persistencia.
+
+    origin: qué presupuesto consumió el análisis (watchlist | discovery) —
+    contabilidad separada del cap semanal del FEED (decreto del operador).
 
     Si ya existe una extracción para el mismo filing, devuelve la existente
     con status="cached" (cero llamadas LLM). refresh=True fuerza re-análisis.
@@ -363,6 +370,7 @@ def analyze_company(
         filing=filing,
         model=model,
         status="ok",
+        origin=origin,
         strategic_verdict=verdict.strategic_verdict,
         verdict_rationale=verdict.verdict_rationale,
         raw_response={

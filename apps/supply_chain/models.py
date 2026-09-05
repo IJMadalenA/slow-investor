@@ -6,11 +6,24 @@ from apps.core.models import TimeStampedUUIDModel
 class Extraction(TimeStampedUUIDModel):
     """Un análisis LLM completo (business + risk) de un filing. Cada ejecución crea fila nueva."""
 
+    class Origin(models.TextChoices):
+        WATCHLIST = "watchlist"  # análisis del watchlist vivo (mantenimiento semanal)
+        DISCOVERY = "discovery"  # presupuesto propio del FEED del descubrimiento
+
     company = models.ForeignKey(
         "filings.Company", on_delete=models.CASCADE, related_name="supply_extractions"
     )
     filing = models.ForeignKey(
         "filings.Filing", on_delete=models.CASCADE, related_name="supply_extractions"
+    )
+    # Separación ontológica de presupuestos (decreto del operador): el FEED del
+    # descubrimiento gasta SU cuota exclusiva y es contablemente ciego al gasto
+    # del watchlist — la ignorancia mutua evita que un proceso estrangule al otro.
+    origin = models.CharField(
+        max_length=16,
+        choices=Origin.choices,
+        default=Origin.WATCHLIST,
+        db_index=True,
     )
     model = models.CharField(max_length=64)
     status = models.CharField(max_length=16, default="ok")
