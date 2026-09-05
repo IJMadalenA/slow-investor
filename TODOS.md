@@ -2827,3 +2827,10 @@ Tests nuevos: 5 (orphan-cancel, dedup entre corridas, agregado de batch, orden a
 - **Evolución doctrinal 0007**: `tactics_sl_below_tp` reemplaza `tactics_sl_below_entry`; muere `tp_respects_fair_value` — las leyes de planificación vivían en la DB; ahora las leyes vivas son la Ley 3 del sizing (generación) y el trinquete (vida). Smoke: 7 evaluados, 0 avanzados (el trinquete duerme hasta su suba).
 - **Workflow 13** (`fl9afWqwLJlWeaZA`): sábado 06:00 → POST /broker/trailing, errorWorkflow casa, publicado, exec manual SUCCESS (390).
 - Suite: **1434 passed**. Gates ×3 limpios.
+
+### Juicio Final — Nivel 4 (2026-09-05)
+- **V1 decretado (b)**: el DCF es el muro de la ENTRADA (Tribunal + descuento ≥15%); el escudo táctico gobierna la salida — TP sin clamp, las ganancias se dejan correr hasta que el trinquete dictamine el fin de la tendencia. Sin cambios de código (doctrina confirmada).
+- **L4-1**: guard anti-tormenta 429 — un 429 en cualquier operación aborta la corrida ENTERA (los cancels fallidos jamás desnudan: escudos vivos) con evento dedup; el submit en 429 falla sin quemar el retry (auto-penalización prohibida). El diferido del ciclo siguiente cura.
+- **L4-2**: auto-re-escudo del Vigía — OCO huérfano re-emitido en fase 3.5 con sl/tp vigentes y cid versionado por cadena (`:oco:{old}`); delata (SIN ESCUDO) y cura (🔒 RE-ESCUDO) en el mismo pase; rollback de huérfano bajo carrera; fallo → error dedup + reintento el próximo ciclo. La desnudez permanente ya no existe: se delata y se cura en ≤15 min.
+- **Nota Arquitectónica Post-4-meses (decreto)**: siguiente gran iteración = **Portfolio Volatility Targeting** — transición del dimensionamiento individual aislado a un modelo de volatilidad dirigida de cartera donde la matriz de covarianza dictará el peso relativo de posiciones conservadoras frente a agresivas. El riesgo es un problema de cartera (correlación de activos), no de islas.
+- Suite: **1438 passed**. Gates ×3 limpios. Smoke: trailing 7 evaluados, vigía 104 sync con re_shielded armado.
