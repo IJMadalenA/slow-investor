@@ -477,26 +477,39 @@ def dashboard(request: HttpRequest) -> HttpResponse:
 
     # Espejo Alpaca (A.2+): operaciones del sistema en el dashboard. Best-
     # effort — el broker caído no tumba el PANORAMA (panel "indisponible").
+    # Una sola construcción del cliente (L2): espejo + cuenta comparten svc.
     mirror: dict[str, Any] | None = None
     mirror_state = "warn"
     mirror_pl_total: Any = None
     try:
         from decimal import Decimal
 
+        from apps.broker.alpaca_service import AlpacaService
         from apps.broker.services.mirror import run_mirror
 
-        mirror = run_mirror()
-        mirror_state = "ok"
-        pl_values = [
-            row["unrealized_pl"]
-            for row in [*mirror["positions"], *mirror["unknown"]]
-            if row["unrealized_pl"] is not None
-        ]
-        if mirror["total"]:
-            mirror_pl_total = sum(pl_values, start=Decimal("0"))
+        _svc = AlpacaService()
+        try:
+            try:
+                mirror = run_mirror(service=_svc)
+                mirror_state = "ok"
+                pl_values = [
+                    row["unrealized_pl"]
+                    for row in [*mirror["positions"], *mirror["unknown"]]
+                    if row["unrealized_pl"] is not None
+                ]
+                if mirror["total"]:
+                    mirror_pl_total = sum(pl_values, start=Decimal("0"))
+            except Exception:
+                logger.exception("espejo Alpaca indisponible para el PANORAMA")
+            try:
+                account = _svc.get_account()
+            except Exception:
+                logger.exception("cuenta Alpaca indisponible para el PANORAMA")
+        finally:
+            _svc.close()
 
     except Exception:
-        logger.exception("espejo Alpaca indisponible para el PANORAMA")
+        logger.exception("cliente Alpaca indisponible para el PANORAMA")
 
     # Tesoro Real (B.1): equity/cash/buying_power en la meta del espejo.
     # Bloque independiente: la ceguera del bróker no colapsa el panel.

@@ -29,6 +29,13 @@ def run_mirror(service: AlpacaService | None = None) -> dict[str, Any]:
       sin resolver).
     """
     svc = service or AlpacaService()
+    try:
+        return _snapshot(svc)
+    finally:
+        svc.close()
+
+
+def _snapshot(svc: AlpacaService) -> dict[str, Any]:
     positions: dict[str, dict[str, Any]] = {p["symbol"]: p for p in svc.get_positions()}
 
     grouped: dict[str, dict[str, Any]] = {}

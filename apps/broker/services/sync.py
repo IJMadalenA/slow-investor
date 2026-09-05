@@ -52,7 +52,14 @@ def _record_missing_order(blueprint: TradeBlueprint) -> bool:
 
 def run_sync(service: AlpacaService | None = None) -> dict[str, int]:
     """Reconciliación idempotente con el broker. Devuelve stats del run."""
-    service = service or AlpacaService()
+    svc = service or AlpacaService()
+    try:
+        return _reconcile(svc)
+    finally:
+        svc.close()
+
+
+def _reconcile(service: AlpacaService) -> dict[str, int]:
     stats: dict[str, int] = {
         "synced": 0,
         "filled": 0,

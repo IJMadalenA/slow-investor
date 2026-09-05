@@ -55,6 +55,7 @@ class FakeTradingClient:
         self.activities: list[dict] = []
         self.positions: list[SimpleNamespace] = []
         self.account: SimpleNamespace | dict | None = None
+        self._session: SimpleNamespace | None = None
         self._by_cid: dict[str, SimpleNamespace] = {}
 
     def submit_order(self, order_data):
@@ -1557,3 +1558,36 @@ def test_run_heartbeat_db_locked_propagates_and_500(db, monkeypatch) -> None:
     ):
         response = Client().post("/api/v1/broker/heartbeat")
     assert response.status_code == 500
+
+
+# --- Hardening L2: higiene de I/O y snapshot único -----------------------------
+
+
+@PAPER_ENV
+def test_service_close_closes_session_idempotent(db, monkeypatch) -> None:
+    """close() cierra la _session del cliente una sola vez; el fake sin
+    _session es no-op (el seam de tests permanece intacto)."""
+    fake = _inject_fake_client(monkeypatch)
+    closed: list[int] = []
+    fake._session = SimpleNamespace(close=lambda: closed.append(1))
+    svc = AlpacaService()
+    svc.close()
+    assert closed == [1]
+    svc.close()
+    assert closed == [1, 1]  # Session.close() ya es idempotente: repetir es inofensivo
+
+
+@PAPER_ENV
+def test_run_sync_closes_service_session(db, monkeypatch) -> None:
+    """El Vigía libera la sesión del broker aunque el sync crashee."""
+    fake = _inject_fake_client(monkeypatch)
+    closed: list[int] = []
+    fake._session = SimpleNamespace(close=lambda: closed.append(1))
+
+    call_command("sync_alpaca")
+    assert closed == [1]
+
+    with patch("apps.broker.services.sync._reconcile", side_effect=RuntimeError("caos")):
+        with pytest.raises(RuntimeError):
+            call_command("sync_alpaca")
+    assert closed == [1, 1]  # cerró incluso con la corrida muerta

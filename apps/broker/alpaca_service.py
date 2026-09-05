@@ -257,6 +257,13 @@ class AlpacaService:
             "last_equity": _account_money("last_equity", account.last_equity),
         }
 
+    def close(self) -> None:
+        """Higiene I/O (L2): cierra la sesión del cliente subyacente.
+        Idempotente; el fake de tests no tiene _session → no-op."""
+        session = getattr(self._client, "_session", None)
+        if session is not None:
+            session.close()
+
     def cancel_order(self, order_id: uuid.UUID) -> None:
         """Cancela una orden huérfana (rollback distribuido: la póliza local
         murió tras el submit — la orden no puede quedar viva sin dueño)."""

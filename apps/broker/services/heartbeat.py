@@ -9,9 +9,9 @@ vida del servidor; el silencio (o el crash → errorWorkflow) delata la muerte.
 from __future__ import annotations
 
 import logging
-from decimal import Decimal
 from typing import Any
 
+from django.db.models import Count, Q
 from django.utils import timezone as dj_timezone
 
 from apps.broker.alpaca_service import AlpacaService
@@ -29,25 +29,44 @@ def run_heartbeat(service: AlpacaService | None = None) -> dict[str, Any]:
     silencio: mensaje ausente O crash alertado = servidor muerto.
     """
     svc = service or AlpacaService()
+    try:
+        return _probe(svc)
+    finally:
+        svc.close()
+
+
+def _probe(svc: AlpacaService) -> dict[str, Any]:
+    """Lectura pura: un statement de agregación condicional para los 3
+    conteos de póliza (snapshot internamente consistente — el skew entre
+    statements que un fill en vuelo podría causar queda eliminado)."""
     account = svc.get_account()
 
     today = dj_timezone.localdate()
-    live_policies = (
-        TradeBlueprint.objects.filter(broker_order_id__isnull=False)
-        .exclude(
-            order_status__in=[
-                TradeBlueprint.OrderStatus.CANCELLED,
-                TradeBlueprint.OrderStatus.REJECTED,
-            ]
-        )
-        .count()
+    counts = TradeBlueprint.objects.filter(broker_order_id__isnull=False).aggregate(
+        live=Count(
+            "id",
+            filter=~Q(
+                order_status__in=[
+                    TradeBlueprint.OrderStatus.CANCELLED,
+                    TradeBlueprint.OrderStatus.REJECTED,
+                ]
+            ),
+        ),
+        filled_open=Count(
+            "id",
+            filter=Q(
+                order_status=TradeBlueprint.OrderStatus.FILLED,
+                oco_resolved_at__isnull=True,
+            ),
+        ),
+        ocos_alive=Count(
+            "id",
+            filter=Q(broker_oco_order_id__isnull=False, oco_resolved_at__isnull=True),
+        ),
     )
-    filled_open = TradeBlueprint.objects.filter(
-        order_status=TradeBlueprint.OrderStatus.FILLED, oco_resolved_at__isnull=True
-    ).count()
-    ocos_alive = TradeBlueprint.objects.filter(
-        broker_oco_order_id__isnull=False, oco_resolved_at__isnull=True
-    ).count()
+    live_policies = counts["live"]
+    filled_open = counts["filled_open"]
+    ocos_alive = counts["ocos_alive"]
     fills_today = BrokerFillEvent.objects.filter(created_at__date=today).count()
 
     stats: dict[str, Any] = {
