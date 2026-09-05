@@ -3063,6 +3063,7 @@ def test_broker_emit_endpoint_places_orders_and_returns_stats(db, monkeypatch) -
     """El 08 encadena la emisión: endpoint comparte el command con el CLI."""
     from django.test import Client
 
+    monkeypatch.setattr("apps.core.api_orchestration.send_telegram_alert", lambda text: True)
     _blueprint_row()
     _inject_fake_client(monkeypatch)
 

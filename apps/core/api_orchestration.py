@@ -32,14 +32,9 @@ def _notify(text: str) -> None:
     """Digest Telegram best-effort: jamás tumba una corrida exitosa.
 
     El trabajo ya está hecho y persistido; el fallo de notificación se
-    registra y sigue (review entrega orquestador). Import tardío: el stub
-    autouse _no_telegram parchea el módulo por test — un import a nivel de
-    módulo capturaría la función real antes del stub y rompería la
-    hermeticidad (lección del endpoint emit).
+    registra y sigue (review entrega orquestador).
     """
     try:
-        from apps.core.services.alerts import send_telegram_alert
-
         send_telegram_alert(text)
     except Exception:  # pragma: no cover - send_telegram_alert no lanza hoy
         logger.exception("digest Telegram falló (trabajo preservado)")
