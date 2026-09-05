@@ -2806,3 +2806,9 @@ Tests nuevos: 5 (orphan-cancel, dedup entre corridas, agregado de batch, orden a
 - **Auto-reparación probada**: fill sin avg_price → OCO nace (qty es verdad), lote espera jamás inventado; el ciclo siguiente con precio reportado asimila solo.
 - **B4-2 (decretado)**: colisión con lote manual ACTIVE del mismo ticker → asimilación procede + evento dedup `CARTERA:colision:{ticker}` (caps podrían duplicar; decide el operador). Test: 2 lotes coexisten, 1 sola advertencia.
 - Suite: **1406 passed**. Gates ×3 limpios.
+
+### Ronda 6 — Auditoría del ciclo post-B.2 (2026-09-05)
+- **R6-1 erradicado**: el espejo agrupaba TODOS los FILLED incluidos los resueltos → la primera salida real delataría "SIN POSICIÓN" en falso para siempre. Ahora: resuelta = historia con su evento inmutable (filtro `oco_resolved_at__isnull=True` + test).
+- **Cobertura simétrica**: latido no cierra servicio inyectado (test) + `finally` del latido libera la sesión incluso al morir (assert en test de propagación).
+- **Verificado limpio**: radio de `_live_blueprints` (solo heat ×2), extinción idempotente, advertencia de colisión con dedup por ticker (el caso "operador registra manual DESPUÉS" es responsabilidad del operador por decreto — anotado), reconciliación actualiza avg_price en cada corrida (base de la auto-reparación), dashboard degradación anidada.
+- Suite: **1408 passed**. Gates ×3 limpios.
