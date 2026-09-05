@@ -19,6 +19,61 @@ ATR_PERIOD = 14
 ATR_MULTIPLE = Decimal("2.00")  # SL = entrada - 2xATR
 RR_MIN = Decimal("1.5")  # asimetría mínima exigida
 PORTFOLIO_HEAT_MAX_PCT = Decimal("6.00")  # calor máximo de cartera (ruina sistémica)
+
+# --- B.3: Sizing Aristocrático — buckets doctrinales congelados (RFC 2026-09) ---
+# Funciones continuas JAMÁS: buckets deterministas, auditables, mutables solo
+# por decreto (cambiar 3 constantes en 2027 = cambiar 3 líneas de este bloque).
+RISK_FLOOR = Decimal("0.50")  # dosis mínima: SPECULATIVE contracorriente
+RISK_CEIL = Decimal("2.00")  # dosis máxima: STRONG con foso y tendencia
+RISK_BASE_BY_LEVEL = {
+    "STRONG_BUY": Decimal("1.50"),
+    "BUY": Decimal("1.00"),
+    "SPECULATIVE_BUY": Decimal("0.50"),
+}
+# descuento DCF (brecha fair_value↔entry sobre fair_value): ≥umbral → mult
+MARGIN_BUCKETS = [
+    (Decimal("40"), Decimal("1.25")),
+    (Decimal("25"), Decimal("1.10")),
+    (Decimal("15"), Decimal("1.00")),
+    (Decimal("0"), Decimal("0.90")),
+]
+# momentum 20d: >15 confirmado; 0..15 neutro; <0 contracorriente; None → 1.00
+MOMENTUM_STRONG = (Decimal("15"), Decimal("1.20"))
+MOMENTUM_NEUTRAL = (Decimal("0"), Decimal("1.00"))
+MOMENTUM_COUNTER = Decimal("0.85")
+MOMENTUM_UNKNOWN = Decimal("1.00")
+
+
+def _margin_mult(discount_pct: Decimal) -> Decimal:
+    for threshold, mult in MARGIN_BUCKETS:
+        if discount_pct >= threshold:
+            return mult
+    return MARGIN_BUCKETS[-1][1]
+
+
+def _momentum_mult(momentum_r20: float | None) -> Decimal:
+    if momentum_r20 is None:
+        return MOMENTUM_UNKNOWN
+    if momentum_r20 > float(MOMENTUM_STRONG[0]):
+        return MOMENTUM_STRONG[1]
+    if momentum_r20 >= float(MOMENTUM_NEUTRAL[0]):
+        return MOMENTUM_NEUTRAL[1]
+    return MOMENTUM_COUNTER
+
+
+def dynamic_risk_pct(level: str, discount_pct: Decimal, momentum_r20: float | None) -> Decimal:
+    """Dosis aristocrática: base por nivel × margen DCF × momentum, con un
+    único clamp [0.5, 2.0]. El heat 6% global manda por encima (ley 6 de
+    size_position): el aristócrata obedece el presupuesto de cartera.
+    Nivel desconocido → dosis SPECULATIVE (conservación por defecto)."""
+    base = RISK_BASE_BY_LEVEL.get(level, RISK_BASE_BY_LEVEL["SPECULATIVE_BUY"])
+    risk = base * _margin_mult(discount_pct) * _momentum_mult(momentum_r20)
+    # clamp primero, quantize después: la multiplicación Decimal acumula
+    # escala (1.00×1.10=1.1000) — la dosis vive a 2dp (1bp de granularidad)
+    # y jamás viola max_digits del campo persistido.
+    return min(max(risk, RISK_FLOOR), RISK_CEIL).quantize(Decimal("0.01"))
+
+
 _SCALE = Decimal(10_000)  # granularidad máxima de los campos monetarios (4dp)
 
 

@@ -12,10 +12,12 @@ import uuid
 from datetime import timedelta
 from decimal import Decimal
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import patch
 
 import httpx
 import pytest
+from alpaca.common.exceptions import APIError
 from alpaca.trading.enums import OrderStatus
 from django.core.exceptions import ImproperlyConfigured
 from django.core.management import call_command
@@ -54,7 +56,15 @@ class FakeTradingClient:
         self.orders: dict[uuid.UUID, SimpleNamespace] = {}
         self.activities: list[dict] = []
         self.positions: list[SimpleNamespace] = []
-        self.account: SimpleNamespace | dict | None = None
+        # cuenta por defecto: el Tesoro es real en emit/heartbeat (B.1/B.3) —
+        # los tests que necesitan valores específicos la sobreescriben.
+        # cuenta por defecto (B.1/B.3 la leen); SimpleNamespace | dict para overrides
+        self.account: Any = SimpleNamespace(
+            equity="100000.00",
+            cash="100000.00",
+            buying_power="200000.00",
+            last_equity="100000.00",
+        )
         self._session: SimpleNamespace | None = None
         self._by_cid: dict[str, SimpleNamespace] = {}
 
@@ -83,8 +93,6 @@ class FakeTradingClient:
         return list(self.positions)
 
     def get_account(self):
-        if self.account is None:
-            raise RuntimeError("sin cuenta en el fake")
         return self.account
 
     def cancel_order_by_id(self, order_id):
@@ -266,7 +274,10 @@ def test_emit_orders_submits_limit_with_frozen_tif(db, monkeypatch) -> None:
 
     resting.refresh_from_db()
     assert resting.order_status == "PLACED"
-    assert resting.broker_order_id == fake.responses[0].id
+    # B.3: la aristocracia de emisión — GENERATED (prioridad máxima) primero
+    generated.refresh_from_db()
+    assert generated.broker_order_id == fake.responses[0].id
+    assert resting.broker_order_id == fake.responses[1].id
     assert resting.client_order_id == client_order_id(resting.pk)
     assert resting.broker_status == "pending_new"
     assert resting.submitted_at is not None
@@ -1930,3 +1941,349 @@ def test_run_heartbeat_never_closes_injected_service(db, monkeypatch) -> None:
 
     run_heartbeat(service=svc)
     assert closed == []
+
+
+# --- B.3: Canibalismo Táctico (ordo amoris del sacrificio) ---------------------
+
+
+def _trap(
+    ticker: str,
+    level: str = "BUY",
+    limit: str = "40.0000",
+    thesis: str = "VIGENTE",
+    shares: int = 14,
+    close: str | None = None,
+) -> TradeBlueprint:
+    """Trampa RESTING viva en el broker (pool de sacrificio). level/tesis/
+    limit parametrizables para la jerarquía; `close` siembra precio diario."""
+    from apps.market.models import DailyPrice
+
+    bp = _blueprint_row(ticker=ticker)
+    TribunalVerdict.objects.filter(pk=bp.outcome.verdict_id).update(verdict=level)
+    VerdictOutcome.objects.filter(pk=bp.outcome_id).update(  # ty: ignore[unresolved-attribute]
+        thesis_state=thesis
+    )
+    TradeBlueprint.objects.filter(pk=bp.pk).update(
+        shares=Decimal(shares),
+        limit_price=Decimal(limit),
+        position_value=Decimal(shares) * Decimal(limit),
+        broker_order_id=uuid.uuid4(),
+        order_status="PLACED",
+        broker_status="pending_new",
+        entry_tif="GTC",
+    )
+    if close is not None:
+        DailyPrice.objects.create(
+            company_id=bp.outcome.verdict.company_id,
+            trade_date=dj_timezone.localdate(),
+            close=float(close),
+        )
+    bp.refresh_from_db()
+    return bp
+
+
+def _poor_liquidity(monkeypatch, buying_power: str):
+    fake = _inject_fake_client(monkeypatch)
+    fake.account = SimpleNamespace(
+        equity="1000.00", cash="1000.00", buying_power=buying_power, last_equity="1000.00"
+    )
+    return fake
+
+
+@PAPER_ENV
+def test_sacrifice_hierarchy_dead_thesis_first(db, monkeypatch) -> None:
+    """0º tesis muerta (la verdad manda sobre el nivel), 1º peor veredicto,
+    2º mayor distancia precio↔LIMIT. (c) jamás muere si no hace falta."""
+    a = _trap("AAA", level="STRONG_BUY", thesis="INVALIDADA", close="50.00")  # muerta lejos
+    b = _trap("BBB", level="SPECULATIVE_BUY", thesis="VIGENTE", close="50.00")  # SPEC lejos
+    c = _trap("CCC", level="BUY", thesis="VIGENTE", close="40.50")  # BUY a punto de cazar
+
+    _poor_liquidity(monkeypatch, buying_power="50.00")
+    generated = _blueprint_row(status=TradeBlueprint.Status.GENERATED)
+    # need 1170 → déficit 1120: muere AAA (tesis muerta) + BBB (SPEC) —
+    # exactamente 2 víctimas; (c) BUY cercana sobrevive (sacrificio mínimo)
+    TradeBlueprint.objects.filter(pk=generated.pk).update(
+        shares=29, position_value=Decimal("1170.00")
+    )
+    generated.refresh_from_db()
+
+    call_command("emit_orders")
+
+    fake = _inject_fake_client(monkeypatch)
+    a.refresh_from_db()
+    b.refresh_from_db()
+    c.refresh_from_db()
+    assert a.order_status == "CANCELLED"  # tesis muerta: primera en morir
+    assert b.order_status == "CANCELLED"  # SPEC: segunda
+    assert c.order_status == "PLACED"  # BUY cercana: jamás muere sin necesidad
+    assert SystemEvent.objects.filter(dedup_key__startswith="CANNIBAL:").count() == 2
+
+
+@PAPER_ENV
+def test_cannibalism_minimum_sacrifice(db, monkeypatch) -> None:
+    """Déficit 510, víctima gorda de 150 (14×... no: 14 shares × 40 = 560...): con
+    UNA víctima basta, la segunda vive — jamás más de lo necesario."""
+    fat = _trap("FAT", level="SPECULATIVE_BUY", limit="40.0000", shares=40)  # 1600
+    slim = _trap("SLM", level="BUY", limit="40.0000", shares=1)  # 40
+    _poor_liquidity(monkeypatch, buying_power="100.00")
+    generated = _blueprint_row(status=TradeBlueprint.Status.GENERATED)  # need 560
+
+    call_command("emit_orders")
+
+    fat.refresh_from_db()
+    slim.refresh_from_db()
+    assert fat.order_status == "CANCELLED"  # una sola víctima cubre el déficit
+    assert slim.order_status == "PLACED"  # la menor convicción restante vive
+    assert SystemEvent.objects.filter(dedup_key__startswith="CANNIBAL:").count() == 1
+
+
+@PAPER_ENV
+def test_no_deficit_zero_cannibalism(db, monkeypatch) -> None:
+    """Liquidez holgada: cero cancels, cero eventos de sacrificio."""
+    _trap("AAA")
+    _poor_liquidity(monkeypatch, buying_power="200000.00")
+
+    fake = _poor_liquidity(monkeypatch, buying_power="200000.00")
+
+    call_command("emit_orders")
+
+    assert fake.canceled == []
+    assert SystemEvent.objects.filter(dedup_key__startswith="CANNIBAL:").count() == 0
+
+
+@PAPER_ENV
+def test_scarcity_structural_defers_emission(db, monkeypatch) -> None:
+    """Pool insuficiente: muertes insuficientes → evento ESCASEZ (dedup
+    diario), póliza queda GENERATED y reintenta el próximo ciclo."""
+    _trap("AAA", level="SPECULATIVE_BUY", shares=2)  # libera 80 < déficit 510
+    _poor_liquidity(monkeypatch, buying_power="50.00")
+    generated = _blueprint_row(status=TradeBlueprint.Status.GENERATED)
+
+    call_command("emit_orders")
+
+    generated.refresh_from_db()
+    assert generated.order_status is None  # no emitida: diferida
+    scarcity = SystemEvent.objects.filter(message__icontains="ESCASEZ")
+    assert scarcity.count() == 1
+    call_command("emit_orders")
+    assert scarcity.count() == 1  # dedup diario: una sola voz
+
+
+@PAPER_ENV
+def test_cannibalize_tolerates_cancel_404(db, monkeypatch) -> None:
+    """Cancel 404 (ya muerta en el broker): el sacrificio continúa y la
+    re-marca local procede — idempotencia de la purga."""
+    victim = _trap("AAA")
+    _poor_liquidity(monkeypatch, buying_power="50.00")
+    generated = _blueprint_row(status=TradeBlueprint.Status.GENERATED)
+
+    fake = _poor_liquidity(monkeypatch, buying_power="50.00")
+
+    def gone(order_id):
+        raise APIError('{"code": 404, "message": "order not found"}')
+
+    fake.cancel_order_by_id = gone
+
+    call_command("emit_orders")
+
+    victim.refresh_from_db()
+    assert victim.order_status == "CANCELLED"  # ya muerta: re-marcada localmente
+    assert SystemEvent.objects.filter(dedup_key__startswith="CANNIBAL:").count() == 1
+
+
+@PAPER_ENV
+def test_ledger_single_account_read(db, monkeypatch) -> None:
+    """§3 RFC: UNA sola lectura real del Tesoro por corrida — cancels suman
+    local, submits restan local; cero re-polls del buying power."""
+    _trap("AAA")
+    generated_a = _blueprint_row(status=TradeBlueprint.Status.GENERATED, ticker="BRK2")
+    generated_b = _blueprint_row(status=TradeBlueprint.Status.GENERATED, ticker="BRK3")
+    _poor_liquidity(monkeypatch, buying_power="50.00")
+
+    calls: list[int] = []
+    fake = _inject_fake_client(monkeypatch)
+    real = fake.get_account
+
+    def counted():
+        calls.append(1)
+        return real()
+
+    fake.get_account = counted  # ty: ignore[invalid-assignment]
+
+    call_command("emit_orders")
+
+    assert len(calls) == 1  # una lectura; el resto es aritmética local
+    generated_a.refresh_from_db()
+    generated_b.refresh_from_db()
+    assert generated_a.order_status == "PLACED"
+    assert generated_b.order_status == "PLACED"
+
+
+@PAPER_ENV
+def test_submit_failure_after_sacrifice_deferred_pure(db, monkeypatch) -> None:
+    """Decreto: sin resurrección. El submit falla tras el sacrificio → las
+    víctimas quedan muertas (CANCELLED), la pérdida se delata, y el ciclo
+    siguiente emite con la liquidez liberada (diferido puro)."""
+    victim = _trap("AAA")
+    fake = _poor_liquidity(monkeypatch, buying_power="50.00")
+    generated = _blueprint_row(status=TradeBlueprint.Status.GENERATED)
+
+    real_submit = AlpacaService.submit_order
+    attempts = {"n": 0}
+
+    def flaky(self, bp):
+        attempts["n"] += 1
+        if attempts["n"] == 1:
+            raise RuntimeError("broker sin aire")
+        return real_submit(self, bp)
+
+    monkeypatch.setattr(AlpacaService, "submit_order", flaky)
+    call_command("emit_orders")
+
+    victim.refresh_from_db()
+    generated.refresh_from_db()
+    assert victim.order_status == "CANCELLED"  # muerta por decreto: jamás :can2
+    assert generated.order_status is None  # GENERATED viva para el próximo ciclo
+    lost = SystemEvent.objects.filter(message__icontains="quedan muertas por decreto")
+    assert lost.count() == 1
+
+    # el broker libera el buying power (realidad del cancel) y el ciclo
+    # siguiente emite con él — la compensación natural del diferido
+    fake.account.buying_power = "660.00"
+    call_command("emit_orders")
+
+    generated.refresh_from_db()
+    assert generated.order_status == "PLACED"  # emitida con la liquidez liberada
+
+
+@PAPER_ENV
+def test_DEBUG_sacrifice_trace(db, monkeypatch) -> None:
+    a = _trap("AAA", level="STRONG_BUY", thesis="INVALIDADA", close="50.00")
+    b = _trap("BBB", level="SPECULATIVE_BUY", thesis="VIGENTE", close="50.00")
+    c = _trap("CCC", level="BUY", thesis="VIGENTE", close="40.50")
+    fake = _poor_liquidity(monkeypatch, buying_power="50.00")
+    generated = _blueprint_row(status=TradeBlueprint.Status.GENERATED)
+    from importlib import import_module
+
+    cmd_obj = import_module("apps.broker.management.commands.emit_orders").Command()
+    svc = AlpacaService()
+    rank = cmd_obj._sacrifice_rank(a)
+    print("RANK:", rank)
+    pool = TradeBlueprint.objects.filter(
+        status=TradeBlueprint.Status.RESTING, broker_order_id__isnull=False
+    )
+    print(
+        "POOL:",
+        list(pool.values_list("ticker__ticker" if False else "pk", flat=True)),
+        [p.outcome.verdict.company.ticker for p in pool],
+    )
+    acct = svc.get_account()
+    print("ACCOUNT:", acct)
+    print("NEED:", generated.position_value, "LIQ:", acct["buying_power"])
+    from apps.market.services.prices import latest_price
+
+    print("PRICE AAA:", latest_price("AAA"))
+    import contextlib
+    import io
+
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        call_command("emit_orders")
+    print("EMIT OUT:", out.getvalue())
+    a.refresh_from_db()
+    a.refresh_from_db()
+    b.refresh_from_db()
+    c.refresh_from_db()
+    print("AAA AFTER:", a.order_status, a.broker_status)
+    print("BBB AFTER:", b.order_status, "| CCC AFTER:", c.order_status)
+    print("CANNIBAL EVENTS:", SystemEvent.objects.filter(dedup_key__startswith="CANNIBAL:").count())
+    print(
+        "ERRORS:",
+        list(SystemEvent.objects.filter(kind="error").values_list("message", flat=True)[:4]),
+    )
+
+
+# --- R7-1: purga de órdenes GTC zombis en el circuito STALE ---------------------
+
+
+@PAPER_ENV
+def test_stale_cancels_zombie_gtc_order(db, monkeypatch) -> None:
+    """Tesis muerta con orden GTC viva = capital retenido sin justificación:
+    el engine cancela en el broker (cancel-then-mark) y re-marca CANCELLED."""
+    from apps.tactics.services.blueprint import run_blueprint_engine
+
+    bp = _blueprint_row()  # RESTING, veredicto BUY
+    fake = _inject_fake_client(monkeypatch)
+    call_command("emit_orders")
+    bp.refresh_from_db()
+    assert bp.broker_order_id is not None
+
+    # la tesis muere con la orden aún viva en el broker (zombi)
+    VerdictOutcome.objects.filter(pk=bp.outcome_id).update(  # ty: ignore[unresolved-attribute]
+        thesis_state="INVALIDADA"
+    )
+    stats = run_blueprint_engine(service=AlpacaService())
+
+    bp.refresh_from_db()
+    assert stats["zombies"] == 1
+    assert bp.status == "STALE"
+    assert bp.order_status == "CANCELLED"
+    assert bp.broker_status == "cancelled:stale"
+    assert fake.canceled == [bp.broker_order_id]
+    latest = SystemEvent.objects.order_by("-created_at").first()
+    assert latest is not None
+    assert "zombi" in latest.message
+
+
+@PAPER_ENV
+def test_stale_without_order_touches_no_network(db, monkeypatch) -> None:
+    """Póliza sin orden en el broker: STALE puro, cero red, cero cancels."""
+    from apps.tactics.services.blueprint import run_blueprint_engine
+
+    bp = _blueprint_row()  # RESTING sin broker_order_id
+    fake = _inject_fake_client(monkeypatch)
+    VerdictOutcome.objects.filter(pk=bp.outcome_id).update(  # ty: ignore[unresolved-attribute]
+        thesis_state="VENCIDA"
+    )
+
+    stats = run_blueprint_engine(service=AlpacaService())
+
+    bp.refresh_from_db()
+    assert stats["zombies"] == 0
+    assert bp.status == "STALE"
+    assert fake.canceled == []
+
+
+@PAPER_ENV
+def test_stale_zombie_survives_broker_crash_and_retries(db, monkeypatch) -> None:
+    """Broker caído: el zombi NO se marca STALE (queda para reintento), el
+    fallo se delata, y el run siguiente completa la purga (self-healing)."""
+    from apps.tactics.services.blueprint import run_blueprint_engine
+
+    bp = _blueprint_row()
+    fake = _inject_fake_client(monkeypatch)
+    call_command("emit_orders")
+    bp.refresh_from_db()
+    VerdictOutcome.objects.filter(pk=bp.outcome_id).update(  # ty: ignore[unresolved-attribute]
+        thesis_state="INVALIDADA"
+    )
+
+    real_cancel = fake.cancel_order_by_id
+    purge = {"n": 0}
+
+    def down(order_id):
+        purge["n"] += 1
+        if purge["n"] == 1:
+            raise RuntimeError("broker caído")
+        return real_cancel(order_id)
+
+    fake.cancel_order_by_id = down  # ty: ignore[invalid-assignment]
+    run_blueprint_engine(service=AlpacaService())
+    bp.refresh_from_db()
+    assert bp.status == "RESTING"  # jamás STALE sin la orden muerta
+    assert SystemEvent.objects.filter(message__icontains="stale_cancel_zombie").exists()
+
+    run_blueprint_engine(service=AlpacaService())  # el broker respira
+    bp.refresh_from_db()
+    assert bp.status == "STALE"
+    assert fake.canceled == [bp.broker_order_id]

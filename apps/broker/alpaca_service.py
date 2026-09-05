@@ -27,6 +27,7 @@ from decimal import ROUND_DOWN, ROUND_UP, Decimal, InvalidOperation
 from typing import Any
 
 import httpx
+from alpaca.common.exceptions import APIError
 from alpaca.trading.client import TradingClient
 from alpaca.trading.enums import OrderClass, OrderSide, QueryOrderStatus, TimeInForce
 from alpaca.trading.models import Order
@@ -265,9 +266,15 @@ class AlpacaService:
             session.close()
 
     def cancel_order(self, order_id: uuid.UUID) -> None:
-        """Cancela una orden huérfana (rollback distribuido: la póliza local
-        murió tras el submit — la orden no puede quedar viva sin dueño)."""
-        self._client.cancel_order_by_id(order_id)
+        """Cancela una orden (huérfana B2, sacrificio B.3, zombi R7-1).
+        Tolerante a 404: ya muerta en el broker = idempotencia de la purga —
+        la re-marca local es la única acción pendiente."""
+        try:
+            self._client.cancel_order_by_id(order_id)
+        except APIError as exc:
+            if 404 in (getattr(exc, "code", None), getattr(exc, "status_code", None)):
+                return
+            raise
 
     def get_trade_activities(self, after: datetime | None = None) -> list[dict[str, Any]]:
         """Fills reales (activity_type=fill) del endpoint /v2/account/activities.

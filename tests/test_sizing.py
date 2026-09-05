@@ -197,3 +197,65 @@ def test_rounded_atr_is_honored_as_given() -> None:
     )
     assert result.abort_reason is None
     assert result.sl_price == Decimal("97.5310")
+
+
+# --- B.3: Sizing Aristocrático — buckets doctrinales, clamp único ---------------
+
+
+def test_dynamic_risk_pct_table():
+    """Tabla doctrinal congelada: nivel × descuento × momentum → dosis."""
+    from decimal import Decimal
+
+    from apps.tactics.services.sizing import dynamic_risk_pct
+
+    casos = [
+        # (nivel, descuento_pct, momentum_r20_pct, esperado)
+        ("STRONG_BUY", 45, 20, Decimal("2.00")),  # 1.5×1.25×1.2=2.25 → clamp
+        ("STRONG_BUY", 15, 0, Decimal("1.50")),  # 1.5×1.00×1.00
+        ("STRONG_BUY", 10, 0, Decimal("1.35")),  # 1.5×0.90×1.00
+        ("BUY", 30, 20, Decimal("1.32")),  # 1.0×1.10×1.20
+        ("BUY", 30, 0, Decimal("1.10")),  # 1.0×1.10×1.00
+        ("BUY", 30, -5, Decimal("0.94")),  # 1.0×1.10×0.85=0.935 → 2dp
+        ("BUY", 5, 0, Decimal("0.90")),  # 1.0×0.90×1.00
+        ("BUY", 30, None, Decimal("1.10")),  # sin datos → neutro
+        ("SPECULATIVE_BUY", 5, -20, Decimal("0.50")),  # 0.5×0.9×0.85=0.38 → clamp
+        ("SPECULATIVE_BUY", 45, 20, Decimal("0.75")),  # 0.5×1.25×1.20
+        ("NIVEL_DESCONOCIDO", 30, 0, Decimal("0.55")),  # base SPEC(0.5)×1.10×1.00
+    ]
+    for level, discount, momentum, expected in casos:
+        assert dynamic_risk_pct(level, Decimal(discount), momentum) == expected, (
+            f"{level} {discount}% {momentum}% → {expected}"
+        )
+
+
+def test_dynamic_risk_pct_bounds():
+    """El clamp rígido: jamás bajo 0.5 ni sobre 2.0 con entradas extremas."""
+    from decimal import Decimal
+
+    from apps.tactics.services.sizing import dynamic_risk_pct
+
+    assert dynamic_risk_pct("STRONG_BUY", Decimal("90"), 99) == Decimal("2.00")
+    assert dynamic_risk_pct("SPECULATIVE_BUY", Decimal("0"), -99) == Decimal("0.50")
+
+
+def test_dynamic_risk_changes_position_size():
+    """La dosis manda: mismo blueprint, STRONG(2%) dobla acciones vs SPEC(0.5%)."""
+    from decimal import Decimal
+
+    from apps.tactics.services.sizing import size_position
+
+    kwargs = dict(
+        entry=Decimal("40.0000"),
+        atr_value=Decimal("2.0000"),
+        fair_value=Decimal("50.0000"),
+        equity=Decimal("100000.00"),
+        weight_cap_pct=Decimal("25.00"),  # el cap no ata: la dosis manda
+        heat_used=Decimal("0"),
+    )
+    strong = size_position(**kwargs, risk_pct=Decimal("2.00"))
+    spec = size_position(**kwargs, risk_pct=Decimal("0.50"))
+    # floor(2000/4.00)=500 vs floor(500/4.00)=125 — presupuesto 4×, dosis real
+    assert strong.shares == 500
+    assert spec.shares == 125
+    assert strong.capital_at_risk == Decimal("2000.00")
+    assert spec.capital_at_risk == Decimal("500.00")

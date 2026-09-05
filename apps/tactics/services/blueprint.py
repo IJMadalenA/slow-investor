@@ -16,7 +16,10 @@ from typing import Any
 from django.conf import settings
 from django.db import IntegrityError, connection, transaction
 from django.db.models import Q
+from django.utils import timezone as dj_timezone
 
+from apps.broker import events
+from apps.broker.alpaca_service import AlpacaService
 from apps.core.models import SystemEvent
 from apps.filings.models import Company
 from apps.market.models import DailyPrice
@@ -29,7 +32,11 @@ from apps.supply_chain.services.tribunal import BUY_LEVELS
 from apps.tactics.models import TradeBlueprint
 from apps.tactics.services import atr as atr_svc
 from apps.tactics.services import sizing as sizing_svc
-from apps.tactics.services.sizing import ATR_MULTIPLE, ATR_PERIOD, RISK_PCT, RR_MIN
+from apps.tactics.services.sizing import (
+    ATR_MULTIPLE,
+    ATR_PERIOD,
+    RR_MIN,
+)
 
 _DEAD_BLUEPRINT_ORDER_STATUS = (
     TradeBlueprint.OrderStatus.CANCELLED,
@@ -62,6 +69,20 @@ def equity_base() -> tuple[Decimal, str]:
     if total > 0:
         return Decimal(str(round(total, 2))), "cartera"
     return Decimal("0"), "ninguna"
+
+
+def _momentum_20d(company: Company) -> float | None:
+    """Momentum 20 días (%): close_hoy / close_20d_atras - 1, desde el
+    precio diario ya ingestado. None si faltan 21 cierres o precio
+    degenerado — el bucket 'sin datos' es neutro, jamás inventado."""
+    rows = list(
+        DailyPrice.objects.filter(company=company, close__isnull=False)
+        .order_by("-trade_date")
+        .values_list("close", flat=True)[:21]
+    )
+    if len(rows) < 21 or not rows[20] or rows[20] <= 0:
+        return None
+    return (float(rows[0]) / float(rows[20]) - 1) * 100
 
 
 class _HeatAbortError(Exception):
@@ -279,6 +300,16 @@ def generate_blueprint(outcome: VerdictOutcome) -> TradeBlueprint | None:
     if cap_warnings:
         parts["cap_warnings"] = cap_warnings
 
+    # B.3 — Sizing Aristocrático: dosis = base(nivel) × margen DCF × momentum.
+    # El descuento es la brecha real entre la entrada despejada y el ancla.
+    discount_pct = (Decimal(str(fair_price)) - entry) / Decimal(str(fair_price)) * 100
+    momentum = _momentum_20d(company)
+    risk_dose = sizing_svc.dynamic_risk_pct(outcome.verdict.verdict, discount_pct, momentum)
+    parts["risk_pct"] = (
+        f"{risk_dose} ({outcome.verdict.verdict} × margen {discount_pct:.1f}% "
+        f"× momentum {('%.1f%%' % momentum) if momentum is not None else 'sin datos'})"
+    )
+
     pre_heat = heat_used()
     sizing = sizing_svc.size_position(
         entry=entry,
@@ -286,7 +317,7 @@ def generate_blueprint(outcome: VerdictOutcome) -> TradeBlueprint | None:
         fair_value=Decimal(str(fair_price)),
         equity=equity,
         weight_cap_pct=Decimal(str(cap_pct)),
-        risk_pct=RISK_PCT,
+        risk_pct=risk_dose,
         atr_multiple=ATR_MULTIPLE,
         heat_used=pre_heat,
     )
@@ -324,7 +355,7 @@ def generate_blueprint(outcome: VerdictOutcome) -> TradeBlueprint | None:
                     fair_value=Decimal(str(fair_price)),
                     equity=equity,
                     weight_cap_pct=Decimal(str(cap_pct)),
-                    risk_pct=RISK_PCT,
+                    risk_pct=risk_dose,
                     atr_multiple=ATR_MULTIPLE,
                     heat_used=live_heat,
                 )
@@ -341,7 +372,7 @@ def generate_blueprint(outcome: VerdictOutcome) -> TradeBlueprint | None:
                 entry_price=entry,
                 fair_value_price=Decimal(str(fair_price)),
                 equity_value=equity,
-                risk_pct=RISK_PCT,
+                risk_pct=risk_dose,  # B.3: la dosis aristocrática queda auditada
                 sl_price=sizing.sl_price,
                 stop_distance=sizing.stop_distance,
                 tp_price=sizing.tp_price,
@@ -416,7 +447,7 @@ def _current_fair_price(outcome: VerdictOutcome) -> Decimal | None:
     return Decimal(str(price)) if price is not None else None
 
 
-def run_blueprint_engine() -> dict[str, Any]:
+def run_blueprint_engine(service: AlpacaService | None = None) -> dict[str, Any]:
     """Corrida idempotente: muertes epistemológicas primero, generación después.
 
     - Los GENERATED cuya tesis ya no está VIGENTE pasan a STALE (la póliza no
@@ -426,6 +457,7 @@ def run_blueprint_engine() -> dict[str, Any]:
     """
     stats: dict[str, Any] = {
         "stale": 0,
+        "zombies": 0,
         "generated": 0,
         "resting": 0,
         "aborted": 0,
@@ -433,22 +465,69 @@ def run_blueprint_engine() -> dict[str, Any]:
     }
     # Fase O: las RESTING también mueren con su tesis — la intención de
     # comprar a valor no sobrevive a un veredicto que ya no es vigente.
+    # R7-1 (B.3): una orden GTC con tesis muerta es capital RETENIDO sin
+    # justificación — el zombi se cancela en el broker (cancel-then-mark:
+    # crash entre ambos = póliza RESTING con orden muerta → el próximo run
+    # reintenta; idempotente por 404-tolerancia del adapter).
+    dead_order_status = [
+        TradeBlueprint.OrderStatus.CANCELLED,
+        TradeBlueprint.OrderStatus.REJECTED,
+    ]
     for blueprint in TradeBlueprint.objects.filter(
         status__in=[TradeBlueprint.Status.GENERATED, TradeBlueprint.Status.RESTING]
     ).exclude(outcome__thesis_state=VerdictOutcome.ThesisState.VIGENTE):
         stale_company = blueprint.outcome.verdict.company
+        zombie = (
+            blueprint.broker_order_id is not None
+            and blueprint.order_status not in dead_order_status
+        )
+        if zombie:
+            try:
+                svc = service or AlpacaService()
+                svc.cancel_order(blueprint.broker_order_id)
+            except Exception as exc:
+                # aislamiento: la red (o el broker) sangra — la póliza queda
+                # viva en local y el próximo run del engine reintenta la purga
+                # (self-healing: cancel-then-mark es idempotente por 404).
+                events.record_error(
+                    company=stale_company,
+                    ticker=stale_company.ticker,
+                    blueprint_id=blueprint.pk,
+                    step="stale_cancel_zombie",
+                    exc=exc,
+                )
+                continue
         # Fase D (D-5): el salto a STALE y su evento comparten transacción —
         # un crash entre ambos jamás deja una póliza muerta sin epitafio.
         with transaction.atomic():
             blueprint.status = TradeBlueprint.Status.STALE
-            blueprint.save(update_fields=["status", "updated_at"])
+            if zombie:
+                blueprint.order_status = TradeBlueprint.OrderStatus.CANCELLED
+                blueprint.broker_status = "cancelled:stale"
+                blueprint.last_synced_at = dj_timezone.now()
+            blueprint.save(
+                update_fields=(
+                    ["status", "updated_at"]
+                    if not zombie
+                    else [
+                        "status",
+                        "order_status",
+                        "broker_status",
+                        "last_synced_at",
+                        "updated_at",
+                    ]
+                )
+            )
             _record_event(
                 "STALE",
                 stale_company,
                 f"{stale_company.ticker}: blueprint STALE — "
-                f"tesis {blueprint.outcome.thesis_state}, la póliza no sobrevive a su tesis",
+                f"tesis {blueprint.outcome.thesis_state}, la póliza no sobrevive a su tesis"
+                + (" — orden GTC zombi cancelada en el broker (R7-1)" if zombie else ""),
                 {"ticker": stale_company.ticker},
             )
+        if zombie:
+            stats["zombies"] += 1
         stats["stale"] += 1
 
     eligible = (

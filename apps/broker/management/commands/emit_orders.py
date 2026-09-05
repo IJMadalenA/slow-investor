@@ -9,6 +9,8 @@ está aislada: un fallo jamás aborta la corrida de las demás.
 
 from __future__ import annotations
 
+from decimal import Decimal
+
 from alpaca.common.exceptions import APIError
 from alpaca.trading.models import Order
 from django.core.management.base import BaseCommand
@@ -18,7 +20,13 @@ from django.utils import timezone as dj_timezone
 from apps.broker import events
 from apps.broker.alpaca_service import AlpacaService, client_order_id, status_str
 from apps.core.models import SystemEvent
+from apps.market.services.prices import latest_price
+from apps.supply_chain.models import VerdictOutcome
 from apps.tactics.models import TradeBlueprint
+
+# Aristocracia de sacrificio (B.3): peor nivel primero; tesis muerta antes
+# que nivel; mayor distancia precio↔LIMIT antes que trampa cercana.
+LEVEL_SACRIFICE_RANK = {"STRONG_BUY": 3, "BUY": 2, "SPECULATIVE_BUY": 1}
 
 # Solo rechazos de VALIDACIÓN son terminales. 429/5xx/transporte son
 # transitorios: evento ERROR y el próximo cron reintenta (idempotente).
@@ -60,9 +68,133 @@ class Command(BaseCommand):
             },
         )
 
+    def _sacrifice_rank(self, blueprint: TradeBlueprint) -> tuple:
+        """Ordo amoris del sacrificio: 0º tesis muerta (la verdad manda sobre
+        el nivel), 1º peor veredicto, 2º MAYOR distancia precio↔LIMIT (la
+        trampa lejana duele menos), tie-break determinista."""
+        company = blueprint.outcome.verdict.company
+        close = latest_price(company.ticker)
+        distance = None
+        if close is not None and close.close and close.close > 0:
+            distance = (Decimal(str(close.close)) - blueprint.limit_price) / Decimal(
+                str(close.close)
+            )
+        # Orden ascendente: la tesis MUERTA (0) muere antes que la viva (1) —
+        # la verdad presente aplasta al nivel (decreto del operador).
+        thesis_dead = (
+            0 if blueprint.outcome.thesis_state != VerdictOutcome.ThesisState.VIGENTE else 1
+        )
+        return (
+            thesis_dead,
+            LEVEL_SACRIFICE_RANK.get(blueprint.outcome.verdict.verdict, 9),
+            -(distance if distance is not None else Decimal("0")),
+            blueprint.pk,
+        )
+
+    def _sacrifice(
+        self, service: AlpacaService, deficit: Decimal, stats: dict
+    ) -> tuple[Decimal, list[str]]:
+        """Mata el mínimo de trampas RESTING vivas necesario para liberar
+        `deficit` de buying power. Devuelve (liberado, tickers sacrificados).
+        Red fuera de locks: cancel → transacción corta de re-marca."""
+        pool = list(
+            TradeBlueprint.objects.filter(
+                status=TradeBlueprint.Status.RESTING,
+                broker_order_id__isnull=False,
+            )
+            .exclude(
+                order_status__in=[
+                    TradeBlueprint.OrderStatus.CANCELLED,
+                    TradeBlueprint.OrderStatus.REJECTED,
+                ]
+            )
+            .select_related("outcome__verdict__company")
+        )
+        pool.sort(key=self._sacrifice_rank)
+        freed = Decimal("0")
+        killed: list[str] = []
+        for victim in pool:
+            if freed >= deficit:
+                break  # sacrificio MÍNIMO: jamás más de lo necesario
+            try:
+                service.cancel_order(victim.broker_order_id)
+            except Exception as exc:  # la red sangra: dejar de matar, fail-safe
+                stats["errors"] += 1
+                self._isolation_error(victim, "cannibalize", exc)
+                break
+            try:
+                with transaction.atomic():
+                    locked = TradeBlueprint.objects.select_for_update().get(pk=victim.pk)
+                    if locked.status != TradeBlueprint.Status.RESTING or locked.order_status in (
+                        TradeBlueprint.OrderStatus.CANCELLED,
+                        TradeBlueprint.OrderStatus.REJECTED,
+                    ):
+                        continue  # carrera: otra corrida ya la mató
+                    ticker = locked.outcome.verdict.company.ticker
+                    locked.order_status = TradeBlueprint.OrderStatus.CANCELLED
+                    locked.broker_status = "cancelled:cannibalized"
+                    locked.last_synced_at = dj_timezone.now()
+                    locked.save(
+                        update_fields=[
+                            "order_status",
+                            "broker_status",
+                            "last_synced_at",
+                            "updated_at",
+                        ]
+                    )
+                    events.record_event(
+                        kind=SystemEvent.Kind.TACTICS,
+                        company=locked.outcome.verdict.company,
+                        message=(
+                            f"{ticker}: póliza RESTING SACRIFICADA para financiar "
+                            f"GENERATED inminente — liberado ${locked.position_value} "
+                            "(canibalismo táctico B.3)"
+                        ),
+                        payload={
+                            "ticker": ticker,
+                            "blueprint": str(locked.pk),
+                            "broker_order_id": str(locked.broker_order_id),
+                            "freed": str(locked.position_value),
+                        },
+                        dedup_key=f"CANNIBAL:{locked.broker_order_id}",
+                    )
+                    freed += locked.position_value
+                    killed.append(ticker)
+                    stats["cannibalized"] += 1
+            except Exception as exc:  # aislamiento por diseño
+                stats["errors"] += 1
+                self._isolation_error(victim, "cannibalize_mark", exc)
+                break
+        return freed, killed
+
+    def _sacrifice_lost(self, blueprint: TradeBlueprint, killed: list[str], exc: Exception) -> None:
+        """Decreto diferido puro: las víctimas sacrificadas quedan muertas
+        (CANCELLED terminal, jamás resurrección :can2). La pérdida se delata
+        inmutable; la liquidez liberada persiste para el próximo ciclo."""
+        ticker = blueprint.outcome.verdict.company.ticker
+        wrapped = RuntimeError(
+            f"{exc} | víctimas quedan muertas por decreto "
+            f"({', '.join(killed)}) — la liquidez liberada persiste para el "
+            "siguiente ciclo (diferido puro)"
+        )
+        events.record_error(
+            company=blueprint.outcome.verdict.company,
+            ticker=ticker,
+            blueprint_id=blueprint.pk,
+            step="submit_tras_sacrificio",
+            exc=wrapped,
+        )
+
     def handle(self, *args: str, **options: str) -> None:
         service = AlpacaService()
-        stats = {"emitted": 0, "rejected": 0, "skipped": 0, "errors": 0}
+        stats = {
+            "emitted": 0,
+            "rejected": 0,
+            "skipped": 0,
+            "errors": 0,
+            "cannibalized": 0,
+            "scarcity": 0,
+        }
 
         candidates = (
             TradeBlueprint.objects.filter(
@@ -73,12 +205,48 @@ class Command(BaseCommand):
             .select_related("outcome__verdict__company")
             .order_by("created_at")
         )
+        # Aristocracia de emisión: GENERATED primero (prioridad máxima) y
+        # mejor nivel de veredicto primero dentro de cada clase.
+        generated = sorted(
+            (bp for bp in candidates if bp.status == TradeBlueprint.Status.GENERATED),
+            key=lambda bp: (-LEVEL_SACRIFICE_RANK.get(bp.outcome.verdict.verdict, 0), bp.pk),
+        )
+        resting = [bp for bp in candidates if bp.status == TradeBlueprint.Status.RESTING]
+
+        # Ledger de liquidez local (§3 RFC): UNA sola lectura real del Tesoro;
+        # cancels suman localmente, submits restan localmente — cero re-polls.
+        account = service.get_account()
+        liquidity = account["buying_power"]
 
         # --- fase 1: red sin locks — re-emisión segura por client_order_id ---
         placed: list[tuple[TradeBlueprint, Order]] = []
         rejected: list[tuple[TradeBlueprint, int, APIError]] = []
-        for blueprint in candidates:
+        for blueprint in [*generated, *resting]:
             ticker = blueprint.outcome.verdict.company.ticker
+            need = blueprint.position_value or Decimal("0")
+            killed: list[str] = []
+            if need > liquidity:
+                deficit = need - liquidity
+                freed, killed = self._sacrifice(service, deficit, stats)
+                liquidity += freed
+                if freed < deficit:
+                    # Escasez estructural: muertas todas las trampas y aún no
+                    # cubre — la póliza queda GENERATED y reintenta el próximo
+                    # ciclo (diferido puro por decreto; jamás resurrección).
+                    stats["scarcity"] += 1
+                    events.record_event(
+                        kind=SystemEvent.Kind.ERROR,
+                        company=blueprint.outcome.verdict.company,
+                        message=(
+                            f"{ticker}: ESCASEZ estructural de buying power — "
+                            f"sacrificadas {len(killed)} trampas ({freed}) y sigue "
+                            f"faltando {deficit - freed}; emisión diferida al "
+                            "próximo ciclo (decreto: sin resurrección)"
+                        ),
+                        payload={"ticker": ticker, "blueprint": str(blueprint.pk)},
+                        dedup_key=f"CARTERA:escasez:{dj_timezone.localdate()}",
+                    )
+                    continue
             try:
                 order = service.submit_order(blueprint)
             except APIError as exc:
@@ -88,12 +256,17 @@ class Command(BaseCommand):
                 else:
                     stats["errors"] += 1
                     self._isolation_error(blueprint, "submit_order", exc)
+                if killed:
+                    self._sacrifice_lost(blueprint, killed, exc)
                 continue
             except Exception as exc:  # aislamiento por diseño
                 stats["errors"] += 1
                 self._isolation_error(blueprint, "submit_order", exc)
+                if killed:
+                    self._sacrifice_lost(blueprint, killed, exc)
                 continue
             placed.append((blueprint, order))
+            liquidity -= need  # ledger local: la reserva la descuenta el run
 
         # --- fase 2: transacciones cortas de solo-escritura ---
         for blueprint, order in placed:

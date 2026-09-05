@@ -15,6 +15,7 @@ from apps.supply_chain.services.tribunal import TribunalResult
 from apps.supply_chain.services.verdict_store import record_verdict
 from apps.tactics.models import TradeBlueprint
 from apps.tactics.services import blueprint as mod
+from apps.tactics.services import sizing as sizing_svc
 
 D = Decimal
 
@@ -444,7 +445,9 @@ def test_concurrent_generation_respects_heat_ceiling(
 
     from django.db import connections
 
-    monkeypatch.setattr(mod, "RISK_PCT", D("4.00"))
+    monkeypatch.setattr(
+        sizing_svc, "dynamic_risk_pct", lambda *a, **k: D("4.00")
+    )  # dosis sobredimensionada: el vector es el heat (call-site vía módulo)
     # El vector bajo prueba es el heat de cartera, no el peso del nivel: se
     # neutraliza el cap (80% del equity en valor de posición) para que el
     # tamaño lo dicte el riesgo (66 acciones x 6 de stop = ~396) y la carrera
