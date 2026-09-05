@@ -123,6 +123,23 @@ class Command(BaseCommand):
                 self._isolation_error(victim, "cannibalize", exc)
                 break
             try:
+                # Clasificación post-cancel (L3-1): la verdad material manda.
+                # Un 422 "already filled" jamás llega aquí (el adapter lo
+                # re-lanza y el abort previo deja la víctima intacta al Vigía).
+                order = service.get_order(victim.broker_order_id)
+                filled_qty = Decimal(str(order.filled_qty or 0))
+                filled_avg = (
+                    Decimal(str(order.filled_avg_price))
+                    if order.filled_avg_price is not None
+                    else None
+                )
+            except Exception as exc:
+                # sin clasificación no se re-marca a ciegas: la póliza queda
+                # viva y el próximo ciclo reintenta (cancel 404-tolerante)
+                stats["errors"] += 1
+                self._isolation_error(victim, "cannibalize_classify", exc)
+                break
+            try:
                 with transaction.atomic():
                     locked = TradeBlueprint.objects.select_for_update().get(pk=victim.pk)
                     if locked.status != TradeBlueprint.Status.RESTING or locked.order_status in (
@@ -131,8 +148,19 @@ class Command(BaseCommand):
                     ):
                         continue  # carrera: otra corrida ya la mató
                     ticker = locked.outcome.verdict.company.ticker
-                    locked.order_status = TradeBlueprint.OrderStatus.CANCELLED
-                    locked.broker_status = "cancelled:cannibalized"
+                    if filled_qty > 0:
+                        # L3-1: fill parcial = acciones REALES — FILLED jamás
+                        # CANCELLED; el Vigía las escuda (OCO + lote) en el
+                        # ciclo siguiente.
+                        locked.order_status = TradeBlueprint.OrderStatus.FILLED
+                        locked.broker_filled_qty = filled_qty
+                        locked.broker_filled_avg_price = filled_avg
+                        locked.broker_status = status_str(order.status)
+                        freed_note = f"fill parcial preservado ({filled_qty} acciones reales)"
+                    else:
+                        locked.order_status = TradeBlueprint.OrderStatus.CANCELLED
+                        locked.broker_status = "cancelled:cannibalized"
+                        freed_note = f"liberado ${locked.position_value}"
                     locked.last_synced_at = dj_timezone.now()
                     locked.save(
                         update_fields=[
@@ -141,24 +169,33 @@ class Command(BaseCommand):
                             "last_synced_at",
                             "updated_at",
                         ]
+                        + (
+                            ["broker_filled_qty", "broker_filled_avg_price"]
+                            if filled_qty > 0
+                            else []
+                        )
                     )
                     events.record_event(
                         kind=SystemEvent.Kind.TACTICS,
                         company=locked.outcome.verdict.company,
                         message=(
                             f"{ticker}: póliza RESTING SACRIFICADA para financiar "
-                            f"GENERATED inminente — liberado ${locked.position_value} "
+                            f"GENERATED inminente — {freed_note} "
                             "(canibalismo táctico B.3)"
                         ),
                         payload={
                             "ticker": ticker,
                             "blueprint": str(locked.pk),
                             "broker_order_id": str(locked.broker_order_id),
-                            "freed": str(locked.position_value),
                         },
                         dedup_key=f"CANNIBAL:{locked.broker_order_id}",
                     )
-                    freed += locked.position_value
+                    if filled_qty > 0:
+                        # el ledger solo libera lo NO llenado: lo llenado ya
+                        # consumió dinero real (L3-1, aritmética conservadora)
+                        freed += (Decimal(str(locked.shares)) - filled_qty) * locked.limit_price
+                    else:
+                        freed += locked.position_value
                     killed.append(ticker)
                     stats["cannibalized"] += 1
             except Exception as exc:  # aislamiento por diseño

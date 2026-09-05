@@ -186,6 +186,11 @@ def _reconcile(service: AlpacaService) -> dict[str, int]:
                     locked.order_status = TradeBlueprint.OrderStatus.PLACED
 
                 mapped = map_broker_status(locked.broker_status)
+                # L3-1: una orden CANCELLED con fill ≥ 1 dejó acciones REALES
+                # en el broker (fill parcial) — la verdad es FILLED: el Vigía
+                # las escuda (OCO + lote) y jamás se mutilan.
+                if mapped == "CANCELLED" and (locked.broker_filled_qty or 0) >= 1:
+                    mapped = "FILLED"
                 if mapped == "FILLED" and locked.order_status != "FILLED":
                     locked.order_status = TradeBlueprint.OrderStatus.FILLED
                     stats["filled"] += 1

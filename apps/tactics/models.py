@@ -119,22 +119,22 @@ class TradeBlueprint(TimeStampedUUIDModel):
 
     class Meta:
         constraints = [
-            # SL estrictamente bajo la entrada: la póliza no se negocia.
+            # B.4: la ley de PLANIFICACIÓN (SL < entrada, TP <= FV) evolucionó
+            # a la ley geométrica universal del escudo — el trinquete dinámico
+            # mueve el SL POR ENCIMA de la entrada y expande el TP MAS ALLA del
+            # fair value en ganadores (decreto: las ganancias se dejan correr).
+            # Sus leyes vivas: Ley 3 del sizing (generación) y el trinquete
+            # (vida). Lo inmutable en DB es la geometría del escudo.
             models.CheckConstraint(
-                condition=models.Q(sl_price__lt=models.F("entry_price")),
-                name="tactics_sl_below_entry",
+                condition=models.Q(sl_price__lt=models.F("tp_price")),
+                name="tactics_sl_below_tp",
             ),
             models.CheckConstraint(
                 condition=models.Q(stop_distance__gt=0), name="tactics_stop_positive"
             ),
-            # TP al menos en la entrada y jamás sobre el techo fundamental.
             models.CheckConstraint(
                 condition=models.Q(tp_price__gte=models.F("entry_price")),
                 name="tactics_tp_above_entry",
-            ),
-            models.CheckConstraint(
-                condition=models.Q(tp_price__lte=models.F("fair_value_price")),
-                name="tactics_tp_respects_fair_value",
             ),
             models.CheckConstraint(
                 condition=models.Q(shares__gte=1), name="tactics_shares_positive"

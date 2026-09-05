@@ -66,6 +66,7 @@ class FakeTradingClient:
             last_equity="100000.00",
         )
         self._session: SimpleNamespace | None = None
+        self.order_responses: dict[uuid.UUID, SimpleNamespace] = {}
         self._by_cid: dict[str, SimpleNamespace] = {}
 
     def submit_order(self, order_data):
@@ -94,6 +95,14 @@ class FakeTradingClient:
 
     def get_account(self):
         return self.account
+
+    def get_order_by_id(self, order_id):
+        # default zero-fill: cancel de orden entera sin más (los tests B.3
+        # que no siembran respuestas ven el comportamiento pre-L3-1)
+        return self.order_responses.get(
+            order_id,
+            SimpleNamespace(id=order_id, status="canceled", filled_qty="0", filled_avg_price=None),
+        )
 
     def cancel_order_by_id(self, order_id):
         self.canceled.append(uuid.UUID(str(order_id)))
@@ -2287,3 +2296,351 @@ def test_stale_zombie_survives_broker_crash_and_retries(db, monkeypatch) -> None
     bp.refresh_from_db()
     assert bp.status == "STALE"
     assert fake.canceled == [bp.broker_order_id]
+
+
+# --- Curación L3-1: la colisión de realidades (fills parciales y 422) ----------
+
+
+def _seed_order_response(fake, order_id, filled_qty, avg="39.9000", status="canceled"):
+    """El broker responde el GET post-cancel: la verdad material."""
+    fake.order_responses[order_id] = SimpleNamespace(
+        id=order_id, status=status, filled_qty=filled_qty, filled_avg_price=avg
+    )
+
+
+@PAPER_ENV
+def test_cannibalize_preserves_partial_fill(db, monkeypatch) -> None:
+    """Cancel de una orden con fill parcial: las 5 acciones compradas son
+    reales — la póliza pasa a FILLED (jamás CANCELLED), el lote nace y el
+    OCO la escuda en el sync siguiente. El ledger solo libera lo NO llenado."""
+    victim = _trap("AAA")
+    generated = _blueprint_row(status=TradeBlueprint.Status.GENERATED)
+    fake = _poor_liquidity(monkeypatch, buying_power="200.00")  # déficit 360
+    _seed_order_response(fake, victim.broker_order_id, filled_qty="5")
+    # la orden post-cancel es visible para el Vigía (get_orders_all)
+    fake.orders[victim.broker_order_id] = SimpleNamespace(
+        id=victim.broker_order_id,
+        status=OrderStatus.CANCELED,
+        filled_qty="5",
+        filled_avg_price="39.9000",
+    )
+
+    call_command("emit_orders")
+
+    victim.refresh_from_db()
+    assert victim.order_status == "FILLED"  # jamás CANCELLED con acciones vivas
+    assert victim.broker_filled_qty == Decimal("5.0000")
+    assert victim.broker_filled_avg_price == Decimal("39.9000")
+    assert SystemEvent.objects.filter(dedup_key__startswith="CANNIBAL:").count() == 1
+
+    # el Vigía escuda el lote real en el ciclo siguiente
+    from apps.portfolio.models import Position
+
+    call_command("sync_alpaca")
+    victim.refresh_from_db()
+    assert victim.broker_oco_order_id is not None
+    assert Position.objects.filter(company__ticker="AAA").count() == 1
+    lot = Position.objects.get(company__ticker="AAA")
+    assert lot.shares == Decimal("5.0000")
+    assert lot.average_buy_price == Decimal("39.9000")
+
+
+@PAPER_ENV
+def test_stale_purge_preserves_partial_fill(db, monkeypatch) -> None:
+    """La purga R7-1 con fill parcial: FILLED (nunca STALE) — las acciones
+    son tuyas aunque la tesis muera; el OCO gestionará la salida."""
+    from apps.tactics.services.blueprint import run_blueprint_engine
+
+    bp = _blueprint_row()
+    fake = _inject_fake_client(monkeypatch)
+    call_command("emit_orders")
+    bp.refresh_from_db()
+    VerdictOutcome.objects.filter(pk=bp.outcome_id).update(  # ty: ignore[unresolved-attribute]
+        thesis_state="INVALIDADA"
+    )
+    _seed_order_response(fake, bp.broker_order_id, filled_qty="5")
+    fake.orders[bp.broker_order_id] = SimpleNamespace(
+        id=bp.broker_order_id,
+        status=OrderStatus.CANCELED,
+        filled_qty="5",
+        filled_avg_price="39.9000",
+    )
+
+    run_blueprint_engine(service=AlpacaService())
+
+    bp.refresh_from_db()
+    assert bp.status == "RESTING"  # jamás STALE con acciones vivas
+    assert bp.order_status == "FILLED"
+    assert bp.broker_filled_qty == Decimal("5.0000")
+
+    from apps.portfolio.models import Position
+
+    call_command("sync_alpaca")
+    bp.refresh_from_db()
+    assert bp.broker_oco_order_id is not None  # el escudo llegó al parcial
+    assert Position.objects.filter(company__ticker="BRKR").count() == 1
+
+
+@PAPER_ENV
+def test_cannibalize_422_already_filled_aborts_sacrifice(db, monkeypatch) -> None:
+    """HTTP 422 'already filled': el mercado tocó el precio antes del DELETE.
+    El sacrificio ABORTA (víctima intacta, cero CANNIBAL) y delega al Vigía
+    la asimilación del lote real — jamás se mutila una orden llenada."""
+    victim = _trap("AAA")
+    generated = _blueprint_row(status=TradeBlueprint.Status.GENERATED)
+    fake = _poor_liquidity(monkeypatch, buying_power="50.00")
+
+    def filled_before_delete(order_id):
+        raise APIError(
+            '{"code": 422, "message": "order cannot be cancelled as it has been filled"}'
+        )
+
+    fake.cancel_order_by_id = filled_before_delete
+
+    call_command("emit_orders")
+
+    victim.refresh_from_db()
+    assert victim.order_status == "PLACED"  # intacta: el Vigía la asimilará
+    assert SystemEvent.objects.filter(dedup_key__startswith="CANNIBAL:").count() == 0
+    assert SystemEvent.objects.filter(message__icontains="ESCASEZ").count() == 1
+
+
+@PAPER_ENV
+def test_stale_purge_422_defers_and_heals(db, monkeypatch) -> None:
+    """422 en la purga R7-1: error dedup, la póliza queda viva para que el
+    Vigía asimile; el run siguiente completa la purga de la entera."""
+    from apps.tactics.services.blueprint import run_blueprint_engine
+
+    victim = _trap("AAA", thesis="INVALIDADA")  # zombi con fill... entero
+    whole = _trap("BBB", thesis="INVALIDADA")
+    fake = _inject_fake_client(monkeypatch)
+
+    real_cancel = fake.cancel_order_by_id
+    attempts = {"n": 0}
+
+    def filled_first(order_id):
+        attempts["n"] += 1
+        if attempts["n"] == 1:
+            raise APIError('{"code": 422, "message": "already filled"}')
+        return real_cancel(order_id)
+
+    fake.cancel_order_by_id = filled_first  # ty: ignore[invalid-assignment]
+
+    run_blueprint_engine(service=AlpacaService())
+    victim.refresh_from_db()
+    assert victim.status == "RESTING"  # el 422 abortó la purga (delatada)
+
+    run_blueprint_engine(service=AlpacaService())  # el broker ya respondió
+    victim.refresh_from_db()
+    whole.refresh_from_db()
+    assert victim.status == "STALE" and victim.order_status == "CANCELLED"
+    assert whole.status == "STALE" and whole.order_status == "CANCELLED"
+
+
+# --- B.4: El Escudo Dinámico (trinquete: el SL jamás retrocede) ----------------
+
+
+def _to_trail_state(monkeypatch, price: str):
+    """Póliza FILLED con OCO vivo (NO resuelto) + precio de mercado listo."""
+    from apps.market.models import DailyPrice
+
+    bp = _blueprint_row()
+    fake = _inject_fake_client(monkeypatch)
+    call_command("emit_orders")
+    bp.refresh_from_db()
+    fake.orders[bp.broker_order_id] = SimpleNamespace(
+        id=bp.broker_order_id,
+        status=OrderStatus.FILLED,
+        filled_qty="14",
+        filled_avg_price="40.0000",
+    )
+    call_command("sync_alpaca")  # FILLED + OCO vivo (new)
+    DailyPrice.objects.create(
+        company_id=bp.outcome.verdict.company_id,
+        trade_date=dj_timezone.localdate(),
+        close=float(price),
+    )
+    bp.refresh_from_db()
+    return bp
+
+
+@PAPER_ENV
+def test_trailing_raises_shield_after_full_advance(db, monkeypatch) -> None:
+    """Avance ≥ 2×ATR: el trinquete sube SL y expande TP — jamás un solo
+    movimiento parcial del escudo (se re-emite OCO completo versionado)."""
+    from apps.broker.services.trailing import run_trailing
+
+    bp = _to_trail_state(monkeypatch, price="46.00")  # avance 6.0 ≥ 2×1.10
+    old_oco = bp.broker_oco_order_id
+    fake = _inject_fake_client(monkeypatch)
+    fake.orders[old_oco] = SimpleNamespace(  # el OCO viejo vivo para el Vigía
+        id=old_oco, status=OrderStatus.NEW, filled_qty=None, filled_avg_price=None
+    )
+
+    stats = run_trailing()
+
+    bp.refresh_from_db()
+    assert stats["trailing"] == 1
+    assert bp.sl_price == Decimal("44.0000")  # 46.00 - 2x1.00 (ROUND_DOWN 4dp)
+    assert bp.tp_price == Decimal("49.0000")  # 46.00 + 1.5x(46.00-44.00)
+    assert bp.broker_oco_order_id != old_oco  # OCO re-emitido versionado
+    assert fake.canceled == [old_oco]
+    assert (
+        SystemEvent.objects.filter(dedup_key__startswith=f"TRAIL:{bp.broker_oco_order_id}").count()
+        == 1
+    )
+
+
+@PAPER_ENV
+def test_trailing_never_relaxes_a_loser(db, monkeypatch) -> None:
+    """Precio caído: cero modificaciones, cero cancels — el sistema tiene
+    PROHIBIDO darle respiro a un perdedor."""
+    from apps.broker.services.trailing import run_trailing
+
+    bp = _to_trail_state(monkeypatch, price="36.00")  # avance negativo
+    old_oco = bp.broker_oco_order_id
+    old_sl, old_tp = bp.sl_price, bp.tp_price
+
+    stats = run_trailing()
+
+    bp.refresh_from_db()
+    assert stats["trailing"] == 0 and stats["skipped"] == 1
+    assert bp.sl_price == old_sl and bp.tp_price == old_tp
+    assert bp.broker_oco_order_id == old_oco
+    fake = _inject_fake_client(monkeypatch)
+    assert fake.canceled == []
+
+
+@PAPER_ENV
+def test_trailing_requires_full_advance(db, monkeypatch) -> None:
+    """Avance < 2×ATR: el escudo no se toca."""
+    from apps.broker.services.trailing import run_trailing
+
+    bp = _to_trail_state(monkeypatch, price="41.00")  # avance 1.0 < 2.2
+    old_oco = bp.broker_oco_order_id
+
+    stats = run_trailing()
+
+    bp.refresh_from_db()
+    assert stats["trailing"] == 0
+    assert bp.broker_oco_order_id == old_oco
+
+
+@PAPER_ENV
+def test_trailing_without_price_is_patient(db, monkeypatch) -> None:
+    """Sin precio de mercado: nada se toca (jamás se inventa)."""
+    from apps.broker.services.trailing import run_trailing
+
+    bp = _blueprint_row()
+    fake = _inject_fake_client(monkeypatch)
+    call_command("emit_orders")
+    bp.refresh_from_db()
+    fake.orders[bp.broker_order_id] = SimpleNamespace(
+        id=bp.broker_order_id,
+        status=OrderStatus.FILLED,
+        filled_qty="14",
+        filled_avg_price="40.0000",
+    )
+    call_command("sync_alpaca")
+    old_sl = bp.sl_price
+
+    stats = run_trailing()
+
+    bp.refresh_from_db()
+    assert stats["skipped"] == 1
+    assert bp.sl_price == old_sl
+
+
+@PAPER_ENV
+def test_trailing_resubmit_failure_delates_and_retries(db, monkeypatch) -> None:
+    """El re-submit del OCO falla: el escudo queda delatado (error dedup) y
+    el run siguiente completa el trinquete (la póliza reintenta cualificada)."""
+    from apps.broker.services.trailing import run_trailing
+
+    bp = _to_trail_state(monkeypatch, price="46.00")
+    old_oco, old_sl, old_tp = bp.broker_oco_order_id, bp.sl_price, bp.tp_price
+
+    real_submit = AlpacaService.submit_oco
+    attempts = {"n": 0}
+
+    def flaky(self, blueprint, qty, cid_suffix=":oco"):
+        attempts["n"] += 1
+        if attempts["n"] <= 2:  # el retry incorporado absorbe el primero
+            raise RuntimeError("broker sin aire")
+        return real_submit(self, blueprint, qty, cid_suffix)
+
+    monkeypatch.setattr(AlpacaService, "submit_oco", flaky)
+    run_trailing()
+
+    bp.refresh_from_db()
+    assert bp.sl_price == old_sl and bp.tp_price == old_tp  # jamás tocado a medias
+    assert bp.broker_oco_order_id == old_oco
+    assert SystemEvent.objects.filter(message__icontains="trailing_resubmit").count() == 1
+
+    run_trailing()  # el broker respira: el trinquete completo
+
+    bp.refresh_from_db()
+    assert bp.sl_price == Decimal("44.0000")
+    assert bp.broker_oco_order_id != old_oco
+
+
+@PAPER_ENV
+def test_trailing_422_means_exit_already_filled(db, monkeypatch) -> None:
+    """422 al cancelar el OCO = la salida YA ocurrió: el trinquete aborta
+    (sin tocar nada) y delega al Vigía la resolución del exit."""
+    from apps.broker.services.trailing import run_trailing
+
+    bp = _to_trail_state(monkeypatch, price="46.00")
+    old_oco, old_sl = bp.broker_oco_order_id, bp.sl_price
+
+    def gone(order_id):
+        raise APIError(
+            '{"code": 422, "message": "order cannot be cancelled as it has been filled"}'
+        )
+
+    fake = _inject_fake_client(monkeypatch)
+    fake.cancel_order_by_id = gone  # ty: ignore[invalid-assignment]
+
+    stats = run_trailing()
+
+    bp.refresh_from_db()
+    assert stats["trailing"] == 0 and stats["errors"] == 1
+    assert bp.sl_price == old_sl
+    assert bp.broker_oco_order_id == old_oco
+
+
+@PAPER_ENV
+def test_trailing_is_idempotent_after_ratchet(db, monkeypatch) -> None:
+    """Segunda corrida con el mismo precio: el candidato IGUALA al SL actual →
+    el trinquete (>) lo niega — cero mods, cero cancels, un solo escudo."""
+    from apps.broker.services.trailing import run_trailing
+
+    bp = _to_trail_state(monkeypatch, price="46.00")
+    run_trailing()
+    bp.refresh_from_db()
+    new_oco = bp.broker_oco_order_id
+
+    fake = _inject_fake_client(monkeypatch)
+    fake.orders[new_oco] = SimpleNamespace(
+        id=new_oco, status=OrderStatus.NEW, filled_qty=None, filled_avg_price=None
+    )
+    stats = run_trailing()
+
+    bp.refresh_from_db()
+    assert stats["trailing"] == 0
+    assert bp.broker_oco_order_id == new_oco  # un solo escudo, jamás dos
+
+
+@PAPER_ENV
+def test_trailing_endpoint_200_and_fail_loud(db, monkeypatch) -> None:
+    _inject_fake_client(monkeypatch)
+    response = Client().post("/api/v1/broker/trailing")
+    assert response.status_code == 200
+    assert response.json()["checked"] == 0
+
+    with patch(
+        "apps.broker.services.trailing.run_trailing",
+        side_effect=RuntimeError("catástrofe"),
+    ):
+        response = Client().post("/api/v1/broker/trailing")
+    assert response.status_code == 500

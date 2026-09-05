@@ -19,7 +19,7 @@ from django.db.models import Q
 from django.utils import timezone as dj_timezone
 
 from apps.broker import events
-from apps.broker.alpaca_service import AlpacaService
+from apps.broker.alpaca_service import AlpacaService, status_str
 from apps.core.models import SystemEvent
 from apps.filings.models import Company
 from apps.market.models import DailyPrice
@@ -458,6 +458,7 @@ def run_blueprint_engine(service: AlpacaService | None = None) -> dict[str, Any]
     stats: dict[str, Any] = {
         "stale": 0,
         "zombies": 0,
+        "partials": 0,
         "generated": 0,
         "resting": 0,
         "aborted": 0,
@@ -477,14 +478,29 @@ def run_blueprint_engine(service: AlpacaService | None = None) -> dict[str, Any]
         status__in=[TradeBlueprint.Status.GENERATED, TradeBlueprint.Status.RESTING]
     ).exclude(outcome__thesis_state=VerdictOutcome.ThesisState.VIGENTE):
         stale_company = blueprint.outcome.verdict.company
-        zombie = (
-            blueprint.broker_order_id is not None
-            and blueprint.order_status not in dead_order_status
-        )
+        # L3-1: una póliza FILLED tiene acciones reales — jamás es zombi (el
+        # Vigía la escuda; el OCO gestionará la salida aunque la tesis muera).
+        zombie = blueprint.broker_order_id is not None and blueprint.order_status not in [
+            *dead_order_status,
+            TradeBlueprint.OrderStatus.FILLED,
+        ]
+        filled_qty = Decimal("0")
+        filled_avg: Decimal | None = None
+        raw_status: Any = None
         if zombie:
             try:
                 svc = service or AlpacaService()
                 svc.cancel_order(blueprint.broker_order_id)
+                # Clasificación post-cancel (L3-1): ¿había fill parcial que
+                # preservar? La verdad material manda sobre el epitafo.
+                order = svc.get_order(blueprint.broker_order_id)
+                filled_qty = Decimal(str(order.filled_qty or 0))
+                filled_avg = (
+                    Decimal(str(order.filled_avg_price))
+                    if order.filled_avg_price is not None
+                    else None
+                )
+                raw_status = status_str(order.status)
             except Exception as exc:
                 # aislamiento: la red (o el broker) sangra — la póliza queda
                 # viva en local y el próximo run del engine reintenta la purga
@@ -500,33 +516,61 @@ def run_blueprint_engine(service: AlpacaService | None = None) -> dict[str, Any]
         # Fase D (D-5): el salto a STALE y su evento comparten transacción —
         # un crash entre ambos jamás deja una póliza muerta sin epitafio.
         with transaction.atomic():
-            blueprint.status = TradeBlueprint.Status.STALE
-            if zombie:
-                blueprint.order_status = TradeBlueprint.OrderStatus.CANCELLED
-                blueprint.broker_status = "cancelled:stale"
+            if zombie and filled_qty > 0:
+                # L3-1: fill parcial = acciones REALES — FILLED jamás STALE.
+                blueprint.order_status = TradeBlueprint.OrderStatus.FILLED
+                blueprint.broker_filled_qty = filled_qty
+                blueprint.broker_filled_avg_price = filled_avg
+                blueprint.broker_status = raw_status
                 blueprint.last_synced_at = dj_timezone.now()
-            blueprint.save(
-                update_fields=(
-                    ["status", "updated_at"]
-                    if not zombie
-                    else [
-                        "status",
+                blueprint.save(
+                    update_fields=[
                         "order_status",
                         "broker_status",
+                        "broker_filled_qty",
+                        "broker_filled_avg_price",
                         "last_synced_at",
                         "updated_at",
                     ]
                 )
-            )
-            _record_event(
-                "STALE",
-                stale_company,
-                f"{stale_company.ticker}: blueprint STALE — "
-                f"tesis {blueprint.outcome.thesis_state}, la póliza no sobrevive a su tesis"
-                + (" — orden GTC zombi cancelada en el broker (R7-1)" if zombie else ""),
-                {"ticker": stale_company.ticker},
-            )
-        if zombie:
+                _record_event(
+                    "STALE",
+                    stale_company,
+                    f"{stale_company.ticker}: tesis muerta con FILL PARCIAL "
+                    f"preservado ({filled_qty} acciones) — la póliza pasa a "
+                    "FILLED: el Vigía las escudará (jamás se mutilan)",
+                    {"ticker": stale_company.ticker},
+                )
+            else:
+                blueprint.status = TradeBlueprint.Status.STALE
+                if zombie:
+                    blueprint.order_status = TradeBlueprint.OrderStatus.CANCELLED
+                    blueprint.broker_status = "cancelled:stale"
+                    blueprint.last_synced_at = dj_timezone.now()
+                blueprint.save(
+                    update_fields=(
+                        ["status", "updated_at"]
+                        if not zombie
+                        else [
+                            "status",
+                            "order_status",
+                            "broker_status",
+                            "last_synced_at",
+                            "updated_at",
+                        ]
+                    )
+                )
+                _record_event(
+                    "STALE",
+                    stale_company,
+                    f"{stale_company.ticker}: blueprint STALE — "
+                    f"tesis {blueprint.outcome.thesis_state}, la póliza no sobrevive a su tesis"
+                    + (" — orden GTC zombi cancelada en el broker (R7-1)" if zombie else ""),
+                    {"ticker": stale_company.ticker},
+                )
+        if zombie and filled_qty > 0:
+            stats["partials"] += 1
+        if zombie and filled_qty == 0:
             stats["zombies"] += 1
         stats["stale"] += 1
 

@@ -172,7 +172,7 @@ class AlpacaService:
         )
         return _as_order(self._client.submit_order(order_data=request))
 
-    def submit_oco(self, blueprint: Any, qty: Decimal | int) -> Order:
+    def submit_oco(self, blueprint: Any, qty: Decimal | int, cid_suffix: str = ":oco") -> Order:
         """Protección post-fill (doctrina aprobada: OCO en GTC, sin ceder TIF).
         TP LIMIT arriba, SL STOP abajo — la matemática ya está congelada.
         qty fraccional-safe: Decimal como string (sin truncar fills parciales)."""
@@ -186,7 +186,7 @@ class AlpacaService:
             order_class=OrderClass.OCO,
             take_profit=TakeProfitRequest(limit_price=_penny(blueprint.tp_price, ROUND_DOWN)),
             stop_loss=StopLossRequest(stop_price=_penny(blueprint.sl_price, ROUND_UP)),
-            client_order_id=str(client_order_id(blueprint.pk, ":oco")),
+            client_order_id=str(client_order_id(blueprint.pk, cid_suffix)),
         )
         return _as_order(self._client.submit_order(order_data=request))
 
@@ -264,6 +264,14 @@ class AlpacaService:
         session = getattr(self._client, "_session", None)
         if session is not None:
             session.close()
+
+    def get_order(self, order_id: uuid.UUID) -> Order:
+        """Una orden por id (clasificación post-cancel, L3-1). La verdad
+        material tras un DELETE: ¿había fill parcial que preservar?"""
+        order = self._client.get_order_by_id(order_id)
+        if order is None or isinstance(order, dict):
+            raise BrokerProtocolError("orden ilegible del broker")
+        return order
 
     def cancel_order(self, order_id: uuid.UUID) -> None:
         """Cancela una orden (huérfana B2, sacrificio B.3, zombi R7-1).

@@ -281,3 +281,27 @@ def broker_heartbeat(request):
         stats["equity"],
     )
     return stats
+
+
+@router.post("/broker/trailing")
+def broker_trailing(request):
+    """El Escudo Dinámico (B.4): evaluación de trailing con trinquete.
+
+    Avance ≥ 2×ATR sobre la entrada real → SL sube y TP se expande (ambos,
+    jamás uno solo; jamás hacia abajo). OCO re-emitido con cid versionado;
+    fallo del re-submit → error delatado y re-qualificación el próximo run.
+    """
+    from apps.broker.services.trailing import run_trailing
+
+    try:
+        stats = run_trailing()
+    except Exception as exc:
+        raise _fail("escudo dinámico", exc) from None
+    logger.info(
+        "trailing: %s evaluados, %s avanzados, %s omitidos, %s errores",
+        stats["checked"],
+        stats["trailing"],
+        stats["skipped"],
+        stats["errors"],
+    )
+    return stats
