@@ -92,6 +92,38 @@ def normalize_name(raw: str) -> str:
     return cleaned
 
 
+def _primary_rank(company: Any) -> tuple[int, int, int, str]:
+    """Prelación del representante: exchange real > OTC, sin guion > sufijo,
+    más corto > largo (determinista con desempate alfabético)."""
+    ticker = getattr(company, "ticker", "") or ""
+    exchange = (getattr(company, "exchange", "") or "").upper()
+    return (
+        0 if exchange and exchange != "OTC" else 1,
+        0 if "-" not in ticker else 1,
+        len(ticker),
+        ticker,
+    )
+
+
+def _dedupe_identity(matches: list[Any]) -> list[Any]:
+    """Colapsa filas del mismo emisor (mismo CIK) a su identidad única.
+
+    Mismo CIK = misma persona legal ante la SEC: ORCL y ORCL-PD no son dos
+    empresas, son dos cotizaciones de una. La prelación del representante es
+    la cotización principal (_primary_rank). CIKs distintos o ausentes jamás
+    se fusionan: la ambigüedad legal real sigue siendo información (decreto).
+    """
+    by_cik: dict[str, list[Any]] = {}
+    singles: list[Any] = []
+    for company in matches:
+        cik = (getattr(company, "cik", "") or "").strip()
+        if cik:
+            by_cik.setdefault(cik, []).append(company)
+        else:
+            singles.append(company)
+    return [min(group, key=_primary_rank) for group in by_cik.values()] + singles
+
+
 def resolve_companies(supplier_key: str, companies: list[Any]) -> list[Any]:
     """Resolución nombre→empresas: exacto primero, contains bidireccional después.
 
@@ -173,6 +205,7 @@ def unresolved_supplier_names(min_clients: int = MIN_IN_DEGREE) -> list[str]:
             matches.append(ticker_hit)
         if not matches:
             matches = [c for c in companies if c.name and fuzzy_name_match(key, norm_of[c.id])]
+        matches = _dedupe_identity(matches)  # mismo CIK = misma identidad legal
         if not matches:
             unresolved.append(key)
     return unresolved
@@ -206,6 +239,7 @@ def centrality_candidates() -> tuple[dict[int, dict[str, Any]], list[dict[str, A
             matches.append(ticker_hit)
         if not matches:  # fuzzy contains bidireccional solo si no hay exacto
             matches = [c for c in companies if c.name and fuzzy_name_match(key, norm_of[c.id])]
+        matches = _dedupe_identity(matches)  # mismo CIK = misma identidad legal
         if len(matches) != 1:
             if len(entry["clients"]) < MIN_IN_DEGREE and len(matches) < 2:
                 continue  # ni ambiguo ni reportable: ruido de una sola mención

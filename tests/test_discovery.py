@@ -12,6 +12,7 @@ from apps.core.models import SystemEvent
 from apps.filings.models import Company, Filing, IngestionBlock
 from apps.supply_chain.models import DiscoveryQueue, Extraction, SupplierMention, TribunalVerdict
 from apps.supply_chain.services.discovery import (
+    _dedupe_identity,
     centrality_candidates,
     normalize_name,
     process_discovery_queue,
@@ -134,6 +135,76 @@ def test_resolution_exact_fuzzy_and_ambiguity() -> None:
     assert resolve_companies("fabrinet international", [fab]) == [fab]  # contains bidireccional
     assert resolve_companies("acme", [acme1, acme2]) == [acme1, acme2]  # ambiguo: no unívoco
     assert resolve_companies("zeiss smt", [fab]) == []  # sin match: no evaluable
+
+
+# --- cura del resolver: mismo CIK = misma identidad legal (decreto) ----------
+
+
+@pytest.mark.django_db
+def test_same_cik_collapses_to_single_identity() -> None:
+    """ORCL + ORCL-PD (mismo CIK) son UN emisor: las dos cotizaciones de una
+    persona legal colapsan a la principal. La ambigüedad falsa muere."""
+    pref = _company("ORCL-PD", "ORACLE CORP")
+    pref.cik, pref.exchange = "0001341439", "NYSE"
+    pref.save()
+    primary = _company("ORCL", "ORACLE CORP")
+    primary.cik, primary.exchange = "0001341439", "NYSE"
+    primary.save()
+    assert _dedupe_identity([pref, primary]) == [primary]
+
+
+@pytest.mark.django_db
+def test_primary_prefers_real_exchange_then_plain_ticker() -> None:
+    otc = _company("HXSCL", "SK hynix Inc.")
+    otc.cik, otc.exchange = "0002120882", "OTC"
+    otc.save()
+    nasdaq = _company("SKHY", "SK hynix Inc.")
+    nasdaq.cik, nasdaq.exchange = "0002120882", "Nasdaq"
+    nasdaq.save()
+    dash = _company("FOO-PD", "Foo Corp")
+    dash.cik, dash.exchange = "0001", "NYSE"
+    dash.save()
+    plain = _company("FOO", "Foo Corp")
+    plain.cik, plain.exchange = "0001", "NYSE"
+    plain.save()
+    assert _dedupe_identity([otc, nasdaq]) == [nasdaq]  # exchange real > OTC
+    assert _dedupe_identity([dash, plain]) == [plain]  # sin guion > con sufijo
+
+
+@pytest.mark.django_db
+def test_missing_cik_never_collapses() -> None:
+    a, b = _company("XXA", "Acme Corp"), _company("XXB", "Acme Corp")
+    assert _dedupe_identity([a, b]) == [a, b]  # sin CIK: ambigüedad intacta
+
+
+@pytest.mark.django_db
+def test_distinct_ciks_stay_ambiguous() -> None:
+    """Doctrina (decreto): CIKs distintos JAMÁS se fusionan — ncr sigue ambiguo."""
+    a = _company("VYX", "NCR Voyix Corp")
+    a.cik = "0000070866"
+    a.save()
+    b = _company("NATL", "NCR Atleos Corp")
+    b.cik = "0001974138"
+    b.save()
+    assert len(_dedupe_identity([a, b])) == 2
+
+
+@pytest.mark.django_db
+def test_scanner_resolves_false_ambiguity_via_cik() -> None:
+    """El scanner ya no rechaza al emisor único con doble cotización."""
+    primary = _company("ORCL", "ORACLE CORP")
+    primary.cik, primary.exchange = "0001341439", "NYSE"
+    primary.save()
+    pref = _company("ORCL-PD", "ORACLE CORP")
+    pref.cik, pref.exchange = "0001341439", "NYSE"
+    pref.save()
+    apple, google = _company("APLE", "Apple Inc."), _company("GOOGL", "Alphabet Inc.")
+    for client in (apple, google):
+        _mention(client, "Oracle")
+    candidates, ambiguous, _ = centrality_candidates()
+    assert ambiguous == []  # la falsa ambigüedad murió
+    assert primary.id in candidates
+    assert len(candidates[primary.id]["clients"]) == 2
 
 
 # --- escáner completo --------------------------------------------------------
