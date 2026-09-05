@@ -2812,3 +2812,11 @@ Tests nuevos: 5 (orphan-cancel, dedup entre corridas, agregado de batch, orden a
 - **Cobertura simétrica**: latido no cierra servicio inyectado (test) + `finally` del latido libera la sesión incluso al morir (assert en test de propagación).
 - **Verificado limpio**: radio de `_live_blueprints` (solo heat ×2), extinción idempotente, advertencia de colisión con dedup por ticker (el caso "operador registra manual DESPUÉS" es responsabilidad del operador por decreto — anotado), reconciliación actualiza avg_price en cada corrida (base de la auto-reparación), dashboard degradación anidada.
 - Suite: **1408 passed**. Gates ×3 limpios.
+
+### Fase B.3 — Sizing Aristocrático y Canibalismo Táctico (2026-09-05)
+- **Dosis aristocrática** (`dynamic_risk_pct`, buckets doctrinales congelados): base por nivel (STRONG 1.5 / BUY 1.0 / SPEC 0.5) × margen DCF (≥40%×1.25, ≥25%×1.10, <15%×0.90) × momentum 20d (>15%×1.20, <0×0.85, sin datos×1.00) → clamp único [0.50, 2.00] + quantize 2dp (hallazgo: multiplicación Decimal acumula escala y viola max_digits). Persistida en `blueprint.risk_pct` (lo usado = lo auditado) + parts del evento.
+- **Ordo amoris del sacrificio**: tesis muerta (0) > peor nivel > mayor distancia precio↔LIMIT (bug cazado: el primer parche invertía el orden — las vivas morían antes). Sacrificio MÍNIMO (mata lo justo), pool RESTING vivas, cancel 404-tolerante, re-marca atómica + evento CANNIBALIZED dedup por orden.
+- **Ledger de liquidez local**: UNA lectura de get_account por corrida; cancels suman local, submits restan local — cero re-polls. Déficit no cubrible → evento ESCASEZ (dedup diario) + emisión diferida.
+- **Decreto diferido puro**: submit fallido tras sacrificio → víctimas quedan muertas (jamás :can2), pérdida delatada (record_error "quedan muertas por decreto"); la liquidez liberada persiste y el ciclo siguiente emite (test del ciclo completo).
+- **R7-1 integrado**: el circuito STALE cancela la orden GTC zombi (capital retenido sin justificación) antes de marcar STALE — cancel-then-mark idempotente, self-healing probado (broker caído → retry → purga completa), stats["zombies"].
+- Suite: **1422 passed**. Gates ×3 limpios. Smoke real: engine genera con dosis aristocrática (1 GENERATED + 10 RESTING + 35 abortos doctrinales), perímetro íntegro.
