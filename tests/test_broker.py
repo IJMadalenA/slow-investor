@@ -84,9 +84,6 @@ class FakeTradingClient:
         self._by_cid[cid] = response
         return response
 
-    def get_order_by_id(self, order_id):
-        return self.orders[uuid.UUID(str(order_id))]
-
     def get_orders(self, filter):
         return list(self.orders.values())
 
@@ -1090,7 +1087,8 @@ def test_vigia_telegram_only_when_executions(db, monkeypatch) -> None:
 
     # 2) corrida con fill: resumen del Vigía
     bp = TradeBlueprint.objects.first()
-    assert bp is not None and bp.broker_order_id is not None
+    assert bp is not None
+    assert bp.broker_order_id is not None
     fake2 = FakeTradingClient()
     fake2.orders[bp.broker_order_id] = SimpleNamespace(
         id=bp.broker_order_id,
@@ -1120,7 +1118,8 @@ def test_broker_sync_endpoint_returns_stats(db, monkeypatch) -> None:
     _inject_fake_client(monkeypatch)
     call_command("emit_orders")
     bp = TradeBlueprint.objects.first()
-    assert bp is not None and bp.broker_order_id is not None
+    assert bp is not None
+    assert bp.broker_order_id is not None
     fake = FakeTradingClient()
     fake.orders[bp.broker_order_id] = SimpleNamespace(
         id=bp.broker_order_id,
@@ -1336,7 +1335,8 @@ def test_dashboard_shows_alpaca_mirror(db, monkeypatch) -> None:
     assert response.status_code == 200
     html = response.content.decode()
     assert "BROKER // ALPACA" in html
-    assert "HRMY" in html and "SMPL" in html
+    assert "HRMY" in html
+    assert "SMPL" in html
     assert "BROKER // DISTRIBUCIÓN" in html
     assert "BROKER // P/L LATENTE" in html
 
@@ -1492,7 +1492,8 @@ def test_dashboard_shows_account_treasury(db, monkeypatch) -> None:
         _position("HRMY", "70", "41.75", "41.98", "16.10", "22.7", "2938.60", "2922.50"),
     ]
     html = _admin_client().get("/admin/dashboard/").content.decode()
-    assert "EQUITY" in html and "BP" in html
+    assert "EQUITY" in html
+    assert "BP" in html
 
 
 @PAPER_ENV
@@ -1616,9 +1617,11 @@ def test_run_sync_closes_service_session(db, monkeypatch) -> None:
     call_command("sync_alpaca")
     assert closed == [1]
 
-    with patch("apps.broker.services.sync._reconcile", side_effect=RuntimeError("caos")):
-        with pytest.raises(RuntimeError):
-            call_command("sync_alpaca")
+    with (
+        patch("apps.broker.services.sync._reconcile", side_effect=RuntimeError("caos")),
+        pytest.raises(RuntimeError),
+    ):
+        call_command("sync_alpaca")
     assert closed == [1, 1]  # cerró incluso con la corrida muerta
 
 
@@ -2025,7 +2028,7 @@ def test_sacrifice_hierarchy_dead_thesis_first(db, monkeypatch) -> None:
 
     call_command("emit_orders")
 
-    fake = _inject_fake_client(monkeypatch)
+    _inject_fake_client(monkeypatch)
     a.refresh_from_db()
     b.refresh_from_db()
     c.refresh_from_db()
@@ -2037,12 +2040,12 @@ def test_sacrifice_hierarchy_dead_thesis_first(db, monkeypatch) -> None:
 
 @PAPER_ENV
 def test_cannibalism_minimum_sacrifice(db, monkeypatch) -> None:
-    """Déficit 510, víctima gorda de 150 (14×... no: 14 shares × 40 = 560...): con
+    """Déficit 510, víctima gorda de 150 (14x... no: 14 shares x 40 = 560...): con
     UNA víctima basta, la segunda vive — jamás más de lo necesario."""
     fat = _trap("FAT", level="SPECULATIVE_BUY", limit="40.0000", shares=40)  # 1600
     slim = _trap("SLM", level="BUY", limit="40.0000", shares=1)  # 40
     _poor_liquidity(monkeypatch, buying_power="100.00")
-    generated = _blueprint_row(status=TradeBlueprint.Status.GENERATED)  # need 560
+    _blueprint_row(status=TradeBlueprint.Status.GENERATED)  # need 560
 
     call_command("emit_orders")
 
@@ -2091,7 +2094,7 @@ def test_cannibalize_tolerates_cancel_404(db, monkeypatch) -> None:
     re-marca local procede — idempotencia de la purga."""
     victim = _trap("AAA")
     _poor_liquidity(monkeypatch, buying_power="50.00")
-    generated = _blueprint_row(status=TradeBlueprint.Status.GENERATED)
+    _blueprint_row(status=TradeBlueprint.Status.GENERATED)
 
     fake = _poor_liquidity(monkeypatch, buying_power="50.00")
 
@@ -2173,11 +2176,11 @@ def test_submit_failure_after_sacrifice_deferred_pure(db, monkeypatch) -> None:
 
 
 @PAPER_ENV
-def test_DEBUG_sacrifice_trace(db, monkeypatch) -> None:
+def test_debug_sacrifice_trace(db, monkeypatch) -> None:
     a = _trap("AAA", level="STRONG_BUY", thesis="INVALIDADA", close="50.00")
     b = _trap("BBB", level="SPECULATIVE_BUY", thesis="VIGENTE", close="50.00")
     c = _trap("CCC", level="BUY", thesis="VIGENTE", close="40.50")
-    fake = _poor_liquidity(monkeypatch, buying_power="50.00")
+    _poor_liquidity(monkeypatch, buying_power="50.00")
     generated = _blueprint_row(status=TradeBlueprint.Status.GENERATED)
     from importlib import import_module
 
@@ -2321,7 +2324,7 @@ def test_cannibalize_preserves_partial_fill(db, monkeypatch) -> None:
     reales — la póliza pasa a FILLED (jamás CANCELLED), el lote nace y el
     OCO la escuda en el sync siguiente. El ledger solo libera lo NO llenado."""
     victim = _trap("AAA")
-    generated = _blueprint_row(status=TradeBlueprint.Status.GENERATED)
+    _blueprint_row(status=TradeBlueprint.Status.GENERATED)
     fake = _poor_liquidity(monkeypatch, buying_power="200.00")  # déficit 360
     _seed_order_response(fake, victim.broker_order_id, filled_qty="5")
     # la orden post-cancel es visible para el Vigía (get_orders_all)
@@ -2394,7 +2397,7 @@ def test_cannibalize_422_already_filled_aborts_sacrifice(db, monkeypatch) -> Non
     El sacrificio ABORTA (víctima intacta, cero CANNIBAL) y delega al Vigía
     la asimilación del lote real — jamás se mutila una orden llenada."""
     victim = _trap("AAA")
-    generated = _blueprint_row(status=TradeBlueprint.Status.GENERATED)
+    _blueprint_row(status=TradeBlueprint.Status.GENERATED)
     fake = _poor_liquidity(monkeypatch, buying_power="50.00")
 
     def filled_before_delete(order_id):
@@ -2440,8 +2443,10 @@ def test_stale_purge_422_defers_and_heals(db, monkeypatch) -> None:
     run_blueprint_engine(service=AlpacaService())  # el broker ya respondió
     victim.refresh_from_db()
     whole.refresh_from_db()
-    assert victim.status == "STALE" and victim.order_status == "CANCELLED"
-    assert whole.status == "STALE" and whole.order_status == "CANCELLED"
+    assert victim.status == "STALE"
+    assert victim.order_status == "CANCELLED"
+    assert whole.status == "STALE"
+    assert whole.order_status == "CANCELLED"
 
 
 # --- B.4: El Escudo Dinámico (trinquete: el SL jamás retrocede) ----------------
@@ -2473,11 +2478,11 @@ def _to_trail_state(monkeypatch, price: str):
 
 @PAPER_ENV
 def test_trailing_raises_shield_after_full_advance(db, monkeypatch) -> None:
-    """Avance ≥ 2×ATR: el trinquete sube SL y expande TP — jamás un solo
+    """Avance >= 2xATR: el trinquete sube SL y expande TP — jamás un solo
     movimiento parcial del escudo (se re-emite OCO completo versionado)."""
     from apps.broker.services.trailing import run_trailing
 
-    bp = _to_trail_state(monkeypatch, price="46.00")  # avance 6.0 ≥ 2×1.10
+    bp = _to_trail_state(monkeypatch, price="46.00")  # avance 6.0 >= 2x1.10
     old_oco = bp.broker_oco_order_id
     fake = _inject_fake_client(monkeypatch)
     fake.orders[old_oco] = SimpleNamespace(  # el OCO viejo vivo para el Vigía
@@ -2511,8 +2516,10 @@ def test_trailing_never_relaxes_a_loser(db, monkeypatch) -> None:
     stats = run_trailing()
 
     bp.refresh_from_db()
-    assert stats["trailing"] == 0 and stats["skipped"] == 1
-    assert bp.sl_price == old_sl and bp.tp_price == old_tp
+    assert stats["trailing"] == 0
+    assert stats["skipped"] == 1
+    assert bp.sl_price == old_sl
+    assert bp.tp_price == old_tp
     assert bp.broker_oco_order_id == old_oco
     fake = _inject_fake_client(monkeypatch)
     assert fake.canceled == []
@@ -2520,7 +2527,7 @@ def test_trailing_never_relaxes_a_loser(db, monkeypatch) -> None:
 
 @PAPER_ENV
 def test_trailing_requires_full_advance(db, monkeypatch) -> None:
-    """Avance < 2×ATR: el escudo no se toca."""
+    """Avance < 2xATR: el escudo no se toca."""
     from apps.broker.services.trailing import run_trailing
 
     bp = _to_trail_state(monkeypatch, price="41.00")  # avance 1.0 < 2.2
@@ -2580,7 +2587,8 @@ def test_trailing_resubmit_failure_delates_and_retries(db, monkeypatch) -> None:
     run_trailing()
 
     bp.refresh_from_db()
-    assert bp.sl_price == old_sl and bp.tp_price == old_tp  # jamás tocado a medias
+    assert bp.sl_price == old_sl
+    assert bp.tp_price == old_tp
     assert bp.broker_oco_order_id == old_oco
     assert SystemEvent.objects.filter(message__icontains="trailing_resubmit").count() == 1
 
@@ -2611,7 +2619,8 @@ def test_trailing_422_means_exit_already_filled(db, monkeypatch) -> None:
     stats = run_trailing()
 
     bp.refresh_from_db()
-    assert stats["trailing"] == 0 and stats["errors"] == 1
+    assert stats["trailing"] == 0
+    assert stats["errors"] == 1
     assert bp.sl_price == old_sl
     assert bp.broker_oco_order_id == old_oco
 
@@ -2666,7 +2675,7 @@ def test_trailing_429_aborts_whole_run(db, monkeypatch) -> None:
     posiciones jamás se tocan — sus escudos viven) y delata con dedup."""
     from apps.broker.services.trailing import run_trailing
 
-    first = _to_trail_state(monkeypatch, price="46.00")  # trampa 1 (429 aquí)
+    _to_trail_state(monkeypatch, price="46.00")  # trampa 1 (429 aquí)
     second = _blueprint_row(ticker="BRK2")
     TradeBlueprint.objects.filter(pk=second.pk).update(
         order_status="FILLED",
@@ -3012,7 +3021,6 @@ def test_pending_cancel_limbo_with_unfillable_legs_re_shields(db, monkeypatch) -
 
     # control doctrinal: pierna NEW (llenable) se respeta — jamás doble escudo
     bp2 = _blueprint_row(ticker="BRK2")
-    fake2_orders = fake.orders
     call_command("emit_orders")
     bp2.refresh_from_db()
     fake.orders[bp2.broker_order_id] = SimpleNamespace(
@@ -3055,7 +3063,8 @@ def test_batch_carries_oco_legs(db, monkeypatch) -> None:
 
     call_command("sync_alpaca")
 
-    assert captured and captured[0].nested is True
+    assert captured
+    assert captured[0].nested is True
 
 
 @PAPER_ENV
@@ -3073,13 +3082,15 @@ def test_broker_emit_endpoint_places_orders_and_returns_stats(db, monkeypatch) -
     body = response.json()
     assert body["emitted"] == 1
     bp = TradeBlueprint.objects.first()
-    assert bp is not None and bp.broker_order_id is not None
+    assert bp is not None
+    assert bp.broker_order_id is not None
 
 
 @PAPER_ENV
 def test_broker_emit_endpoint_skips_when_already_running(db, monkeypatch) -> None:
     """Single-flight: el 2º trigger concurrente no duplica órdenes."""
     from django.test import Client
+
     import apps.core.api_orchestration as orch
 
     _blueprint_row()

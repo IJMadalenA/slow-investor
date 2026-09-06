@@ -60,6 +60,24 @@ class RealNetworkAccess(BaseException):
 
 
 @pytest.fixture(autouse=True)
+def _blueprint_broker(monkeypatch):
+    """Compuerta B (Fase LLM): broker contable para las pólizas tácticas.
+
+    El mundo sano de tests tiene buying_power=$1_000_000: ninguna posición de
+    fixture lo cruza (umbral 15% = $150k) y el Juez (Kimi K3) jamás despierta.
+    Los tests de la compuerta (test_llm_gates) inyectan su propio broker
+    diminuto encima — última escritura gana.
+    """
+    from apps.tactics.services import blueprint as blueprint_mod
+
+    class _FakeAlpaca:
+        def get_account(self) -> dict[str, str]:
+            return {"equity": "1000000", "cash": "1000000", "buying_power": "1000000"}
+
+    monkeypatch.setattr(blueprint_mod, "AlpacaService", _FakeAlpaca)
+
+
+@pytest.fixture(autouse=True)
 def _no_real_network(monkeypatch):
     """Guard de hermeticidad: los tests jamás tocan la red real.
 

@@ -9,6 +9,7 @@ from pathlib import Path
 import httpx
 import pytest
 import respx
+from django.conf import settings
 from django.test import override_settings
 
 from apps.filings.models import Company
@@ -30,11 +31,17 @@ def _ok(payload: dict) -> httpx.Response:
     return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(payload)}}]})
 
 
-def _role_router(cio_output: str = "VERDICT: SELL\nRATIONALE: nada nuevo"):
+def _role_router(
+    cio_output: str = "VERDICT: SELL\nRATIONALE: nada nuevo",
+    frontier_cio_output: str | None = None,
+):
     """Respuesta LLM enrutada por rol (system message), no por orden de llegada.
 
     El tribunal lanza quant/supply/geo en paralelo: el orden de las tres
-    primeras llamadas es indeterminado.
+    primeras llamadas es indeterminado. Fase LLM: si se provee
+    frontier_cio_output, el CIO del modelo frontera (Kimi K3, identificado
+    por el campo model del payload) recibe su propia respuesta — así se
+    ensayan las compuertas del Juez.
     """
     outputs = [
         ("analista cuantitativo institucional", "informe cuantitativo completo y detallado"),
@@ -45,7 +52,14 @@ def _role_router(cio_output: str = "VERDICT: SELL\nRATIONALE: nada nuevo"):
     ]
 
     def respond(request: httpx.Request) -> httpx.Response:
-        system = json.loads(request.content)["messages"][0]["content"]
+        body = json.loads(request.content)
+        system = body["messages"][0]["content"]
+        if (
+            frontier_cio_output is not None
+            and "Chief Investment Officer" in system
+            and body.get("model") == settings.OPENROUTER_MODEL_FRONTIER
+        ):
+            return _ok({"output": frontier_cio_output})
         for key, output in outputs:
             if key in system:
                 return _ok({"output": output})
@@ -195,14 +209,9 @@ def test_parse_cio_output() -> None:
 # ---------------------------------------------------------------- tribunal
 
 
-@override_settings(
-    OPENROUTER_API_KEY="test-key",
-    OPENROUTER_BASE_URL="http://llm.test",
-    OPENROUTER_MODEL="deepseek/deepseek-v4-flash",
-)
-@pytest.mark.django_db(transaction=True)
-def test_run_tribunal_happy(company, monkeypatch) -> None:
-    from apps.fundamentals.services.scoring import ScoringSnapshot, scoring_snapshot
+def _patch_tribunal_data(monkeypatch) -> None:
+    """Arnés de datos del Tribunal: scoring, valuación, 10-K y noticias falsos."""
+    from apps.fundamentals.services.scoring import scoring_snapshot
     from apps.market.services import valuation as valuation_svc
 
     snapshot = ScoringSnapshot(
@@ -232,6 +241,16 @@ def test_run_tribunal_happy(company, monkeypatch) -> None:
         "apps.filings.services.document.get_latest_annual_context", lambda ticker: fake_context
     )
     monkeypatch.setattr("apps.market.services.news.get_company_news", lambda ticker, name=None: [])
+
+
+@override_settings(
+    OPENROUTER_API_KEY="test-key",
+    OPENROUTER_BASE_URL="http://llm.test",
+    OPENROUTER_MODEL="deepseek/deepseek-v4-flash",
+)
+@pytest.mark.django_db(transaction=True)
+def test_run_tribunal_happy(company, monkeypatch) -> None:
+    _patch_tribunal_data(monkeypatch)
 
     with respx.mock(base_url="http://llm.test") as router:
         route = router.post("/chat/completions").mock(side_effect=_role_router())
@@ -371,7 +390,11 @@ def test_prompts_contain_calibration_rules() -> None:
     assert "STRICTLY FORBIDDEN from outputting the word 'ERROR'" in prompts["quant"]["system"]
     assert "NO NEWS IS GOOD NEWS" in prompts["geo"]["system"]
     assert "DATA ANOMALY TOLERANCE" in prompts["cio"]["system"]
-    assert "exact 6 verdicts" in prompts["cio"]["system"]
+    # Fase LLM: el CIO emite 7 niveles — UNCERTAIN es recurso de última
+    # instancia (conflicto irreconciliable), jamás timidez.
+    assert "TOXIC, UNCERTAIN]" in prompts["cio"]["system"]
+    assert "no una salida" in prompts["cio"]["system"]
+    assert "CONTRADICEN de forma irreconciliable" in prompts["cio"]["system"]
     assert "ÚNICA excepción" not in prompts["cio"]["system"]
     assert "ALERT" not in prompts["cio"]["system"]
     assert "ERROR" not in prompts["cio"]["system"]

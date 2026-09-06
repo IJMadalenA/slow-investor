@@ -12,8 +12,11 @@ from apps.supply_chain.services.tribunal import SIX_LEVELS
 
 VERDICT_RANK = {level: index for index, level in enumerate(SIX_LEVELS)}
 
-# Eval T11: deepseek-v4-flash, 6 tickers, $0.024 → ~$0.004/tribunal completo.
-COST_PER_TICKER = 0.004
+# Eval T11 (flash): 6 tickers, $0.024 → ~$0.004/tribunal. Fase LLM: la flota
+# de 3 modelos manda el Tribunal a DeepSeek V4 Pro (25x flash) — estimado
+# ~$0.025/tribunal (5 roles x ~3k in + 0.5k out); el Juez (Kimi K3) solo
+# entra por compuerta y queda en SystemEvent, no en este promedio.
+COST_PER_TICKER = 0.025
 
 
 def rank_survivors(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:

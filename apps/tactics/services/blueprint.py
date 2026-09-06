@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 from decimal import ROUND_DOWN, Decimal
 from typing import Any
 
@@ -42,6 +43,8 @@ _DEAD_BLUEPRINT_ORDER_STATUS = (
     TradeBlueprint.OrderStatus.CANCELLED,
     TradeBlueprint.OrderStatus.REJECTED,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def equity_base() -> tuple[Decimal, str]:
@@ -219,6 +222,119 @@ def _abort(reason: str, company: Company, parts: dict[str, Any]) -> None:
     _record_event("ABORT", company, reason, parts)
 
 
+_BP_GATE_PCT = Decimal("0.15")  # decreto del operador: 15% del buying power libre
+
+
+def _capital_gate(outcome: VerdictOutcome, sizing: Any, ticker: str) -> str | None:
+    """Compuerta B (Fase LLM): riesgo de capital crítico → el Juez audita.
+
+    Si la posición exigida supera el 15% del buying power libre de Alpaca,
+    el veredicto fundacional se re-dictamina con Kimi K3 (OPENROUTER_MODEL_
+    FRONTIER) sobre los informes persistidos del Verdict. El Juez ratifica un
+    nivel BUY → se procede. Cualquier otra cosa (SELL/UNCERTAIN/UNPARSEABLE),
+    Juez inaccesible o sin informes que auditar → veto con nombre propio:
+    no se opera sin segunda instancia. Sin buying power legible → aborto
+    fail-safe (la compuerta no puede auditar). Devuelve None para proceder
+    o el motivo de aborto.
+    """
+    from apps.core.services.alerts import send_telegram_alert
+    from apps.supply_chain.services import tribunal as tribunal_svc
+    from apps.supply_chain.services.llm import LLMError
+
+    position_value = (
+        Decimal(str(sizing.position_value)) if sizing.position_value is not None else None
+    )
+    if position_value is None:
+        return None  # sin valor de posición no hay riesgo de capital que auditar
+    try:
+        account = AlpacaService().get_account()
+        bp = Decimal(str(account["buying_power"])) if account.get("buying_power") else None
+    except Exception:
+        logger.warning("compuerta B: buying power ilegible", exc_info=True)
+        bp = None
+    if bp is None:
+        return (
+            "sin buying power de Alpaca: la compuerta del Juez no puede "
+            "auditar el riesgo de capital (fail-safe)"
+        )
+    threshold = bp * _BP_GATE_PCT
+    if position_value <= threshold:
+        return None
+    verdict_row = outcome.verdict
+    verdict_level = verdict_row.verdict
+    reports = (
+        verdict_row.quant_report,
+        verdict_row.supply_report,
+        verdict_row.geopolitical_report,
+        verdict_row.devil_report,
+    )
+    frontier = getattr(settings, "OPENROUTER_MODEL_FRONTIER", "")
+    if not all(reports):
+        return (
+            f"veto del Juez: la posición ({position_value}) supera el 15% del "
+            f"buying power ({threshold}) y no hay informes completos para "
+            "auditar el veredicto fundacional — no se opera sin segunda instancia"
+        )
+    try:
+        frontier_verdict, _ = tribunal_svc.frontier_ruling(ticker, *reports)
+    except (tribunal_svc.TribunalError, LLMError) as exc:
+        SystemEvent.objects.create(
+            kind=SystemEvent.Kind.ERROR,
+            company=verdict_row.company,
+            message=(
+                f"{ticker}: Juez inaccesible en compuerta B — no se opera sin "
+                f"segunda instancia ({exc})"
+            ),
+            payload={"ticker": ticker, "gate": "B", "position_value": str(position_value)},
+        )
+        return (
+            f"Juez inaccesible ({exc}): la posición ({position_value}) supera el "
+            "15% del buying power y no se opera sin segunda instancia"
+        )
+    payload = {
+        "ticker": ticker,
+        "gate": "B",
+        "frontier": frontier,
+        "frontier_verdict": frontier_verdict,
+        "founding_verdict": verdict_level,
+        "position_value": str(position_value),
+        "buying_power": str(bp),
+    }
+    if frontier_verdict not in BUY_LEVELS:
+        SystemEvent.objects.create(
+            kind=SystemEvent.Kind.TACTICS,
+            company=verdict_row.company,
+            message=(
+                f"{ticker}: VETO del Juez — {frontier_verdict} sobre el veredicto "
+                f"fundacional {verdict_level} con posición {position_value} "
+                f"(15% BP = {threshold})"
+            ),
+            payload=payload,
+        )
+        try:
+            send_telegram_alert(
+                f"🚫 VETO DEL JUEZ · {ticker}: posición {position_value} > 15% BP "
+                f"({threshold}) → Kimi K3 dicta {frontier_verdict} sobre "
+                f"{verdict_level}. Blueprint abortado."
+            )
+        except Exception:  # pragma: no cover - best-effort, jamás tumba
+            logger.exception("veto del Juez: Telegram falló")
+        return (
+            f"veto del Juez: {frontier_verdict} sobre el veredicto fundacional "
+            f"{verdict_level} con posición {position_value} (15% BP = {threshold})"
+        )
+    SystemEvent.objects.create(
+        kind=SystemEvent.Kind.LLM,
+        company=verdict_row.company,
+        message=(
+            f"{ticker}: el Juez ratifica {frontier_verdict} — posición "
+            f"{position_value} supera el 15% del buying power ({threshold})"
+        ),
+        payload=payload,
+    )
+    return None
+
+
 def generate_blueprint(outcome: VerdictOutcome) -> TradeBlueprint | None:
     """Materializa un veredicto BUY vigente en un blueprint (o aborta).
 
@@ -300,14 +416,14 @@ def generate_blueprint(outcome: VerdictOutcome) -> TradeBlueprint | None:
     if cap_warnings:
         parts["cap_warnings"] = cap_warnings
 
-    # B.3 — Sizing Aristocrático: dosis = base(nivel) × margen DCF × momentum.
+    # B.3 — Sizing Aristocrático: dosis = base(nivel) x margen DCF x momentum.
     # El descuento es la brecha real entre la entrada despejada y el ancla.
     discount_pct = (Decimal(str(fair_price)) - entry) / Decimal(str(fair_price)) * 100
     momentum = _momentum_20d(company)
     risk_dose = sizing_svc.dynamic_risk_pct(outcome.verdict.verdict, discount_pct, momentum)
     parts["risk_pct"] = (
-        f"{risk_dose} ({outcome.verdict.verdict} × margen {discount_pct:.1f}% "
-        f"× momentum {('%.1f%%' % momentum) if momentum is not None else 'sin datos'})"
+        f"{risk_dose} ({outcome.verdict.verdict} x margen {discount_pct:.1f}% "
+        f"x momentum {(f'{momentum:.1f}%') if momentum is not None else 'sin datos'})"
     )
 
     pre_heat = heat_used()
@@ -332,6 +448,14 @@ def generate_blueprint(outcome: VerdictOutcome) -> TradeBlueprint | None:
     # viene del único constructor del dataclass.
     assert sizing.stop_distance is not None
     assert sizing.tp_price is not None
+    # Compuerta B (Fase LLM): el Juez audita ANTES del bloque atómico (I/O de
+    # red fuera de la transacción). Audita la dosis pre-lock: el re-sizing
+    # bajo heat solo puede REDUCIR la posición, jamás agrandarla — lo
+    # auditado es una cota superior de lo emitido.
+    veto_reason = _capital_gate(outcome, sizing, ticker)
+    if veto_reason is not None:
+        abort(veto_reason)
+        return None
     try:
         with transaction.atomic():
             # Carrera A-2: el presupuesto es global — advisory lock primero,

@@ -34,8 +34,8 @@ def _is_rate_limited(exc: Exception) -> bool:
     return 429 in (getattr(exc, "code", None), getattr(exc, "status_code", None))
 
 
-TRAIL_TRIGGER = Decimal("2.00")  # avance ≥ 2×ATR activa el trinquete
-TRAIL_DISTANCE = Decimal("2.00")  # nuevo SL = precio − 2×ATR
+TRAIL_TRIGGER = Decimal("2.00")  # avance >= 2xATR activa el trinquete
+TRAIL_DISTANCE = Decimal("2.00")  # nuevo SL = precio - 2xATR
 _RETRY_SUBMIT = 2  # una re-tirada inmediata: el escudo jamás queda desnudo por un toque
 
 

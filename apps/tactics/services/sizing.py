@@ -62,14 +62,14 @@ def _momentum_mult(momentum_r20: float | None) -> Decimal:
 
 
 def dynamic_risk_pct(level: str, discount_pct: Decimal, momentum_r20: float | None) -> Decimal:
-    """Dosis aristocrática: base por nivel × margen DCF × momentum, con un
+    """Dosis aristocrática: base por nivel x margen DCF x momentum, con un
     único clamp [0.5, 2.0]. El heat 6% global manda por encima (ley 6 de
     size_position): el aristócrata obedece el presupuesto de cartera.
     Nivel desconocido → dosis SPECULATIVE (conservación por defecto)."""
     base = RISK_BASE_BY_LEVEL.get(level, RISK_BASE_BY_LEVEL["SPECULATIVE_BUY"])
     risk = base * _margin_mult(discount_pct) * _momentum_mult(momentum_r20)
     # clamp primero, quantize después: la multiplicación Decimal acumula
-    # escala (1.00×1.10=1.1000) — la dosis vive a 2dp (1bp de granularidad)
+    # escala (1.00x1.10=1.1000) — la dosis vive a 2dp (1bp de granularidad)
     # y jamás viola max_digits del campo persistido.
     return min(max(risk, RISK_FLOOR), RISK_CEIL).quantize(Decimal("0.01"))
 

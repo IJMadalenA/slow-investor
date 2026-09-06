@@ -328,7 +328,7 @@ def broker_heartbeat(request):
 def broker_trailing(request):
     """El Escudo Dinámico (B.4): evaluación de trailing con trinquete.
 
-    Avance ≥ 2×ATR sobre la entrada real → SL sube y TP se expande (ambos,
+    Avance >= 2xATR sobre la entrada real → SL sube y TP se expande (ambos,
     jamás uno solo; jamás hacia abajo). OCO re-emitido con cid versionado;
     fallo del re-submit → error delatado y re-qualificación el próximo run.
     """

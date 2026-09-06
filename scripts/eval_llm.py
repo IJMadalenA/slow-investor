@@ -34,7 +34,10 @@ from apps.supply_chain.services import extract as svc
 from apps.supply_chain.services.llm import LLMError
 
 MODELS = [
-    "deepseek/deepseek-v4-flash",
+    # Flota de 3 modelos (Fase LLM): percepción / intelecto / juez.
+    "deepseek/deepseek-v4-flash-0731",
+    "deepseek/deepseek-v4-pro-0813",
+    "moonshotai/kimi-k3",
 ]
 
 GOLDEN: dict[str, str] = {

@@ -555,7 +555,8 @@ class EvaluateOut(BaseModel):
 def evaluate_ticker(ticker: str, model: str | None = None) -> EvaluateOut:
     """⚠️ ACCIÓN COSTOSA — Tribunal completo (5 roles LLM) sobre un ticker:
     ingesta de datos + deliberación paralela + persistencia del veredicto.
-    LATENCIA: 1-5 minutos. COSTE: ~$0.004 por llamada en OpenRouter.
+    LATENCIA: 1-5 minutos. COSTE: ~$0.025 por llamada (DeepSeek V4 Pro,
+    Fase LLM); el Juez K3 solo entra por compuerta y sube el total.
     Si el ticker tiene defecto estructural conocido o la ingesta falla,
     error sin gastar LLM."""
     from apps.supply_chain.services.tribunal import evaluate_and_record

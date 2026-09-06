@@ -16,6 +16,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from django.conf import settings
+
 from apps.core.adapters import n8n_adapter
 from apps.supply_chain.models import TribunalVerdict
 from apps.supply_chain.services.llm import LLMError, complete_json
@@ -31,8 +33,11 @@ SELL_LEVELS = {"WEAK_SELL", "SELL", "TOXIC"}
 # Fase E (E-4): el CIO solo puede emitir el set canónico. UNPARSEABLE se
 # conserva como sentinela auditable (excluido del ciclo de outcomes); cualquier
 # otra palabra es TribunalError pre-persistencia: el veredicto basura jamás
-# entra a la memoria del Tribunal.
-CANONICAL_VERDICTS = BUY_LEVELS | SELL_LEVELS
+# entra a la memoria del Tribunal. UNCERTAIN (Fase LLM): incertidumbre
+# epistémica del CIO — dispara la compuerta del Juez (Kimi K3); si el Juez
+# también duda, el candidato se descarta (preferir no operar antes que
+# saltarse la compuerta).
+CANONICAL_VERDICTS = BUY_LEVELS | SELL_LEVELS | {"UNCERTAIN"}
 
 # Adyacencia de 1 nivel sobre el veredicto primario.
 ADJACENCY: dict[str, set[str]] = {
@@ -42,6 +47,9 @@ ADJACENCY: dict[str, set[str]] = {
     "WEAK_SELL": {"SPECULATIVE_BUY", "WEAK_SELL", "SELL"},
     "SELL": {"WEAK_SELL", "SELL", "TOXIC"},
     "TOXIC": {"SELL", "TOXIC"},
+    # UNCERTAIN solo converge consigo mismo: jamás se equipara a un nivel de
+    # dinero; sin ratificación del Juez no es operable.
+    "UNCERTAIN": {"UNCERTAIN"},
 }
 
 # Fallbacks embebidos si el JSON no existe o no tiene el nodo. Mantener
@@ -130,9 +138,18 @@ _BASE_FALLBACK_SYSTEMS: dict[str, str] = {
         "1. DATA ANOMALY TOLERANCE: APIs often provide incomplete or slightly "
         "inconsistent financial data (e.g., missing metrics or lag in margins). "
         "Make the best probabilistic decision using the most solid signals "
-        "(like FCF or Z-Score). You MUST strictly output ONE of these exact 6 "
-        "verdicts: [STRONG_BUY, BUY, SPECULATIVE_BUY, WEAK_SELL, SELL, TOXIC]. "
-        "Any deviation is a failure.\n"
+        "(like FCF or Z-Score). You MUST strictly output ONE of these exact "
+        "verdicts: [STRONG_BUY, BUY, SPECULATIVE_BUY, WEAK_SELL, SELL, TOXIC, "
+        "UNCERTAIN]. Any deviation is a failure.\n"
+        "1-bis. UNCERTAIN es UN RECURSO DE ÚLTIMA INSTANCIA, no una salida "
+        "cómoda. Prohibido usarlo por mera timidez, datos faltantes o "
+        "inconsistencias menores de API. Solo se emite cuando DOS O MÁS "
+        "informes confirman hechos materiales que se CONTRADICEN de forma "
+        "irreconciliable (misma métrica, misma empresa, cifras incompatibles "
+        "que ni la regla cuantitativa resuelve). Si dudas menos que eso, elige "
+        "un nivel de la escala. Un veredicto UNCERTAIN despierta al Juez de "
+        "Última Instancia y se pagará su coste: úsalo solo si el dinero lo "
+        "amerita.\n"
         "2. Si dos informes citan cifras contradictorias para la misma métrica, "
         "confía en el informe cuantitativo (proviene de herramientas con datos "
         "verificados) y desestima la cifra divergente, mencionando la discrepancia "
@@ -553,10 +570,72 @@ def run_cio(
     return _parse_cio_output(output)
 
 
+def frontier_ruling(ticker: str, quant: str, supply: str, geo: str, devil: str) -> tuple[str, str]:
+    """Compuertas A/B (Fase LLM): el Juez de Última Instancia re-dictamina.
+
+    Re-ejecuta el rol CIO con OPENROUTER_MODEL_FRONTIER (Kimi K3) sobre los
+    mismos informes y las mismas restricciones sectoriales. Devuelve
+    (veredicto, rationale) canónicos; puede lanzar TribunalError/LLMError —
+    los callers de las compuertas deciden el fail-safe (no operar).
+    """
+    return run_cio(ticker, quant, supply, geo, devil, model=settings.OPENROUTER_MODEL_FRONTIER)
+
+
+def _escalate_uncertainty(
+    ticker: str, quant: str, supply: str, geo: str, devil: str, rationale: str
+) -> tuple[str, str, str]:
+    """Compuerta A: el Intelecto Operativo reportó UNCERTAIN → el Juez decide.
+
+    Kimi K3 re-dictamina sobre los mismos informes. Ratifica la incertidumbre
+    → candidato descartado (veredicto UNCERTAIN persiste, sin orden). Dicta
+    un nivel canónico → ese manda. Juez inaccesible → se conserva la
+    incertidumbre (doctrina: preferir no operar antes que saltarse la
+    compuerta). Cada brazo queda en el ledger con SystemEvent.
+    """
+    from apps.core.models import SystemEvent
+    from apps.filings.models import Company
+
+    company = Company.objects.filter(ticker=ticker.upper()).first()
+    frontier = settings.OPENROUTER_MODEL_FRONTIER
+    operative = settings.OPENROUTER_MODEL_OPERATIVE
+    try:
+        verdict, out_rationale = frontier_ruling(ticker, quant, supply, geo, devil)
+    except (TribunalError, LLMError) as exc:
+        SystemEvent.objects.create(
+            kind=SystemEvent.Kind.ERROR,
+            company=company,
+            message=f"{ticker}: Juez inaccesible tras UNCERTAIN — candidato descartado ({exc})",
+            payload={"ticker": ticker, "gate": "A", "frontier": frontier},
+        )
+        return "UNCERTAIN", rationale, operative
+    payload = {"ticker": ticker, "gate": "A", "frontier": frontier, "frontier_verdict": verdict}
+    if verdict == "UNCERTAIN":
+        SystemEvent.objects.create(
+            kind=SystemEvent.Kind.LLM,
+            company=company,
+            message=f"{ticker}: el Juez ratifica la incertidumbre — candidato descartado",
+            payload=payload,
+        )
+        return "UNCERTAIN", out_rationale or rationale, frontier
+    SystemEvent.objects.create(
+        kind=SystemEvent.Kind.LLM,
+        company=company,
+        message=f"{ticker}: el Juez dicta {verdict} sobre la incertidumbre del Intelecto",
+        payload=payload,
+    )
+    return verdict, out_rationale, frontier
+
+
 def run_tribunal(ticker: str, *, model: str | None = None) -> TribunalResult:
-    """Ejecuta los 5 roles del tribunal. Lanza TribunalError si faltan datos."""
+    """Ejecuta los 5 roles del tribunal. Lanza TribunalError si faltan datos.
+
+    Flota de 3 modelos (Fase LLM): sin override explícito los 5 roles usan
+    el Intelecto Operativo (OPENROUTER_MODEL_OPERATIVE); si el CIO reporta
+    incertidumbre epistémica, la Compuerta A despierta al Juez (frontier).
+    """
     prompts = load_prompts()
-    quant_raw, supply_raw, geo_raw = _run_analysts(ticker, model=model, prompts=prompts)
+    effective = model or settings.OPENROUTER_MODEL_OPERATIVE
+    quant_raw, supply_raw, geo_raw = _run_analysts(ticker, model=effective, prompts=prompts)
     quant = _sanitize_report(quant_raw, role="quant")
     from apps.filings.models import Company
     from apps.fundamentals.services.derivatives import sentiment_flags, system_flags
@@ -592,9 +671,17 @@ def run_tribunal(ticker: str, *, model: str | None = None) -> TribunalResult:
                 )
     geo = _sanitize_report(geo_raw, role="geopolitical")
     devil = _sanitize_report(
-        run_devil(ticker, quant, supply, geo, model=model, prompts=prompts), role="devil"
+        run_devil(ticker, quant, supply, geo, model=effective, prompts=prompts), role="devil"
     )
-    verdict, rationale = run_cio(ticker, quant, supply, geo, devil, model=model, prompts=prompts)
+    verdict, rationale = run_cio(
+        ticker, quant, supply, geo, devil, model=effective, prompts=prompts
+    )
+    decider = effective
+    if verdict == "UNCERTAIN":
+        # Compuerta A (Fase LLM): incertidumbre epistémica → el Juez decide.
+        verdict, rationale, decider = _escalate_uncertainty(
+            ticker, quant, supply, geo, devil, rationale
+        )
     return TribunalResult(
         ticker=ticker.upper(),
         quant=quant,
@@ -603,7 +690,7 @@ def run_tribunal(ticker: str, *, model: str | None = None) -> TribunalResult:
         devil=devil,
         verdict=verdict,
         rationale=rationale,
-        model=model or "",
+        model=decider,
     )
 
 

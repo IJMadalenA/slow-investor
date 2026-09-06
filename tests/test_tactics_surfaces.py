@@ -27,7 +27,11 @@ def company(db) -> Company:
 
 @pytest.fixture
 def blueprint(company: Company, monkeypatch, settings) -> TradeBlueprint:
-    """Blueprint GENERATED listo: 16 velas + ancla 120 + equity nominal."""
+    """Blueprint GENERATED listo: 16 velas + ancla 120 + equity nominal.
+
+    Compuerta B (Fase LLM): el fixture inyecta un buying power de $10000 —
+    la posición (~$1-2k) queda bajo el 15% ($1500) y el Juez no despierta.
+    """
     settings.TACTICAL_NOMINAL_EQUITY = 10000
     monkeypatch.setattr(mod, "fair_value_fn", lambda ticker: {"fair_price": 120.0, "warnings": []})
     record_verdict(

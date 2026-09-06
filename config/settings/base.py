@@ -20,7 +20,9 @@ class Env(BaseSettings):
     database_url: str = "postgres://slow_investor:slow_investor@localhost:5433/slow_investor"
     allowed_hosts: str = "*"
     openrouter_api_key: str = ""
-    openrouter_model: str = "deepseek/deepseek-v4-flash"
+    openrouter_model: str = "deepseek/deepseek-v4-flash-0731"
+    openrouter_model_operative: str = "deepseek/deepseek-v4-pro-0813"
+    openrouter_model_frontier: str = "moonshotai/kimi-k3"
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
     openbb_fmp_api_key: str = ""
     openbb_tiingo_token: str = ""
@@ -59,7 +61,13 @@ DEBUG = env.debug
 API_KEY = env.api_key
 ALLOWED_HOSTS = [h.strip() for h in env.allowed_hosts.split(",") if h.strip()]
 OPENROUTER_API_KEY = env.openrouter_api_key
+# Flota de 3 modelos (decreto del operador):
+#   OPENROUTER_MODEL          = Motor de Percepción (extracción 10-K, devora tokens)
+#   OPENROUTER_MODEL_OPERATIVE = Intelecto Operativo (Tribunal MAGI, 90% veredictos)
+#   OPENROUTER_MODEL_FRONTIER  = Juez de Última Instancia (compuertas A y B, Kimi K3)
 OPENROUTER_MODEL = env.openrouter_model
+OPENROUTER_MODEL_OPERATIVE = env.openrouter_model_operative
+OPENROUTER_MODEL_FRONTIER = env.openrouter_model_frontier
 OPENROUTER_BASE_URL = env.openrouter_base_url
 FMP_API_KEY = env.openbb_fmp_api_key
 TIINGO_TOKEN = env.openbb_tiingo_token

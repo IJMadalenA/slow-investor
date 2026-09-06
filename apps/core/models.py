@@ -54,6 +54,7 @@ class SystemEvent(TimeStampedUUIDModel):
         RESTATEMENT = "restatement"  # restatement SEC detectado, historia congelada (Fase B)
         DISCOVERY_CYCLE = "discovery_cycle"  # telemetría inmutable del ciclo (Fase W)
         SWEEP = "sweep"  # telemetría del barrido S&P mensual (F62)
+        LLM = "llm"  # gobernanza de la flota de modelos: compuertas del Juez (Fase LLM)
 
     company = models.ForeignKey(
         "filings.Company",
