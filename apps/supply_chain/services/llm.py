@@ -12,7 +12,6 @@ from django.conf import settings
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_MODEL = "deepseek/deepseek-v4-flash"
 DEFAULT_BASE_URL = "https://openrouter.ai/api/v1"
 
 

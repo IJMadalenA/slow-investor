@@ -429,8 +429,10 @@ def _truncate(text: str) -> str:
 # ---------------------------------------------------------------- roles
 
 
-def _run_role(system: str, user: str, *, model: str | None) -> str:
-    payload = complete_json(system, user, model=model)
+def _run_role(
+    system: str, user: str, *, model: str | None, retries: int = 3, timeout: int = 300
+) -> str:
+    payload = complete_json(system, user, model=model, retries=retries, timeout=timeout)
     output = payload.get("output", "")
     if not isinstance(output, str) or not output.strip():
         raise TribunalError("respuesta LLM sin campo 'output'")
@@ -556,6 +558,8 @@ def run_cio(
     *,
     model: str | None = None,
     prompts: dict[str, dict[str, str]] | None = None,
+    retries: int = 3,
+    timeout: int = 300,
 ) -> tuple[str, str]:
     p = prompts or load_prompts()
     user = _json_out(_sub_reports(p["cio"]["text"], quant, supply, geo, devil))
@@ -566,19 +570,36 @@ def run_cio(
     sector_rule = cio_rule_for(company) if company is not None else ""
     if sector_rule:
         user += f"\n\nRESTRICCIÓN SECTORIAL DEL CIO: {sector_rule}"
-    output = _run_role(p["cio"]["system"], user, model=model)
+    output = _run_role(p["cio"]["system"], user, model=model, retries=retries, timeout=timeout)
     return _parse_cio_output(output)
+
+
+# Presupuesto LLM del Juez (Cura H1): el Juez es seguro de segunda instancia,
+# jamás dueño del reloj — un Kimi colgado no puede agotar el timeout (600s) de
+# los flujos n8n (WF08 cadena blueprints→emisión, DRAIN del descubrimiento).
+JUDGE_RETRIES = 2
+JUDGE_TIMEOUT_S = 120
 
 
 def frontier_ruling(ticker: str, quant: str, supply: str, geo: str, devil: str) -> tuple[str, str]:
     """Compuertas A/B (Fase LLM): el Juez de Última Instancia re-dictamina.
 
     Re-ejecuta el rol CIO con OPENROUTER_MODEL_FRONTIER (Kimi K3) sobre los
-    mismos informes y las mismas restricciones sectoriales. Devuelve
-    (veredicto, rationale) canónicos; puede lanzar TribunalError/LLMError —
-    los callers de las compuertas deciden el fail-safe (no operar).
+    mismos informes y las mismas restricciones sectoriales, con presupuesto
+    LLM apretado (JUDGE_RETRIES/JUDGE_TIMEOUT_S). Devuelve (veredicto,
+    rationale) canónicos; puede lanzar TribunalError/LLMError — los callers
+    de las compuertas deciden el fail-safe (no operar).
     """
-    return run_cio(ticker, quant, supply, geo, devil, model=settings.OPENROUTER_MODEL_FRONTIER)
+    return run_cio(
+        ticker,
+        quant,
+        supply,
+        geo,
+        devil,
+        model=settings.OPENROUTER_MODEL_FRONTIER,
+        retries=JUDGE_RETRIES,
+        timeout=JUDGE_TIMEOUT_S,
+    )
 
 
 def _escalate_uncertainty(

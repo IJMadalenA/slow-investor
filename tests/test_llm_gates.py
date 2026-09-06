@@ -127,7 +127,7 @@ def test_gate_a_judge_unreachable_prefers_not_operating(company, monkeypatch) ->
         route = router.post("/chat/completions").mock(side_effect=respond)
         result = tvl.run_tribunal("msft")
 
-    assert route.call_count == 8  # 5 roles + 3 intentos del Juez (reintentos del cliente)
+    assert route.call_count == 7  # 5 roles + 2 intentos del Juez (JUDGE_RETRIES)
     assert result.verdict == "UNCERTAIN"
     assert SystemEvent.objects.filter(
         kind=SystemEvent.Kind.ERROR, message__icontains="Juez inaccesible"
@@ -269,3 +269,156 @@ def test_gate_b_silent_under_15_percent(monkeypatch) -> None:
     assert bp is not None
     assert calls["n"] == 0
     assert not SystemEvent.objects.filter(kind=SystemEvent.Kind.LLM).exists()
+
+
+# --------------------------------------------------- blindaje (Cura 3: huecos)
+
+
+@LLM_SETTINGS
+@pytest.mark.django_db(transaction=True)
+def test_gate_a_kimi_alucinates_non_canonical(company, monkeypatch) -> None:
+    """Kimi alucina HOLD → TribunalError interceptado: descarte + evento ERROR."""
+    _patch_tribunal_data(monkeypatch)
+    with respx.mock(base_url="http://llm.test") as router:
+        route = router.post("/chat/completions").mock(
+            side_effect=_role_router(
+                cio_output="VERDICT: UNCERTAIN\nRATIONALE: informes irreconciliables",
+                frontier_cio_output="VERDICT: HOLD\nRATIONALE: alucinación del Juez",
+            )
+        )
+        result = tvl.run_tribunal("msft")
+
+    # 5 roles + 1 llamada del Juez: la alucinación es una respuesta 200 válida,
+    # el TribunalError de parseo no es transportable — jamás re-intenta.
+    assert route.call_count == 6
+    assert result.verdict == "UNCERTAIN"
+    assert result.model == settings.OPENROUTER_MODEL_OPERATIVE  # el Juez no decidió
+    assert SystemEvent.objects.filter(
+        kind=SystemEvent.Kind.ERROR, message__icontains="Juez inaccesible"
+    ).exists()
+
+
+@pytest.mark.django_db
+def test_gate_b_kimi_alucinates_non_canonical(monkeypatch) -> None:
+    """Kimi alucina HOLD en compuerta B → veto fail-safe + evento ERROR."""
+    from apps.supply_chain.services.tribunal import TribunalError
+
+    monkeypatch.setattr(
+        "apps.tactics.services.blueprint.equity_base",
+        lambda: (Decimal("10000"), "test"),
+    )
+    _big_broker(monkeypatch, "1000")
+    outcome = _setup_outcome("JUDGE6")
+
+    def judge_delusional(*_a, **_kw):
+        raise TribunalError("veredicto del CIO no canónico: HOLD")
+
+    monkeypatch.setattr(tvl, "frontier_ruling", judge_delusional)
+    bp = bp_mod.generate_blueprint(outcome)
+
+    assert bp is None
+    assert TradeBlueprint.objects.count() == 0
+    assert SystemEvent.objects.filter(
+        kind=SystemEvent.Kind.ERROR, message__icontains="Juez inaccesible"
+    ).exists()
+
+
+@LLM_SETTINGS
+@pytest.mark.django_db(transaction=True)
+def test_evaluate_and_record_persists_uncertain_verdict(company, monkeypatch) -> None:
+    """Flujo completo: Pro duda, Kimi ratifica → veredicto UNCERTAIN persistido
+    con model=frontier, excluido del ciclo de outcomes."""
+    _patch_tribunal_data(monkeypatch)
+    monkeypatch.setattr("apps.core.services.pipeline.ensure_data", lambda ticker: [])
+    with respx.mock(base_url="http://llm.test") as router:
+        router.post("/chat/completions").mock(
+            side_effect=_role_router(
+                cio_output="VERDICT: UNCERTAIN\nRATIONALE: irreconciliable",
+                frontier_cio_output="VERDICT: UNCERTAIN\nRATIONALE: ratificado",
+            )
+        )
+        result = tvl.evaluate_and_record("msft", source="mcp")
+
+    assert result["verdict"] == "UNCERTAIN"
+    assert result["model"] == settings.OPENROUTER_MODEL_FRONTIER
+    assert result["persisted"] is True
+    from apps.supply_chain.models import TribunalVerdict
+
+    row = TribunalVerdict.objects.get(company=company, verdict="UNCERTAIN")
+    assert row.model == settings.OPENROUTER_MODEL_FRONTIER
+
+
+@pytest.mark.django_db
+def test_ensure_outcomes_never_creates_row_for_uncertain(company) -> None:
+    """End-to-end: un UNCERTAIN no genera fila de outcome (ni HIT ni MISS)."""
+    from apps.supply_chain.models import TribunalVerdict, VerdictOutcome
+    from apps.supply_chain.services.outcomes import ensure_outcomes
+
+    TribunalVerdict.objects.create(
+        company=company, source="hunt", verdict="UNCERTAIN", rationale="duda"
+    )
+    stats = ensure_outcomes()
+    assert stats["created"] == 0
+    assert VerdictOutcome.objects.count() == 0
+
+
+@pytest.mark.django_db
+def test_position_proposal_returns_none_for_uncertain(company) -> None:
+    """El motor de sizing nunca propone orden sobre una indecisión."""
+    from apps.portfolio.services.proposal import position_proposal
+    from apps.supply_chain.models import TribunalVerdict
+
+    TribunalVerdict.objects.create(
+        company=company, source="hunt", verdict="UNCERTAIN", rationale="duda"
+    )
+    proposal = position_proposal(company.ticker)
+    assert proposal["action"] == "NONE"
+    assert proposal["suggested_weight_pct"] == 0.0
+
+
+@pytest.mark.django_db
+def test_gate_b_also_gates_resting_blueprints(monkeypatch) -> None:
+    """Pin de diseño: una póliza RESTING (reposo, no consume cash aún) se
+    audita igual — cuando el mercado cruce el LIMIT el dinero saldrá."""
+    monkeypatch.setattr(
+        "apps.tactics.services.blueprint.equity_base",
+        lambda: (Decimal("30000"), "test"),
+    )
+    _big_broker(monkeypatch, "1000")  # umbral 15% = 150; la posición ~500 lo supera
+    make_company("JUDGE7")
+    make_prices("JUDGE7", 10.0)
+    make_anchor("JUDGE7", 11.0)  # entry_limit ≈ 4.85 < market 10.5 → RESTING
+    outcome = make_verdict("JUDGE7", "STRONG_BUY")
+    calls = _judge(monkeypatch, "STRONG_BUY")
+
+    bp = bp_mod.generate_blueprint(outcome)
+
+    assert bp is not None
+    assert bp.status == TradeBlueprint.Status.RESTING
+    assert calls["n"] == 1
+    assert SystemEvent.objects.filter(
+        kind=SystemEvent.Kind.LLM, message__icontains="el Juez ratifica"
+    ).exists()
+
+
+def test_frontier_ruling_uses_tight_judge_budget(monkeypatch) -> None:
+    """Cura H1 fijada: el Juez llama con retries=2/timeout=120 — jamás agota
+    el time-to-live de los flujos n8n."""
+    from django.conf import settings as dj_settings
+
+    captured: dict = {}
+
+    def fake_complete_json(system, user, *, model=None, retries=3, timeout=300, **_kw):
+        captured.update({"model": model, "retries": retries, "timeout": timeout})
+        return {"output": "VERDICT: BUY\nRATIONALE: ok"}
+
+    monkeypatch.setattr(tvl, "complete_json", fake_complete_json)
+    verdict, _ = tvl.frontier_ruling("MSFT", "q", "s", "g", "d")
+
+    assert verdict == "BUY"
+    assert captured == {
+        "model": dj_settings.OPENROUTER_MODEL_FRONTIER,
+        "retries": tvl.JUDGE_RETRIES,
+        "timeout": tvl.JUDGE_TIMEOUT_S,
+    }
+    assert (tvl.JUDGE_RETRIES, tvl.JUDGE_TIMEOUT_S) == (2, 120)

@@ -297,7 +297,7 @@ def test_run_tribunal_runs_independent_analysts_in_parallel(company, monkeypatch
     counter = {"n": 0}
     lock = threading.Lock()
 
-    def fake_complete(system: str, user: str, *, model: str | None) -> dict:
+    def fake_complete(system: str, user: str, *, model: str | None, **_kw) -> dict:
         with lock:
             counter["n"] += 1
             is_analyst = counter["n"] <= 3
@@ -475,7 +475,7 @@ def test_run_tribunal_sanitizes_missing_reports(company, monkeypatch) -> None:
     monkeypatch.setattr("apps.market.services.valuation.valuation_snapshot", lambda c: None)
     calls: list[str] = []
 
-    def fake_role(system: str, user: str, *, model: str | None) -> dict:
+    def fake_role(system: str, user: str, *, model: str | None, **_kw) -> dict:
         calls.append(user)
         role_out = "sin datos"
         if "Emite el veredicto final" in user:
@@ -525,7 +525,7 @@ def test_run_tribunal_preserves_reports_mentioning_minor_errors(company, monkeyp
         "margen de error del 5% en estimaciones secundarias."
     )
 
-    def fake_role(system: str, user: str, *, model: str | None) -> dict:
+    def fake_role(system: str, user: str, *, model: str | None, **_kw) -> dict:
         if "Emite el veredicto final" in user:
             return {"output": "VERDICT: BUY\nRATIONALE: búnker real"}
         return {"output": long_report}
@@ -559,7 +559,7 @@ class TestSectorProfilesInTribunal:
         Company.objects.create(ticker="KO", sic="2080", sector="Consumer Defensive")
         captured: dict[str, str] = {}
 
-        def fake_complete(system: str, user: str, *, model: str | None) -> dict:
+        def fake_complete(system: str, user: str, *, model: str | None, **_kw) -> dict:
             captured["user"] = user
             return {"output": "VERDICT: WEAK_SELL\nRATIONALE: trampa de valor"}
 
@@ -572,7 +572,7 @@ class TestSectorProfilesInTribunal:
         Company.objects.create(ticker="ZZZ", sic="9999", sector="Widgets")
         captured: dict[str, str] = {}
 
-        def fake_complete(system: str, user: str, *, model: str | None) -> dict:
+        def fake_complete(system: str, user: str, *, model: str | None, **_kw) -> dict:
             captured["user"] = user
             return {"output": "VERDICT: SELL\nRATIONALE: nada nuevo"}
 

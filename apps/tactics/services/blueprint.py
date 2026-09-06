@@ -241,11 +241,10 @@ def _capital_gate(outcome: VerdictOutcome, sizing: Any, ticker: str) -> str | No
     from apps.supply_chain.services import tribunal as tribunal_svc
     from apps.supply_chain.services.llm import LLMError
 
-    position_value = (
-        Decimal(str(sizing.position_value)) if sizing.position_value is not None else None
-    )
-    if position_value is None:
-        return None  # sin valor de posición no hay riesgo de capital que auditar
+    # Cura M2: el invariante del SizingResult (abort_reason None ⇒ position_value
+    # seteado) se impone aquí — una salida silenciosa jamás salta la compuerta.
+    assert sizing.position_value is not None
+    position_value = Decimal(str(sizing.position_value))
     try:
         account = AlpacaService().get_account()
         bp = Decimal(str(account["buying_power"])) if account.get("buying_power") else None
