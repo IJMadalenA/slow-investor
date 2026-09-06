@@ -12,8 +12,6 @@ from django.conf import settings
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_BASE_URL = "https://openrouter.ai/api/v1"
-
 
 class LLMError(RuntimeError):
     """Fallo irrecuperable del cliente LLM (config, upstream o respuesta inválida)."""
