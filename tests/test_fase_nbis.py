@@ -126,7 +126,9 @@ def test_anchor_uses_market_reference_for_over_scaled_statements(
     # Fase Z: negocio ligero (sin SIC) → el DCF es el ancla (174.97);
     # Graham = sqrt(22.5 x EPS(2.46) x BVPS(100B/4.164B = 24.02)) queda
     # como dato secundario (36.4591, lo que el viejo min() aplastaba).
-    assert fact.fair_value == Decimal("174.9723")
+    # DCF 2 fases (Reapertura Táctica): el valor por acción con shares de
+    # referencia sube (~287) — mismo hecho, nueva matemática.
+    assert fact.fair_value == Decimal("287.0906")
     assert fact.model_used == "dcf"
     assert fact.graham_value == Decimal("36.4591")
 
@@ -145,7 +147,7 @@ def test_anchor_keeps_statement_shares_when_yf_fails(admin_client: Client, monke
     assert fact.shares_outstanding_diluted == Decimal("24285000000")
     # Fase Z: ancla = DCF con shares enfermos (30.0009); el Graham 15.0969
     # queda como dato secundario.
-    assert fact.fair_value == Decimal("30.0009")
+    assert fact.fair_value == Decimal("49.2249")  # misma ley nueva de anclas
     assert fact.model_used == "dcf"
     assert fact.graham_value == Decimal("15.0969")
 
@@ -195,12 +197,14 @@ def test_anchor_persists_when_ratio_is_healthy(admin_client: Client, monkeypatch
     fact = upsert_valuation_fact(Company.objects.get(ticker="NVDAOK"), force=True)
     assert fact is not None
     assert fact.shares_outstanding_diluted == Decimal("24147000000")
-    assert fact.fair_value == Decimal("229.7128")  # DCF sano → persiste
+    assert fact.fair_value == Decimal("380.5166")  # DCF sano (ley nueva) → persiste
 
 
 @pytest.mark.usefixtures("_no_telegram")
 def test_rddt_aborted_by_risk_leaves_system_event(admin_client: Client, monkeypatch) -> None:
-    """NB-5: SL negativo por ATR masivo → ABORTED_BY_RISK en el ledger."""
+    """NB-5 → Reapertura Táctica: FCF negativo (pre-rentabilidad) → ancla
+    Graham (34) < precio (156) → la COMPUERTA ontológica aborta y deja
+    rastro en el ledger (el motivo cambió: precio ≥ FV, no SL negativo)."""
     _company_with_statements("RDDTO", statement_shares=202_029_721.0)
     for st in Statement.objects.filter(company__ticker="RDDTO"):
         d = dict(st.data or {})
@@ -240,11 +244,11 @@ def test_rddt_aborted_by_risk_leaves_system_event(admin_client: Client, monkeypa
     assert bp is None
     event = (
         SystemEvent.objects.filter(
-            kind=SystemEvent.Kind.TACTICS, message__contains="ABORTED_BY_RISK"
+            kind=SystemEvent.Kind.TACTICS, message__contains="sin margen de seguridad"
         )
         .order_by("-created_at")
         .first()
     )
     assert event is not None
-    assert event.message.startswith("ABORTED_BY_RISK")
+    assert "≥ FV" in event.message
     assert event.company.ticker == "RDDTO"

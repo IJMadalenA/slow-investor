@@ -96,12 +96,15 @@ def _facts(**kw):
 
 
 def test_fair_value_is_the_most_prudent_model() -> None:
-    """Con parámetros aprobados el DCF (30.43) es más prudente que Graham
-    (33.54) → min = DCF, model_used = dcf."""
+    """Negocio LIGERO: el DCF manda siempre (Fase Z, sin min()).
+
+    Reapertura Táctica: el fixture produce ROIC proxy 8.33% → g1=8.33% →
+    DCF ~70 vs Graham 33.5; la prudencia del min() solo gobierna el pesado
+    (ver test_fair_value_picks_graham_when_lower)."""
     result = calculate_intrinsic_value(_facts())
     assert result["model_used"] == "dcf"
     assert result["fair_value"] == result["dcf_value"]
-    assert result["dcf_value"] < result["graham_value"]
+    assert result["growth_used"] == D("0.0833")
 
 
 def test_fair_value_picks_graham_when_lower() -> None:

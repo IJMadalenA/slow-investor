@@ -142,18 +142,22 @@ def test_heat_sums_live_blueprints_only(company: Company, outcome: VerdictOutcom
 
 
 @pytest.mark.django_db
-def test_happy_path_creates_generated_blueprint(
+def test_happy_path_creates_resting_blueprint(
     company: Company, outcome: VerdictOutcome, prices, fair_value_ok
 ) -> None:
+    """Reapertura Táctica: la entrada nace SIEMPRE en reposo — LIMIT una
+    pizca bajo el mercado (precio - 0.5xATR) esperando el dip. El GENERATED
+    (compra a mercado) desapareció: jamás se persigue precio."""
     bp = mod.generate_blueprint(outcome)
     assert bp is not None
-    assert bp.status == TradeBlueprint.Status.GENERATED
-    assert bp.entry_price == D("106.0000")
+    assert bp.status == TradeBlueprint.Status.RESTING
+    # close 106, ATR ~3 → entry = 106 - 1.5 = 104.5 (el dip de 0.5xATR)
+    assert bp.entry_price == D("104.5000")
     assert bp.shares >= 1
     assert bp.sl_price < bp.entry_price
     assert bp.tp_price <= bp.fair_value_price
     assert bp.tp_price >= bp.entry_price
-    assert bp.entry_tif == "DAY"
+    assert bp.entry_tif == "GTC"
     assert bp.oco_tif == "GTC"
     assert bp.oco_spec["stop_leg"]["tif"] == "GTC"
     assert bp.oco_spec["limit_leg"]["tif"] == "GTC"
@@ -161,7 +165,7 @@ def test_happy_path_creates_generated_blueprint(
     assert "TACT" in str(bp)
     assert str(bp.shares) in str(bp)
     assert SystemEvent.objects.filter(
-        kind="tactics", dedup_key__startswith="TACTICS:TACT:GENERATED"
+        kind="tactics", dedup_key__startswith="TACTICS:TACT:RESTING"
     ).exists()
 
 
@@ -169,7 +173,7 @@ def test_happy_path_creates_generated_blueprint(
 def test_generation_is_idempotent_by_dedup(outcome: VerdictOutcome, prices, fair_value_ok) -> None:
     mod.generate_blueprint(outcome)
     mod.generate_blueprint(outcome)
-    assert SystemEvent.objects.filter(kind="tactics", dedup_key__contains="GENERATED").count() == 1
+    assert SystemEvent.objects.filter(kind="tactics", dedup_key__contains="RESTING").count() == 1
 
 
 @pytest.mark.django_db
@@ -215,6 +219,11 @@ def test_heat_block_aborts_new_generation(
 ) -> None:
     bp = mod.generate_blueprint(outcome)
     assert bp is not None
+    # Reapertura Táctica: la entrada nace RESTING (no consume heat). Para
+    # llenar el calor simulamos la TRANSICIÓN REAL del sistema — el mercado
+    # cruzó el LIMIT (check_resting_fills) → GENERATED → el riesgo ya vive.
+    bp.status = TradeBlueprint.Status.GENERATED
+    bp.save(update_fields=["status", "updated_at"])
     # llenar el calor hasta el techo con un segundo blueprint (otra empresa)
     other = Company.objects.create(ticker="HOTX", sic="3571")
     record_verdict(
@@ -314,12 +323,12 @@ def test_event_dedup_race_guard(outcome: VerdictOutcome) -> None:
 
 
 @pytest.mark.django_db
-def test_engine_counts_aborts(
+def test_engine_counts_resting(
     company: Company, outcome: VerdictOutcome, prices, monkeypatch
 ) -> None:
-    """Fase O: la ley 3 se satisface por construccion con el entry de valor
-    (ancla fija) → la póliza nace RESTING, jamás abortada por margen."""
-    monkeypatch.setattr(mod, "fair_value_fn", lambda _t: {"fair_price": D("50.00")})
+    """Reapertura Táctica: ancla sobre el mercado → la póliza nace RESTING
+    (LIMIT = precio - 0.5xATR), jamás GENERATED ni abortada por margen."""
+    monkeypatch.setattr(mod, "fair_value_fn", lambda _t: {"fair_price": D("150.00")})
     result = mod.run_blueprint_engine()
     assert result["resting"] == 1
     assert result["generated"] == 0
@@ -369,7 +378,7 @@ def test_generated_event_records_cap_warnings(
 ) -> None:
     """Sin statements, el halving/warning del cap queda rastro en el evento."""
     mod.generate_blueprint(outcome)
-    event = SystemEvent.objects.filter(kind="tactics", dedup_key__contains="GENERATED").first()
+    event = SystemEvent.objects.filter(kind="tactics", dedup_key__contains="RESTING").first()
     assert event is not None
     assert "scoring indisponible" in event.message
 

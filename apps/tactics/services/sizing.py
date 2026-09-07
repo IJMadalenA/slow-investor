@@ -18,6 +18,11 @@ RISK_PCT = Decimal("1.00")  # riesgo por operación: 1% del equity (Van Tharp)
 ATR_PERIOD = 14
 ATR_MULTIPLE = Decimal("2.00")  # SL = entrada - 2xATR
 RR_MIN = Decimal("1.5")  # asimetría mínima exigida
+# Reapertura Táctica (decreto 2026-09-07): la entrada de valor ya no nace en
+# el subsuelo (FV - 3xATR, inalcanzable). Nace una pizca bajo el precio de
+# mercado para cazar el dip intradiario. El margen de seguridad lo impone la
+# compuerta precio < FV y la Ley 3 (TP ≤ FV), no el lugar de la LIMIT.
+ENTRY_DIP_ATR = Decimal("0.50")  # LIMIT = precio - 0.5xATR
 PORTFOLIO_HEAT_MAX_PCT = Decimal("6.00")  # calor máximo de cartera (ruina sistémica)
 
 # --- B.3: Sizing Aristocrático — buckets doctrinales congelados (RFC 2026-09) ---

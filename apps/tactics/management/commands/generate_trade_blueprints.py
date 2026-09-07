@@ -13,6 +13,6 @@ class Command(BaseCommand):
     def handle(self, *args, **options) -> None:
         stats = blueprint_svc.run_blueprint_engine()
         self.stdout.write(
-            "Tactics: generados={generated} abortados={aborted} "
+            "Tactics: generados={generated} reposos={resting} abortados={aborted} "
             "omitidos={skipped} obsoletos={stale}".format(**stats)
         )

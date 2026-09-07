@@ -24,21 +24,29 @@ from apps.filings.services.profile import fetch_sic_from_edgar
 from apps.fundamentals.models import ValuationFact
 from apps.fundamentals.services.scoring import is_financial_sic
 from apps.fundamentals.services.statements import ingest_statements
+from apps.market.services.prices import latest_price
 
 logger = logging.getLogger(__name__)
 
-# Parámetros firmados por el operador (Fase 59). ponytail: doctrina fija;
-# si algún día dependen del perfil de riesgo, moverlos a settings.
-DCF_GROWTH = Decimal("0.03")  # crecimiento base perpetuo
-# Fase N-Deep: clamp del CAGR del FCF que alimenta el DCF (firmado por el
-# operador). Negativo -> 0% (prudencia, no castigo); techo 50% (proyectar
-# mas alla a 10 años es fantasía). Terminal queda 2.5% fijo.
-GROWTH_CLAMP_MIN = Decimal("0.00")
-GROWTH_CLAMP_MAX = Decimal("0.50")
+# Parámetros firmados por el operador (Fase 59 + Reapertura Táctica 2026-09).
+# ponytail: doctrina fija; si algún día dependen del perfil de riesgo,
+# moverlos a settings.
+# Reapertura Táctica (decreto 2026-09-07): el DCF lineal a 3% provocó la
+# inanición del capital (107 órdenes de reposo a 70-500% del mercado). Dos
+# fases: 5 años explícitos al ROIC proxy clamped [4.5%, 10%] + terminal
+# Gordon 2.5%. La tasa de descuento distingue el foso: 8.5% para gran
+# capitalización (≥$10B: la supervivencia a esa escala ya es un moat
+# demostrado), 10% para el resto.
+DCF_GROWTH = Decimal("0.045")  # crecimiento base de la fase explícita (prudencia)
+GROWTH_FLOOR = Decimal("0.045")  # resto del mercado (4-5% del decreto)
+GROWTH_CEIL = Decimal("0.10")  # tech/calidad (7-10% del decreto, cap del clamp)
+ROIC_QUALITY = Decimal("0.12")  # ROIC proxy ≥ 12% marca el tier calidad
 NDEEP_MIN_YEARS = 3
-DCF_DISCOUNT = Decimal("0.10")  # tasa exigida estricta
+DCF_DISCOUNT = Decimal("0.10")  # tasa exigida sin foso
+DISCOUNT_MOAT = Decimal("0.085")  # tasa exigida con foso (gran capitalización)
+MOAT_MCAP_USD = Decimal("10000000000")  # $10B: umbral del foso
 DCF_TERMINAL_GROWTH = Decimal("0.025")  # Gordon terminal (< r)
-DCF_YEARS = 10
+DCF_YEARS_EXPLICIT = 5  # fase explícita del ROIC proxy; el perpetuo arranca ahí
 
 # Fase C (C-2, doctrina de obsolescencia epistemológica): una ancla con
 # period_end de más de 540 días (18 meses) es arqueología financiera, no
@@ -90,12 +98,14 @@ def dcf_value(
     discount: Decimal = DCF_DISCOUNT,
     terminal_growth: Decimal = DCF_TERMINAL_GROWTH,
 ) -> Decimal | None:
-    """DCF simplificado por acción: flujos proyectados + terminal Gordon.
+    """DCF de dos fases por acción (Reapertura Táctica 2026-09).
 
-    FCF proyectado `DCF_YEARS` años al crecimiento base, descontado a la tasa
-    exigida; terminal = FCF_n x (1+tg) / (r-tg) descontado. Equity = EV - deuda
-    neta. None si el FCF no es positivo, no hay acciones o el equity resultante
-    no es positivo: un DCF negativo no es un precio, es la ausencia de negocio.
+    Fase explícita: FCF proyectado `DCF_YEARS_EXPLICIT` años al crecimiento
+    (ROIC proxy clamped), descontado a la tasa exigida. Terminal Gordon desde
+    el año 5: FCF_5 x (1+tg) / (r - tg), descontado. Equity = EV - deuda
+    neta. None si el FCF no es positivo, no hay acciones o el equity
+    resultante no es positivo: un DCF negativo no es un precio, es la
+    ausencia de negocio.
     """
     if fcf is None or net_debt is None or shares is None:
         return None
@@ -104,13 +114,16 @@ def dcf_value(
     if discount <= terminal_growth:
         return None  # C-4: curva degenerada (tg >= r) → terminal sin denominador
     pv_sum = Decimal(0)
-    for year in range(1, DCF_YEARS + 1):
+    for year in range(1, DCF_YEARS_EXPLICIT + 1):
         flow = fcf * (1 + growth) ** year
         pv_sum += flow / (1 + discount) ** year
     terminal = (
-        fcf * (1 + growth) ** DCF_YEARS * (1 + terminal_growth) / (discount - terminal_growth)
+        fcf
+        * (1 + growth) ** DCF_YEARS_EXPLICIT
+        * (1 + terminal_growth)
+        / (discount - terminal_growth)
     )
-    pv_terminal = terminal / (1 + discount) ** DCF_YEARS
+    pv_terminal = terminal / (1 + discount) ** DCF_YEARS_EXPLICIT
     equity = pv_sum + pv_terminal - net_debt
     if equity <= 0:
         return None
@@ -145,7 +158,7 @@ def fcf_growth_rate(company: Any) -> tuple[Decimal | None, str]:
     Clamp [0%, 50%]: el CAGR negativo no castiga más allá de la prudencia
     (0%) y el techo evita proyectar fantasía a 10 años. Devuelve
     (growth o None, nota de auditoría) — None => el DCF usa el crecimiento
-    base (3%) y la nota explica el porqué, jamás silenciosa.
+    base (4.5%) y la nota explica el porqué, jamás silenciosa.
     """
     from apps.fundamentals.models import Statement
 
@@ -161,47 +174,123 @@ def fcf_growth_rate(company: Any) -> tuple[Decimal | None, str]:
             series.append((row.period_end, ocf - abs(capex)))
     if len(series) < NDEEP_MIN_YEARS:
         return None, (
-            f"serie FCF insuficiente ({len(series)} FY < {NDEEP_MIN_YEARS}) -> crecimiento base 3%"
+            f"serie FCF insuficiente ({len(series)} FY < {NDEEP_MIN_YEARS})"
+            " -> crecimiento base 4.5%"
         )
     start, end = series[0], series[-1]
     if start[1] <= 0 or end[1] <= 0:
-        return None, "FCF base o final no positivo -> crecimiento base 3%"
+        return None, "FCF base o final no positivo -> crecimiento base 4.5%"
     years = (end[0] - start[0]).days / 365.25
     if years <= 0:
-        return None, "span temporal inválido -> crecimiento base 3%"
+        return None, "span temporal inválido -> crecimiento base 4.5%"
     raw = (float(end[1]) / float(start[1])) ** (1.0 / years) - 1.0
-    clamped = min(max(raw, float(GROWTH_CLAMP_MIN)), float(GROWTH_CLAMP_MAX))
+    clamped = min(max(raw, float(GROWTH_FLOOR)), float(GROWTH_CEIL))
     note = (
         f"CAGR FCF {len(series) - 1}Y = {raw * 100:.1f}% "
-        f"(serie normalizada N-Deep, clamp [0%, 50%] -> {clamped * 100:.1f}%)"
+        f"(serie normalizada N-Deep, clamp [4.5%, 10%] -> {clamped * 100:.1f}%)"
     )
     return Decimal(str(round(clamped, 4))).quantize(Decimal("0.0001")), note
 
 
+def roic_proxy(facts: dict[str, Any]) -> Decimal | None:
+    """Rentabilidad sobre capital invertido, aproximada desde facts congelados.
+
+    FCF / (deuda neta + book tangible): lo que el negocio devuelve sobre el
+    capital que sostiene su actividad. Requiere denominador positivo y book
+    tangible presente (sin él el capital invertido es incognoscible).
+    """
+    fcf = _dec(facts.get("fcf"))
+    net_debt = _dec(facts.get("net_debt"))
+    tbv = _dec(facts.get("tangible_book_value"))
+    if fcf is None or fcf <= 0 or tbv is None or tbv <= 0 or net_debt is None:
+        return None
+    capital = net_debt + tbv
+    if capital <= 0:
+        return None
+    return fcf / capital
+
+
+def _phase_one_growth(facts: dict[str, Any], cagr: Decimal | None) -> tuple[Decimal, str]:
+    """Crecimiento explícito (5 años) del DCF (Reapertura Táctica 2026-09).
+
+    Prioridad del decreto: ROIC proxy clamped [4.5%, 10%] — creces a tu
+    rentabilidad sobre el capital reinvertido. Sin book tangible ni capital
+    positivo → el CAGR FCF histórico (N-Deep) clamped a la misma ventana.
+    Sin ninguna señal → 4.5% (prudencia). La fuente queda en la nota.
+    """
+    proxy = roic_proxy(facts)
+    if proxy is not None:
+        pct = proxy * 100
+        g1 = _floor4(min(max(proxy, GROWTH_FLOOR), GROWTH_CEIL))
+        note = (
+            f"DCF 2 fases: g1={g1 * 100:.1f}% x{DCF_YEARS_EXPLICIT}y "
+            f"(ROIC proxy {pct:.1f}% clamp [4.5%, 10%])"
+        )
+        return g1, note
+    if cagr is not None:
+        g1 = min(max(cagr, GROWTH_FLOOR), GROWTH_CEIL)
+        note = (
+            f"DCF 2 fases: g1={g1 * 100:.1f}% x{DCF_YEARS_EXPLICIT}y "
+            f"(CAGR FCF {cagr * 100:.1f}% clamp [4.5%, 10%], sin ROIC computable)"
+        )
+        return g1, note
+    return DCF_GROWTH, (
+        f"DCF 2 fases: g1={DCF_GROWTH * 100:.1f}% x{DCF_YEARS_EXPLICIT}y "
+        "(sin ROIC ni CAGR computables)"
+    )
+
+
+def _discount_rate(facts: dict[str, Any], price: Decimal | None) -> tuple[Decimal, str]:
+    """Tasa exigida con foso (Reapertura Táctica 2026-09).
+
+    market_cap = precio x shares congelados ≥ $10B → 8.5%: una empresa que
+    sobrevive a esa escala demostró su foso. El resto paga el 10% estricto.
+    """
+    shares = _dec(facts.get("shares_outstanding_diluted"))
+    if price is not None and shares is not None and shares > 0 and price > 0:
+        mcap = price * shares
+        if mcap >= MOAT_MCAP_USD:
+            return (
+                DISCOUNT_MOAT,
+                f"r={DISCOUNT_MOAT * 100}% (mcap ${float(mcap) / 1e9:.1f}B ≥ $10B)",
+            )
+        return DCF_DISCOUNT, f"r={DCF_DISCOUNT * 100}% (mcap ${float(mcap) / 1e9:.1f}B < $10B)"
+    return DCF_DISCOUNT, f"r={DCF_DISCOUNT * 100}% (mcap incognoscible: sin precio o shares)"
+
+
 def calculate_intrinsic_value(
-    facts: dict[str, Any], sic: str = "", growth: Decimal | None = None
+    facts: dict[str, Any], sic: str = "", growth: Decimal | None = None, price: float | None = None
 ) -> dict[str, Any]:
-    """Asignación ontológica del ancla (Fase Z) con crecimiento N-Deep.
+    """Asignación ontológica del ancla (Fase Z) con DCF de dos fases.
 
     Ligera/moderna (tech, farma, servicios, consumo): fair_value = DCF —
     un modelo de 1934 no gobierna un negocio de 2026; Graham queda como
     dato estadístico secundario. Pesada (banca, seguros, REITs,
     inmobiliarias): mixto min(dcf, graham) — el libro tangible domina.
 
-    growth: CAGR del FCF histórico limpio (N-Deep) o None para el
-    crecimiento base (3% firmado Fase 59).
+    Reapertura Táctica (decreto 2026-09-07): fase explícita de 5 años al
+    ROIC proxy clamped [4.5%, 10%], terminal 2.5%, y tasa de descuento
+    dinámica (8.5% gran capitalización con foso demostrado, 10% resto).
+    growth: CAGR del FCF histórico (fallback si el ROIC no es computable).
+    price: cierre actual para el tier de market cap del descuento.
 
     Devuelve {dcf_value, graham_value, fair_value, model_used, growth_used,
     warnings}. fair_value None solo si NINGÚN modelo es computable: sin
     ancla no hay operación (doctrina F58, abuela de esta fase).
     """
-    growth_used = growth if growth is not None else DCF_GROWTH
     warnings: list[str] = []
+    growth_used, growth_note = _phase_one_growth(facts, growth)
+    price_dec = _dec(price)
+    discount, discount_note = _discount_rate(facts, price_dec)
+    warnings.append(growth_note)
+    warnings.append(discount_note)
+    warnings.append(f"terminal {DCF_TERMINAL_GROWTH * 100}%")
     dcf = dcf_value(
         facts.get("fcf"),
         facts.get("net_debt"),
         facts.get("shares_outstanding_diluted"),
         growth=growth_used,
+        discount=discount,
     )
     if dcf is None:
         warnings.append("DCF inválido: FCF no positivo o equity negativo tras deuda neta")
@@ -332,7 +421,6 @@ def _anchor_scale_guard(
         ratio = shares / float(dei)
         if ratio > MISMATCH_FACTOR or ratio < 1 / MISMATCH_FACTOR:
             return f"SHARES_CORRUPTED (statement {shares:.0f} vs dei {float(dei):.0f})"
-    from apps.market.services.prices import latest_price
 
     row = latest_price(company.ticker)
     price = float(row.close) if row is not None and row.close else None
@@ -570,10 +658,17 @@ def upsert_valuation_fact(company: Any, *, force: bool = False) -> ValuationFact
     if reference is not None and fact.shares_outstanding_diluted != Decimal(reference):
         fact.shares_outstanding_diluted = Decimal(reference)
         fact.save(update_fields=["shares_outstanding_diluted", "updated_at"])
-    # Fase N-Deep: el CAGR del FCF histórico limpio alimenta el DCF y la
-    # nota de auditoría queda en warnings (jamás silenciosa).
+    # Fase N-Deep: el CAGR del FCF histórico limpio alimenta el DCF como
+    # fallback del ROIC proxy; la nota de auditoría queda en warnings.
+    # Reapertura Táctica: el precio alimenta el tier de market cap del descuento.
     _growth, _growth_note = fcf_growth_rate(company)
-    calc = calculate_intrinsic_value(frozen, sic=getattr(company, "sic", "") or "", growth=_growth)
+    close_row = latest_price(company.ticker)
+    calc = calculate_intrinsic_value(
+        frozen,
+        sic=getattr(company, "sic", "") or "",
+        growth=_growth,
+        price=float(close_row.close) if close_row is not None and close_row.close else None,
+    )
     fact.dcf_value = calc["dcf_value"]
     fact.graham_value = calc["graham_value"]
     fact.fair_value = calc["fair_value"]
@@ -593,7 +688,6 @@ def upsert_valuation_fact(company: Any, *, force: bool = False) -> ValuationFact
     # es enfermedad de datos, no opinión de valor (NVDA a 9x es Graham
     # legitimo; NFLX a 0.36x con statement-shares es basura que la referencia
     # ya corrigió — esto vela si la referencia falla y el mal escala resurge).
-    from apps.market.services.prices import latest_price
 
     close_row = latest_price(company.ticker)
     if close_row is not None and close_row.close and fact.fair_value:

@@ -83,16 +83,17 @@ def nominal_equity(settings):
 @pytest.mark.django_db
 @override_settings(TACTICAL_NOMINAL_EQUITY=100_000)
 def test_e2e_golden_path_generates_blueprint(company: Company, prices, monkeypatch) -> None:
-    """Datos excelentes + STRONG_BUY + gran descuento → póliza GENERATED con OCO."""
+    """Datos excelentes + STRONG_BUY + precio bajo el ancla → póliza RESTING
+    con OCO (Reapertura Táctica: el GENERATED nace solo al cruzar el LIMIT)."""
     monkeypatch.setattr(mod, "fair_value_fn", lambda _t: {"fair_price": D("200.00")})
     verdict = _make_verdict(company, "STRONG_BUY")
     ensure_outcome_for_verdict(verdict)
 
     stats = mod.run_blueprint_engine()
 
-    assert stats["generated"] == 1
+    assert stats["resting"] == 1
     bp = TradeBlueprint.objects.get()
-    assert bp.status == TradeBlueprint.Status.GENERATED
+    assert bp.status == TradeBlueprint.Status.RESTING
     assert bp.sl_price < bp.entry_price < bp.tp_price
     # El TP jamás supera el fair value (Cruce Teleológico).
     assert bp.tp_price <= D("200.00")
@@ -100,7 +101,7 @@ def test_e2e_golden_path_generates_blueprint(company: Company, prices, monkeypat
     assert bp.capital_at_risk > 0
     oco = bp.oco_spec
     assert set(oco) == {"entry_leg", "stop_leg", "limit_leg"}
-    assert oco["entry_leg"]["tif"] == "DAY"
+    assert oco["entry_leg"]["tif"] == "GTC"
     assert oco["stop_leg"]["tif"] == "GTC"
     assert oco["limit_leg"]["tif"] == "GTC"
 
@@ -132,13 +133,12 @@ def test_e2e_golden_path_is_idempotent(company: Company, prices, monkeypatch) ->
 
 
 @pytest.mark.django_db
-def test_e2e_value_trap_becomes_resting_order_at_value(
+def test_e2e_value_trap_aborts_without_margin(
     company: Company, prices, monkeypatch, nominal_equity
 ) -> None:
-    """Fase O: BUY con precio (106) sobre el ancla (50) → LIMIT de REPOSO.
-
-    La Ley 3 se satisface por construccion bajando el entry al valor:
-    la poliza nace RESTING (intencion, sin heat) esperando al ancla.
+    """Reapertura Táctica: BUY con precio (106) SOBRE el ancla (50) → la
+    compuerta ontológica aborta: el Tribunal jamás opera contra su ancla.
+    El subsuelo (LIMIT bajo el FV a 70-500% del mercado) murió con su cementerio.
     """
     monkeypatch.setattr(mod, "fair_value_fn", lambda _t: {"fair_price": D("50.00")})
     verdict = _make_verdict(company, "BUY")
@@ -147,17 +147,14 @@ def test_e2e_value_trap_becomes_resting_order_at_value(
     stats = mod.run_blueprint_engine()
 
     assert stats["generated"] == 0
-    assert stats["resting"] == 1
-    assert stats["aborted"] == 0
-    bp = TradeBlueprint.objects.get()
-    assert bp.status == TradeBlueprint.Status.RESTING
-    assert bp.limit_price < D("50.00")  # el LIMIT espera bajo el ancla
-    assert bp.tp_price <= D("50.00")  # invariante Ley 3 por construccion
-    # sin aborto: el value trap ya no mata, convierte
-    assert not SystemEvent.objects.filter(
-        kind=SystemEvent.Kind.TACTICS, dedup_key__contains=":ABORT:"
-    ).exists()
-    assert mod.last_abort_reason(company.ticker) is None
+    assert stats["resting"] == 0
+    assert stats["aborted"] == 1
+    assert not TradeBlueprint.objects.exists()
+    event = SystemEvent.objects.filter(
+        kind=SystemEvent.Kind.TACTICS, message__contains="sin margen de seguridad"
+    ).first()
+    assert event is not None
+    assert mod.last_abort_reason(company.ticker) is not None
 
 
 # --- Escenario C: la obsolescencia epistemológica ------------------------------

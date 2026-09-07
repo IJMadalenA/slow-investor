@@ -387,7 +387,8 @@ def test_gate_b_also_gates_resting_blueprints(monkeypatch) -> None:
     _big_broker(monkeypatch, "1000")  # umbral 15% = 150; la posición ~500 lo supera
     make_company("JUDGE7")
     make_prices("JUDGE7", 10.0)
-    make_anchor("JUDGE7", 11.0)  # entry_limit ≈ 4.85 < market 10.5 → RESTING
+    # Ley 3: el FV debe superar el TP (close + 2.5xATR ≈ 20.75) → ancla 22
+    make_anchor("JUDGE7", 22.0)  # RESTING con margen real para el Juez auditar
     outcome = make_verdict("JUDGE7", "STRONG_BUY")
     calls = _judge(monkeypatch, "STRONG_BUY")
 

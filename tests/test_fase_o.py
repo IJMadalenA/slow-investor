@@ -24,7 +24,7 @@ from apps.tactics.services.blueprint import (
     generate_blueprint,
     run_blueprint_engine,
 )
-from apps.tactics.services.sizing import ATR_MULTIPLE, RR_MIN, size_position
+from apps.tactics.services.sizing import size_position
 from tests.tactics_helpers import (
     TODAY,
 )
@@ -74,31 +74,34 @@ def test_entry_limit_math_puts_tp_exactly_at_fv() -> None:
 
 
 def test_resting_when_limit_below_market() -> None:
-    """TSM: cierre 412.51, FV 404.35 → entry_limit < cierre → RESTING."""
+    """Reapertura Táctica: cierre ~43, FV 50 → LIMIT = cierre - 0.5xATR →
+    RESTING esperando el dip intradiario (el ancla está por encima)."""
     _company("TSMO")
     _prices("TSMO", 42.51)
-    _anchor("TSMO", 41.35)
+    _anchor("TSMO", 50.0)
     outcome = _verdict("TSMO", "SPECULATIVE_BUY")
     bp = generate_blueprint(outcome)
     assert bp is not None
     assert bp.status == TradeBlueprint.Status.RESTING
-    # entry_limit = 404.35 - 1.5*2*ATR (con ATR ~2.0 del fixture de precios)
+    # entry = cierre - 0.5xATR (el ATR real lo da el propio blueprint)
     atr = float(bp.atr_value)
-    expected = 41.35 - float(RR_MIN) * float(ATR_MULTIPLE) * atr
+    expected = 42.76 - 0.5 * atr  # cierre del fixture
     assert float(bp.entry_price) == pytest.approx(expected, abs=0.05)
-    assert float(bp.entry_price) < 42.51  # LIMIT bajo el cierre
-    assert bp.tp_price <= Decimal("404.35")  # invariante Ley 3 por construcción
+    assert float(bp.entry_price) < 42.76  # LIMIT una pizca bajo el cierre
+    assert bp.tp_price <= Decimal("50.0")  # invariante Ley 3 intacto
 
 
-def test_generated_when_market_already_gives_margin() -> None:
-    """Cierre bajo entry_limit → llenada inmediata (DRILL1-style)."""
+def test_big_margin_still_waits_for_the_dip() -> None:
+    """Reapertura Táctica: margen grande NO compra a mercado — el GENERATED
+    (perseguir precio) murió. El LIMIT espera el dip de 0.5xATR en reposo."""
     _company("CHEAP")
     _prices("CHEAP", 50.0)
     _anchor("CHEAP", 70.0)
     outcome = _verdict("CHEAP", "BUY")
     bp = generate_blueprint(outcome)
     assert bp is not None
-    assert bp.status == TradeBlueprint.Status.GENERATED
+    assert bp.status == TradeBlueprint.Status.RESTING
+    assert float(bp.entry_price) < 50.51  # siempre bajo el cierre
 
 
 def test_resting_does_not_consume_heat() -> None:
@@ -107,7 +110,7 @@ def test_resting_does_not_consume_heat() -> None:
 
     _company("REST1")
     _prices("REST1", 42.51)
-    _anchor("REST1", 41.35)
+    _anchor("REST1", 50.0)
     outcome = _verdict("REST1", "SPECULATIVE_BUY")
     bp = generate_blueprint(outcome)
     assert bp is not None
@@ -119,11 +122,11 @@ def test_resting_does_not_consume_level_cap() -> None:
     """Dos RESTING del mismo nivel: cada sizing usa el cap completo."""
     _company("R2A")
     _prices("R2A", 42.51)
-    _anchor("R2A", 41.35)
+    _anchor("R2A", 50.0)
     _verdict("R2A", "SPECULATIVE_BUY")
     _company("R2B")
     _prices("R2B", 38.0)
-    _anchor("R2B", 37.1)
+    _anchor("R2B", 45.0)
     _verdict("R2B", "SPECULATIVE_BUY")
     bp_a = generate_blueprint(VerdictOutcome.objects.get(verdict__company__ticker="R2A"))
     assert bp_a is not None
@@ -140,7 +143,7 @@ def test_check_resting_fills_transitions_when_price_crosses() -> None:
     """O-5: cierre ≤ LIMIT → RESTING pasa a GENERATED + evento LLENADA."""
     _company("FILL1")
     _prices("FILL1", 42.51)
-    _anchor("FILL1", 41.35)
+    _anchor("FILL1", 50.0)
     outcome = _verdict("FILL1", "SPECULATIVE_BUY")
     bp = generate_blueprint(outcome)
     assert bp is not None
@@ -167,7 +170,7 @@ def test_check_resting_fills_transitions_when_price_crosses() -> None:
 def test_check_resting_fills_ignores_uncrossed() -> None:
     _company("NOFIL")
     _prices("NOFIL", 42.51)
-    _anchor("NOFIL", 41.35)
+    _anchor("NOFIL", 50.0)
     outcome = _verdict("NOFIL", "SPECULATIVE_BUY")
     generate_blueprint(outcome)
     stats = check_resting_fills()
@@ -178,7 +181,7 @@ def test_engine_dedups_one_blueprint_per_company() -> None:
     """O-4: TSM x2 outcomes → UNA póliza; gana el veredicto más fuerte."""
     _company("TSMO")
     _prices("TSMO", 42.51)
-    _anchor("TSMO", 41.35)
+    _anchor("TSMO", 50.0)
     _verdict("TSMO", "SPECULATIVE_BUY")
     _verdict("TSMO", "SPECULATIVE_BUY")  # duplicado
 
@@ -189,13 +192,14 @@ def test_engine_dedups_one_blueprint_per_company() -> None:
     bps = TradeBlueprint.objects.filter(outcome__verdict__company__ticker="TSMO")
     assert bps.count() == 1  # dedup por empresa
     assert stats["resting"] + stats["generated"] >= 1
+    assert "reposos" in str(stats) or stats["resting"] >= 1
 
 
 def test_stale_hits_resting_too() -> None:
     """O-4: la tesis muerta mata también las órdenes de reposo."""
     _company("DEADR")
     _prices("DEADR", 42.51)
-    _anchor("DEADR", 41.35)
+    _anchor("DEADR", 50.0)
     outcome = _verdict("DEADR", "SPECULATIVE_BUY")
     bp = generate_blueprint(outcome)
     assert bp is not None
@@ -210,24 +214,41 @@ def test_stale_hits_resting_too() -> None:
 def test_engine_stats_include_resting() -> None:
     _company("STAT1")
     _prices("STAT1", 42.51)
-    _anchor("STAT1", 41.35)
+    _anchor("STAT1", 50.0)
     _verdict("STAT1", "SPECULATIVE_BUY")
     stats = run_blueprint_engine()
     assert "resting" in stats
     assert stats["resting"] >= 1
 
 
-def test_generate_aborts_when_fv_cannot_cover_risk() -> None:
-    """O-1: FV ni siquiera cubre RRxMULTxATR → abort legítimo."""
+def test_generate_aborts_when_price_at_or_above_fv() -> None:
+    """Compuerta ontológica (Reapertura Táctica): precio ≥ FV = sin margen
+    de seguridad = sin orden. El Tribunal jamás opera contra su ancla."""
     _company("MICRO")
     _prices("MICRO", 412.51)
-    _anchor("MICRO", 1.0)  # FV 1.0 < offset RRxMULTxATR ~3.2 → sin entry posible
+    _anchor("MICRO", 1.0)  # FV 1.0 < precio 413 → la compuerta mata el ticket
     outcome = _verdict("MICRO", "SPECULATIVE_BUY")
     bp = generate_blueprint(outcome)
     assert bp is None
     from apps.tactics.services.blueprint import last_abort_reason
 
-    assert "sin entrada con margen de seguridad" in (last_abort_reason("MICRO") or "")
+    reason = last_abort_reason("MICRO") or ""
+    assert "sin margen de seguridad" in reason
+    assert "≥ FV" in reason
+
+
+def test_generate_aborts_when_margin_below_tp_ceiling() -> None:
+    """Ley 3 intacta: margen < 2.5xATR → el TP técnico superaría el FV →
+    abort con nombre propio (el sizing detona, no hay orden)."""
+    _company("NIMIO")
+    _prices("NIMIO", 42.51)
+    _anchor("NIMIO", 45.0)  # margen ~2 < 2.5xATR ~5 → TP = 48 > FV 45
+    outcome = _verdict("NIMIO", "SPECULATIVE_BUY")
+    bp = generate_blueprint(outcome)
+    assert bp is None
+    from apps.tactics.services.blueprint import last_abort_reason
+
+    assert "falta de margen de seguridad" in (last_abort_reason("NIMIO") or "")
 
 
 def test_resting_choice_in_migration() -> None:
@@ -238,7 +259,7 @@ def test_resting_choice_in_migration() -> None:
 def test_polizas_view_shows_resting(admin_client: Client, monkeypatch) -> None:
     _company("UIREST")
     _prices("UIREST", 42.51)
-    _anchor("UIREST", 41.35)
+    _anchor("UIREST", 50.0)
     outcome = _verdict("UIREST", "SPECULATIVE_BUY")
     generate_blueprint(outcome)
     c = admin_client

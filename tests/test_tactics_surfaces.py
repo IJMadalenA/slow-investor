@@ -76,7 +76,7 @@ def test_api_lists_blueprints(blueprint: TradeBlueprint) -> None:
     rows = response.json()
     assert len(rows) == 1
     assert rows[0]["ticker"] == "TACT"
-    assert rows[0]["entry_tif"] == "DAY"
+    assert rows[0]["entry_tif"] == "GTC"
     assert rows[0]["oco_tif"] == "GTC"
     assert rows[0]["oco_spec"]["stop_leg"]["tif"] == "GTC"
     assert rows[0]["equity_source"] == "nominal"
@@ -138,7 +138,8 @@ def test_command_generates_from_scratch(company: Company, monkeypatch, settings,
             volume=1000,
         )
     call_command("generate_trade_blueprints")
-    assert "generados=1" in capsys.readouterr().out
+    # Reapertura Táctica: la póliza nace en REPOSO (LIMIT = precio - 0.5xATR)
+    assert "reposos=1" in capsys.readouterr().out
     assert TradeBlueprint.objects.count() == 1
 
 
@@ -166,7 +167,7 @@ def test_mcp_tool_returns_blueprint(blueprint: TradeBlueprint) -> None:
 
     out = mcp_server.get_trade_blueprint("tact")
     assert out.ticker == "TACT"
-    assert out.entry_tif == "DAY"
+    assert out.entry_tif == "GTC"
     assert out.oco_spec["limit_leg"]["tif"] == "GTC"
 
 

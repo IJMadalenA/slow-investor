@@ -97,7 +97,7 @@ def test_generate_blueprints_endpoint(company: Company, monkeypatch, settings) -
     response = Client().post("/api/v1/tactics/generate-blueprints")
     assert response.status_code == 200
     body = response.json()
-    assert body["generated"] == 1
+    assert body["resting"] == 1  # Reapertura Táctica: la entrada nace en reposo
     # segunda corrida: idempotente
     response = Client().post("/api/v1/tactics/generate-blueprints")
     assert response.json()["skipped"] == 1

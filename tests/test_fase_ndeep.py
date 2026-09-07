@@ -25,6 +25,7 @@ from apps.core.models import SystemEvent
 from apps.filings.models import Company
 from apps.fundamentals.models import Statement
 from apps.fundamentals.services.intrinsic import (
+    _discount_rate,
     calculate_intrinsic_value,
     fcf_growth_rate,
     upsert_valuation_fact,
@@ -244,9 +245,12 @@ def test_fcf_growth_rate_from_clean_series(admin_client: Client) -> None:
     )
     growth, note = fcf_growth_rate(company)
     assert growth is not None
-    assert growth == pytest.approx(D(str(CAGR_ESPERADO)), abs=D("0.001"))
-    assert "CAGR FCF 4Y" in note
+    # Reapertura Táctica: el CAGR crudo (25.7%) se clampa al techo del
+    # decreto — la señal cruda queda en la nota para la auditoría.
+    assert growth == D("0.1000")
+    assert "CAGR FCF 4Y = 25.7%" in note
     assert "N-Deep" in note
+    assert "clamp [4.5%, 10%] -> 10.0%" in note
 
 
 @pytest.mark.usefixtures("_no_market_reference")
@@ -264,7 +268,7 @@ def test_fcf_growth_rate_short_series_falls_back(admin_client: Client) -> None:
 
 
 @pytest.mark.usefixtures("_no_market_reference")
-def test_fcf_growth_rate_negative_clamps_to_zero(admin_client: Client) -> None:
+def test_fcf_growth_rate_negative_clamps_to_floor(admin_client: Client) -> None:
     company = _company("NEGA")
     for year, fcf in ((2020, 30e9), (2021, 20e9), (2022, 10e9), (2023, 5e9), (2024, 2e9)):
         Statement.objects.create(
@@ -280,7 +284,10 @@ def test_fcf_growth_rate_negative_clamps_to_zero(admin_client: Client) -> None:
             },
         )
     growth, _note = fcf_growth_rate(company)
-    assert growth == D("0.0000")  # clamp inferior: prudencia, no castigo
+    # Reapertura Táctica: clamp inferior 4.5% — el CAGR negativo no castiga
+    # por debajo del piso del decreto (4-5% para el resto).
+    assert growth == D("0.0450")
+    assert "clamp [4.5%, 10%]" in _note
 
 
 @pytest.mark.usefixtures("_no_market_reference")
@@ -300,7 +307,10 @@ def test_fcf_growth_rate_caps_at_fifty_pct(admin_client: Client) -> None:
             },
         )
     growth, _note = fcf_growth_rate(company)
-    assert growth == D("0.5000")  # techo: proyectar >50% a 10 anos es fantasia
+    # Reapertura Táctica: techo 10% — proyectar más allá del ROIC de un
+    # compounder a 5 años es fantasia.
+    assert growth == D("0.1000")
+    assert "clamp [4.5%, 10%]" in _note
 
 
 # --- N-Deep.2: el DCF consume el crecimiento ---------------------------------
@@ -316,16 +326,65 @@ def _facts():
     }
 
 
-def test_calculate_intrinsic_value_uses_growth() -> None:
+def test_calculate_intrinsic_value_roic_proxy_wins_over_cagr() -> None:
+    """Reapertura Táctica: el ROIC proxy (FCF/capital) manda sobre el CAGR.
+
+    facts: fcf=25 sobre capital 1000 (deuda 0 + book 1000) → ROIC 2.5% →
+    piso del decreto (4.5%). El CAGR explícito se ignora si el ROIC es
+    computable."""
     base = calculate_intrinsic_value(_facts(), sic="7372")
+    assert base["growth_used"] == D("0.0450")
+    assert "ROIC proxy 2.5%" in base["warnings"][0]
     grown = calculate_intrinsic_value(_facts(), sic="7372", growth=D("0.42"))
-    assert grown["growth_used"] == D("0.42")
-    assert grown["fair_value"] > base["fair_value"]
+    assert grown["growth_used"] == D("0.0450")  # el ROIC sigue mandando
 
 
-def test_calculate_intrinsic_value_default_is_base_growth() -> None:
+def test_calculate_intrinsic_value_cagr_fallback_without_book() -> None:
+    """Sin book tangible el capital invertido es incognoscible: el CAGR FCF
+    (N-Deep) es el fallback, clamped a [4.5%, 10%]."""
+    facts = {"fcf": D("25"), "net_debt": D("0"), "shares_outstanding_diluted": D("1")}
+    result = calculate_intrinsic_value(facts, sic="7372", growth=D("0.42"))
+    assert result["growth_used"] == D("0.1000")  # 42% clamped al techo
+    assert "sin ROIC computable" in result["warnings"][0]
+
+
+def test_calculate_intrinsic_value_quality_tier_reaches_ceiling() -> None:
+    """ROIC proxy ≥ 12% → la fase 1 crece al techo del decreto (10%)."""
+    facts = {
+        "fcf": D("150"),
+        "net_debt": D("0"),
+        "shares_outstanding_diluted": D("10"),
+        "eps_diluted": D("2"),
+        "tangible_book_value": D("1000"),
+    }
+    result = calculate_intrinsic_value(facts, sic="7372")
+    assert result["growth_used"] == D("0.1000")
+    assert "ROIC proxy 15.0%" in result["warnings"][0]
+
+
+def test_discount_rate_tiers_by_market_cap() -> None:
+    """Reapertura Táctica: mcap ≥ $10B → r=8.5% (foso demostrado); resto 10%."""
+    big = {
+        "fcf": D("100"),
+        "net_debt": D("0"),
+        "shares_outstanding_diluted": D("1000000000"),
+    }
+    r_big, note_big = _discount_rate(big, D("20"))  # mcap $20B
+    assert r_big == D("0.085")
+    assert "≥ $10B" in note_big
+    small = {"fcf": D("100"), "net_debt": D("0"), "shares_outstanding_diluted": D("1")}
+    r_small, note_small = _discount_rate(small, D("20"))  # mcap $20
+    assert r_small == D("0.10")
+    assert "< $10B" in note_small
+    r_unknown, note_unknown = _discount_rate(small, None)
+    assert r_unknown == D("0.10")
+    assert "incognoscible" in note_unknown
+
+
+def test_calculate_intrinsic_value_default_is_floor_growth() -> None:
+    """Sin ROIC favorable el piso es 4.5% (el viejo 3% dogmático murió)."""
     result = calculate_intrinsic_value(_facts(), sic="7372")
-    assert result["growth_used"] == D("0.03")
+    assert result["growth_used"] == D("0.0450")
 
 
 # --- extremo a extremo: upsert sobre la serie normalizada --------------------
@@ -359,14 +418,17 @@ def test_upsert_uses_clean_cagr(admin_client: Client, monkeypatch) -> None:
         },
         sic="7372",
     )
-    # el CAGR (25.7%) produce un FV mayor que el 3% base
-    assert fact.fair_value > base["fair_value"]
-    assert any("CAGR FCF" in w for w in (fact.warnings or []))
+    # Doctrina F59: la derivación desde los facts congelados es REPRODUCIBLE
+    # — el ancla de la fila coincide con el recálculo puro (sin precio →
+    # mismo r; ROIC proxy manda sobre el CAGR en ambos caminos).
+    assert fact.fair_value == base["fair_value"]
+    assert any("DCF 2 fases" in w for w in (fact.warnings or []))
 
 
 @pytest.mark.usefixtures("_no_market_reference")
 def test_upsert_short_series_notes_base_growth(admin_client: Client) -> None:
-    """Serie insuficiente -> 3% base, auditado jamás silencioso."""
+    """Serie insuficiente -> el fallback del decreto (4.5% o ROIC), auditado
+    jamás silencioso."""
     company = _company("BASE3")
     _serie(
         "BASE3",
@@ -401,10 +463,11 @@ def _engine_scenario(monkeypatch, ticker: str):
         "apps.tactics.services.blueprint.equity_base", lambda: (D("3202.10"), "nominal")
     )
     normalize_statement_history(ticker)
-    upsert_valuation_fact(company, force=True)
-    # precios para el ATR: cierre por debajo del FV -> GENERATED
+    # Reapertura Táctica: precios ANTES del ancla (el tier del descuento lee
+    # el market cap = precio x shares) y con cierre por DEBAJO del FV (el DCF
+    # de 2 fases con r=8.5% da ~24.2/acción) → la póliza nace RESTING.
     for i in range(16):
-        base = 20.0 + i
+        base = 5.0 + i
         DailyPrice.objects.create(
             company=company,
             trade_date=date(2026, 8, 1 + i),
@@ -414,6 +477,7 @@ def _engine_scenario(monkeypatch, ticker: str):
             close=base + 0.25,
             volume=100_000,
         )
+    upsert_valuation_fact(company, force=True)
     record_verdict(
         TribunalResult(
             ticker=ticker,
@@ -443,7 +507,8 @@ def test_engine_reemits_blueprint_when_equity_changes(monkeypatch) -> None:
 
     outcome = _engine_scenario(monkeypatch, "EQCH")
     bp_old = run_blueprint_engine()
-    assert bp_old["generated"] >= 1
+    # Reapertura Táctica: la intención nace RESTING (reposo), no GENERATED
+    assert bp_old["resting"] >= 1
     first = TradeBlueprint.objects.get(outcome=outcome)
     assert first.equity_value == D("3202.10")
     assert first.order_status is None
@@ -451,7 +516,7 @@ def test_engine_reemits_blueprint_when_equity_changes(monkeypatch) -> None:
     # la equity cambia de era: el engine re-emite
     _switch_equity(monkeypatch, D("100000"))
     stats = run_blueprint_engine()
-    assert stats["generated"] >= 1
+    assert stats["resting"] >= 1
     second = TradeBlueprint.objects.get(outcome=outcome)
     assert second.equity_value == D("100000")
     assert second.pk != first.pk  # fila nueva, tamaño recalibrado
@@ -459,7 +524,7 @@ def test_engine_reemits_blueprint_when_equity_changes(monkeypatch) -> None:
 
 @pytest.mark.django_db
 def test_engine_respects_placed_generated_on_equity_change(monkeypatch) -> None:
-    """GENERATED ya colocada (order_status no null): congelada, jamás re-emitida."""
+    """Póliza ya colocada (order_status no null): congelada, jamás re-emitida."""
     from apps.tactics.services.blueprint import run_blueprint_engine
 
     outcome = _engine_scenario(monkeypatch, "EQPL")

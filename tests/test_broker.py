@@ -493,15 +493,16 @@ def test_emit_rerun_recovers_orphan_after_crash(db, monkeypatch) -> None:
 # --- doctrina TIF del engine (RFC aprobado: reposo GTC, inmediata DAY) ---------
 
 
-def test_engine_freezes_gtc_for_resting_and_day_for_generated(db) -> None:
-    """El engine congela GTC para pólizas de reposo (la intención espera al
-    ancla sin morir al cierre) y DAY para las inmediatas. Un RESTING en DAY
-    expira cada sesión y muere CANCELLED sin haber esperado — prohibido."""
+def test_engine_freezes_gtc_for_resting(db) -> None:
+    """Reapertura Táctica: TODA póliza nueva nace en reposo — el GTC congela
+    la intención (espera el dip sin morir al cierre). Un RESTING en DAY
+    expiraría cada sesión y moriría CANCELLED sin haber esperado — prohibido.
+    El DAY de entrada murió con el GENERATED (comprar a mercado)."""
     from apps.tactics.services.blueprint import generate_blueprint
 
     make_company("TSMD")
     make_prices("TSMD", 42.51)
-    make_anchor("TSMD", 41.35)
+    make_anchor("TSMD", 50.0)
     resting = generate_blueprint(make_verdict("TSMD", "SPECULATIVE_BUY"))
     assert resting is not None
     assert resting.status == TradeBlueprint.Status.RESTING
@@ -511,11 +512,10 @@ def test_engine_freezes_gtc_for_resting_and_day_for_generated(db) -> None:
     make_company("CHWD")
     make_prices("CHWD", 50.0)
     make_anchor("CHWD", 70.0)
-    generated = generate_blueprint(make_verdict("CHWD", "BUY"))
-    assert generated is not None
-    assert generated.status == TradeBlueprint.Status.GENERATED
-    assert generated.entry_tif == "DAY"
-    assert generated.oco_spec["entry_leg"]["tif"] == "DAY"
+    cheap = generate_blueprint(make_verdict("CHWD", "BUY"))
+    assert cheap is not None
+    assert cheap.status == TradeBlueprint.Status.RESTING  # margen grande no compra a mercado
+    assert cheap.entry_tif == "GTC"
 
 
 # --- guard D2: el broker dicta la verdad sobre RESTING colocadas -----------------

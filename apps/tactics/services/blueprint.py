@@ -36,7 +36,7 @@ from apps.tactics.services import sizing as sizing_svc
 from apps.tactics.services.sizing import (
     ATR_MULTIPLE,
     ATR_PERIOD,
-    RR_MIN,
+    ENTRY_DIP_ATR,
 )
 
 _DEAD_BLUEPRINT_ORDER_STATUS = (
@@ -379,28 +379,31 @@ def generate_blueprint(outcome: VerdictOutcome) -> TradeBlueprint | None:
     if fair_price is None or Decimal(str(fair_price)) <= 0:
         abort("sin ancla fundamental")
         return None
+    fair = Decimal(str(fair_price))
 
-    # Fase O: entrada limitada al valor. La Ley 3 (TP ≤ FV) se satisface
-    # POR CONSTRUCCIÓN despejando el entry: TP = entry + RRxstop = FV exacto
-    # → entry_limit = FV - RRxATR_MULTxATR. Si el cierre actual ya da margen,
-    # se compra a mercado (GENERATED); si no, el blueprint es un LIMIT de
-    # REPOSO por debajo del precio (RESTING) — la orden espera al ancla.
-    rr_offset = Decimal(str(float(RR_MIN) * float(ATR_MULTIPLE) * float(atr_frozen)))
-    entry_limit = (Decimal(str(fair_price)) - rr_offset).quantize(
-        Decimal("0.0001"), rounding=ROUND_DOWN
-    )
+    # Compuerta ontológica (Reapertura Táctica 2026-09-07): el Tribunal jamás
+    # opera contra su ancla. Precio ≥ FV = sin margen de seguridad = sin
+    # orden. Esto mata de raíz el cementerio de LIMITs inalcanzables.
+    if entry_market >= fair:
+        abort(f"sin margen de seguridad: precio {entry_market} ≥ FV {fair}")
+        return None
+
+    # Ley de entrada táctica: LIMIT una pizca bajo el precio de mercado para
+    # cazar el dip intradiario (0.5xATR). El subsuelo (FV - 3xATR) murió:
+    # producía 107 órdenes a 70-500% del mercado. El margen de seguridad ya
+    # existe ontológicamente (precio < FV); la Ley 3 (TP ≤ FV, impuesta por
+    # el sizing) exige además que el margen supere 2.5xATR — los candidatos
+    # de margen nimio abortan con su nombre propio.
+    rr_offset = Decimal(str(float(ENTRY_DIP_ATR) * float(atr_frozen)))
+    entry_limit = (entry_market - rr_offset).quantize(Decimal("0.0001"), rounding=ROUND_DOWN)
     if entry_limit <= 0:
         abort(
-            "sin entrada con margen de seguridad: el FV ni siquiera cubre "
-            f"el riesgo técnico ({rr_offset})"
+            "sin entrada con margen de seguridad: el dip de 0.5xATR cae por "
+            f"debajo de cero ({rr_offset})"
         )
         return None
-    entry = min(entry_market, entry_limit)
-    status = (
-        TradeBlueprint.Status.GENERATED
-        if entry_market <= entry_limit
-        else TradeBlueprint.Status.RESTING
-    )
+    entry = entry_limit
+    status = TradeBlueprint.Status.RESTING
     parts["entry"] = str(entry)
     parts["entry_market"] = str(entry_market)
     parts["fv"] = str(fair_price)

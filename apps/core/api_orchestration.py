@@ -179,11 +179,11 @@ def generate_blueprints(request):
         stats = blueprint_svc.run_blueprint_engine()
     except Exception as exc:
         raise _fail("generación de blueprints", exc) from None
-    if stats["generated"] or stats["stale"]:
+    if stats["generated"] or stats["resting"] or stats["stale"]:
         _notify(
-            f"📐 TÁCTICA · {stats['generated']} blueprints generados, "
-            f"{stats['aborted']} abortados (sin margen de seguridad), "
-            f"{stats['stale']} obsoletos, {stats['skipped']} vigentes"
+            f"📐 TÁCTICA · {stats['generated']} generadas, {stats['resting']} en reposo "
+            f"(LIMIT = precio - 0.5xATR), {stats['aborted']} abortadas "
+            f"(sin margen de seguridad), {stats['stale']} obsoletas, {stats['skipped']} vigentes"
         )
     return stats
 

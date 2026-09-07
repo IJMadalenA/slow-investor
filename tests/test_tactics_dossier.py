@@ -86,7 +86,7 @@ def test_ensure_blueprint_generates_and_returns_existing(
 ) -> None:
     bp = mod.ensure_blueprint("tact")
     assert bp is not None
-    assert bp.status == TradeBlueprint.Status.GENERATED
+    assert bp.status == TradeBlueprint.Status.RESTING  # la ley nueva nace en reposo
     again = mod.ensure_blueprint("TACT")
     assert again is not None
     assert again.pk == bp.pk
@@ -169,7 +169,7 @@ def test_endpoint_trade_blueprint_happy_path(
     assert r.status_code == 200
     body = r.json()
     assert body["ticker"] == "TACT"
-    assert body["status"] == "GENERATED"
+    assert body["status"] == "RESTING"
     assert body["sl_price"] < body["entry_price"] < body["tp_price"]
 
 
