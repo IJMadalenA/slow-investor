@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+from collections.abc import MutableMapping
 from pathlib import Path
+from typing import Any
 from urllib.parse import urlparse
 
 from django.templatetags.static import static
@@ -466,10 +468,28 @@ ALPACA_PAPER = env.alpaca_paper
 ALPACA_KEY_ID = env.alpaca_key_id
 ALPACA_SECRET_KEY = env.alpaca_secret_key
 
+
 # --- Observabilidad Fase 2: autopsia de código vía GlitchTip (Sentry-SDK) ---
 # Doctrina: el SDK SOLO se inicializa si SENTRY_DSN existe en el .env. Sin
 # DSN el sistema funciona idéntico y no reporta a nadie. traces_sample_rate=0:
 # solo excepciones (autopsia), cero overhead de tracing en el hot path.
+def _before_send(event: MutableMapping[str, Any], hint: Any) -> MutableMapping[str, Any] | None:
+    """Fase Ruido: el ruido de guardas de datos se agrupa por familia (un
+    barrido de 715 tickers colapsa a 1-2 issues en vez de uno por ticker);
+    las excepciones reales pasan intactas con su fingerprint por defecto."""
+    logentry = event.get("logentry") or {}
+    formatted = str(logentry.get("formatted") or logentry.get("message") or "")
+    if "DATA_SCALE" in formatted:
+        event["fingerprint"] = ["data-scale"]
+    elif "DATA_CORRUPTED" in formatted or "MKT_CAP_CORRUPTED" in formatted:
+        event["fingerprint"] = ["data-corrupted"]
+    else:
+        values = (event.get("exception") or {}).get("values") or []
+        if values and values[0].get("type") == "UpstreamError":
+            event["fingerprint"] = ["dei-upstream"]
+    return event
+
+
 if env.sentry_dsn:
     import sentry_sdk
 
@@ -478,4 +498,6 @@ if env.sentry_dsn:
         environment="slow-investor",
         send_default_pii=False,
         traces_sample_rate=0,
+        # ty: ignore[invalid-argument-type] — sentry_sdk declara Event como TypedDict
+        before_send=_before_send,
     )

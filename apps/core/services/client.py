@@ -48,6 +48,12 @@ def with_delay[T](seconds: float, fetcher: Callable[[], T]) -> Callable[[], T]:
     return delayed
 
 
+# El congelador de fallos: un endpoint muerto (404 de CIK arqueológico, dominio
+# caído) deja de cobrar 3 reintentos + backoff en cada barrido. 24h — un fallo
+# transitorio se recupera en la siguiente ronda diaria sin daño (ingesta batch).
+FAILURE_CACHE_TTL = 86_400
+
+
 def fetch_cached[T](
     cache_key: str,
     fetcher: Callable[[], T],
@@ -56,6 +62,9 @@ def fetch_cached[T](
     retries: int = 3,
     base_delay: float = 1.0,
 ) -> T:
+    frozen = f"{cache_key}:fail"
+    if cache.get(frozen):
+        raise UpstreamError(f"fetch frozen after recent failure for {cache_key}")
     cached = cache.get(cache_key)
     if cached is not None:
         return cached
@@ -65,6 +74,9 @@ def fetch_cached[T](
             payload = fetcher()
         except Exception as exc:
             last_exc = exc
+            response = getattr(exc, "response", None)
+            if getattr(response, "status_code", None) == 404:
+                break  # 404 = permanente: reintentar es pagar por nada
             logger.warning("fetch failed (attempt %d/%d): %s", attempt + 1, retries, exc)
             time.sleep(base_delay * (2**attempt))
             continue
@@ -75,6 +87,7 @@ def fetch_cached[T](
             effective_ttl = EMPTY_RESULT_TTL
         cache.set(cache_key, payload, effective_ttl)
         return payload
+    cache.set(frozen, True, FAILURE_CACHE_TTL)
     raise UpstreamError(f"fetch failed after {retries} attempts for {cache_key}") from last_exc
 
 

@@ -589,7 +589,9 @@ def upsert_valuation_fact(company: Any, *, force: bool = False) -> ValuationFact
     if reference is not None and statement_shares is not None:
         ratio = float(statement_shares) / reference
         if ratio > 1.5 or ratio < 0.67:
-            logger.critical(
+            # Fase Ruido: corrección YA aplicada (vive en warnings del fact) —
+            # no es fatal; el congelador de GlitchTip agrupa el resto.
+            logger.warning(
                 "DATA_SCALE: %s statement shares %.4g vs mercado %.4g (x%.2f) — "
                 "ancla recalculada con shares de referencia",
                 company.ticker,
