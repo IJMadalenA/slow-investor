@@ -40,7 +40,6 @@ logger = logging.getLogger(__name__)
 DCF_GROWTH = Decimal("0.045")  # crecimiento base de la fase explícita (prudencia)
 GROWTH_FLOOR = Decimal("0.045")  # resto del mercado (4-5% del decreto)
 GROWTH_CEIL = Decimal("0.10")  # tech/calidad (7-10% del decreto, cap del clamp)
-ROIC_QUALITY = Decimal("0.12")  # ROIC proxy ≥ 12% marca el tier calidad
 NDEEP_MIN_YEARS = 3
 DCF_DISCOUNT = Decimal("0.10")  # tasa exigida sin foso
 DISCOUNT_MOAT = Decimal("0.085")  # tasa exigida con foso (gran capitalización)

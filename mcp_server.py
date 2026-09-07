@@ -290,9 +290,12 @@ class IntrinsicValueOut(BaseModel):
 
 @mcp.tool()
 def get_intrinsic_value(ticker: str) -> IntrinsicValueOut:
-    """Ancla de valor intrínseco (Fase 59, asignación Fase Z): DCF para el
-    negocio ligero, mixto min(DCF, Graham) para el pesado. Facts XBRL
-    crudos. DCF: FCF proyectado g=3%, descuento r=10%, terminal tg=2.5%.
+    """Ancla de valor intrínseco (Fase 59 + Reapertura Táctica 2026-09): DCF
+    de dos fases para el negocio ligero, mixto min(DCF, Graham) para el
+    pesado. Facts XBRL crudos. DCF: 5 años explícitos al crecimiento
+    g1=clamp(ROIC proxy=FCF/(deuda_neta+book_tangible), 4.5%, 10%) — fallback
+    CAGR FCF histórico, luego 4.5% — seguidos de terminal Gordon tg=2.5%.
+    Descuento dinámico: r=8.5% si market cap ≥ $10B, r=10% el resto.
     Graham: sqrt(22.5 x EPS x BVPS tangible). La deuda neta usa SOLO deuda
     financiera (jamás total_liabilities). 404 si no hay ancla calculada."""
     from apps.fundamentals.services.intrinsic import intrinsic_anchor

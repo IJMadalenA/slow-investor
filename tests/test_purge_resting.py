@@ -158,3 +158,60 @@ def test_purge_aborts_loud_on_429() -> None:
         pytest.raises(RuntimeError, match="429"),
     ):
         call_command("purge_resting_traps")
+
+
+def test_purge_isolates_partial_failure_and_continues(capsys) -> None:
+    """Aislamiento L3-1 real: el 2º cancel falla (no-404) → esa póliza queda
+    PLACED (jamás marcada local lo vivo en el broker), las demás se purgan
+    y el evento refleja SOLO esta corrida."""
+    _resting_blueprint("PRA1")
+    _resting_blueprint("PRA2")
+    _resting_blueprint("PRA3")
+
+    class _FlakyBroker(_FakeBroker):
+        def __init__(self):
+            super().__init__()
+            self.calls = 0
+
+        def cancel_order(self, order_id) -> None:
+            self.calls += 1
+            if self.calls == 2:
+                raise RuntimeError("502 broker sangrando")
+            self.cancelled.append(str(order_id))
+
+    fake = _FlakyBroker()
+    with patch("apps.tactics.services.purge.AlpacaService", return_value=fake):
+        call_command("purge_resting_traps")
+
+    assert fake.calls == 3  # el fallo no cortó la corrida
+    assert len(fake.cancelled) == 2
+    from apps.tactics.models import TradeBlueprint
+
+    statuses = [
+        bp.order_status
+        for bp in TradeBlueprint.objects.filter(
+            outcome__verdict__company__ticker__in=["PRA1", "PRA3"]
+        )
+    ]
+    assert statuses == [TradeBlueprint.OrderStatus.CANCELLED] * 2
+    skipped = TradeBlueprint.objects.get(outcome__verdict__company__ticker="PRA2")
+    assert skipped.order_status == TradeBlueprint.OrderStatus.PLACED  # jamás marcado lo vivo
+    out = capsys.readouterr().out
+    assert "canceladas=2" in out
+    event = SystemEvent.objects.filter(message__icontains="Purga del cementerio").get()
+    assert "PRA1" in event.message
+    assert "PRA3" in event.message
+    assert "PRA2" not in event.message
+    assert event.payload["skipped"] == 1
+
+
+def test_purge_rerun_without_cancellations_stays_silent(capsys) -> None:
+    """Sello de higiene (L1): re-run sobre cementerio ya purgado → cero
+    evento nuevo. La telemetría falsa (Purga: 0 órdenes) no existe."""
+    before = SystemEvent.objects.filter(message__icontains="Purga del cementerio").count()
+    with patch("apps.tactics.services.purge.AlpacaService", return_value=_FakeBroker()):
+        call_command("purge_resting_traps")
+    out = capsys.readouterr().out
+    assert "canceladas=0" in out
+    after = SystemEvent.objects.filter(message__icontains="Purga del cementerio").count()
+    assert after == before

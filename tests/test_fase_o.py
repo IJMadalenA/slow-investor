@@ -237,6 +237,33 @@ def test_generate_aborts_when_price_at_or_above_fv() -> None:
     assert "≥ FV" in reason
 
 
+def test_generate_aborts_when_dip_falls_below_zero() -> None:
+    """Borde de microcap: ATR gigante vs precio nimio → el dip de 0.5xATR
+    cae bajo cero → abort con nombre propio, jamás un LIMIT a $0.0000."""
+    _company("MITE")
+    _prices("MITE", 1.0)  # precio ~1.05, ATR ~0.5 → dip 0.25... forzamos ATR masivo
+    _anchor("MITE", 2.0)
+    outcome = _verdict("MITE", "SPECULATIVE_BUY")
+    from unittest.mock import patch as _patch
+
+    from apps.tactics.services import blueprint as _bp
+
+    with _patch.object(_bp, "atr_svc", atr=_noop_atr):
+        bp = generate_blueprint(outcome)
+    assert bp is None
+    from apps.tactics.services.blueprint import last_abort_reason
+
+    reason = last_abort_reason("MITE") or ""
+    assert "cae por debajo de cero" in reason
+
+
+def _noop_atr(rows, period):
+    """ATR masivo (5.0 > precio) para detonar el dip bajo cero."""
+    from decimal import Decimal
+
+    return Decimal("5.0")
+
+
 def test_generate_aborts_when_margin_below_tp_ceiling() -> None:
     """Ley 3 intacta: margen < 2.5xATR → el TP técnico superaría el FV →
     abort con nombre propio (el sizing detona, no hay orden)."""

@@ -757,3 +757,70 @@ def test_sector_medians_never_prints_debug(company: Company, capsys) -> None:
     captured = capsys.readouterr()
     assert "DBG3" not in captured.err
     assert "DBG3" not in captured.out
+
+
+# --- Reapertura Táctica: matemática exacta de las dos fases ------------------
+
+
+def test_dcf_two_phase_golden_value() -> None:
+    """Golden del decreto: FCF=100, g=8.1% (ROIC proxy XOM), r=8.5%,
+    tg=2.5%, 5 años explícitos + Gordon terminal, deuda 0, 10 acciones.
+
+    PV explícito = sum(100 * 1.081^t / 1.085^t, t=1..5) = 493.2867...
+    Terminal = 100 * 1.081^5 * 1.025 / 0.06 = 2348.53...; PV = /1.085^5
+    Equity = PV_exp + PV_term; /10 → el número exacto sellado aquí."""
+    v = dcf_value(
+        fcf=D("100"),
+        net_debt=D("0"),
+        shares=D("10"),
+        growth=D("0.0810"),
+        discount=D("0.085"),
+        terminal_growth=D("0.025"),
+    )
+    assert v is not None
+    pv_exp = sum(100 * (1.081**t) / (1.085**t) for t in range(1, 6))
+    pv_term = 100 * (1.081**5) * 1.025 / 0.06 / (1.085**5)
+    import math
+
+    # el ancla redondea a 4dp hacia ABAJO (doctrina: jamás inflar)
+    expected = math.floor((pv_exp + pv_term) / 10 * 10000) / 10000
+    assert v == D(str(expected)).quantize(D("0.0001"))
+
+
+def test_dcf_two_phase_more_generous_than_old_flat_3pct() -> None:
+    """El decreto paga: mismo FCF, ROIC 10% x5y + r 8.5% vale MÁS que el
+    viejo 3% lineal a 10 años con r=10% — las anclas suben y el mercado
+    deja de estar a 70-500% del ancla."""
+    new_law = dcf_value(
+        fcf=D("100"),
+        net_debt=D("0"),
+        shares=D("10"),
+        growth=D("0.10"),
+        discount=D("0.085"),
+    )
+    old_law = dcf_value(
+        fcf=D("100"),
+        net_debt=D("0"),
+        shares=D("10"),
+        growth=D("0.03"),
+        discount=D("0.10"),
+    )
+    assert new_law is not None
+    assert old_law is not None
+    # este fixture: 23.5x FCF vs 14.0x FCF → +68% de ancla (el decreto paga)
+    assert new_law > old_law * D("1.5")
+
+
+def test_roic_proxy_edges() -> None:
+    """Bordes del proxy: sin FCF positivo, sin book o capital invertido
+    ≤ 0 (deuda neta negativa devorando el book) → None → el DCF cae al
+    fallback del CAGR, jamás inventa un ROIC."""
+    facts_ok = {"fcf": D("100"), "net_debt": D("0"), "tangible_book_value": D("1000")}
+    assert mod.roic_proxy(facts_ok) == D("0.1000")
+    assert mod.roic_proxy({**facts_ok, "fcf": D("-5")}) is None
+    assert mod.roic_proxy({**facts_ok, "fcf": D("0")}) is None
+    assert mod.roic_proxy({**facts_ok, "tangible_book_value": D("0")}) is None
+    assert mod.roic_proxy({**facts_ok, "tangible_book_value": None}) is None
+    assert mod.roic_proxy({**facts_ok, "net_debt": None}) is None
+    # net cash (deuda neta negativa) devora el book: capital ≤ 0 → None
+    assert mod.roic_proxy({**facts_ok, "net_debt": D("-1000")}) is None
