@@ -13,8 +13,8 @@ from django.test import override_settings
 
 from apps.market.services import screener as svc
 
-SCREENER_URL = "https://financialmodelingprep.com/api/v3/stock-screener"
-METRICS_URL = "https://financialmodelingprep.com/api/v3/key-metrics-ttm/AAPL"
+SCREENER_URL = "https://financialmodelingprep.com/stable/company-screener"
+METRICS_URL = "https://financialmodelingprep.com/stable/key-metrics-ttm"
 
 
 @pytest.fixture(autouse=True)
@@ -120,7 +120,10 @@ def test_screen_market_degrades_to_post_filter(monkeypatch) -> None:
             ),
         ]
     )
-    respx.get("https://financialmodelingprep.com/api/v3/key-metrics-ttm/GOOD").mock(
+    respx.get(
+        "https://financialmodelingprep.com/stable/key-metrics-ttm",
+        params={"symbol": "GOOD", "apikey": "test-fmp-key"},
+    ).mock(
         return_value=httpx.Response(
             200,
             json=[
@@ -133,7 +136,10 @@ def test_screen_market_degrades_to_post_filter(monkeypatch) -> None:
             ],
         )
     )
-    respx.get("https://financialmodelingprep.com/api/v3/key-metrics-ttm/BAD").mock(
+    respx.get(
+        "https://financialmodelingprep.com/stable/key-metrics-ttm",
+        params={"symbol": "BAD", "apikey": "test-fmp-key"},
+    ).mock(
         return_value=httpx.Response(
             200,
             json=[
@@ -146,7 +152,10 @@ def test_screen_market_degrades_to_post_filter(monkeypatch) -> None:
             ],
         )
     )
-    respx.get("https://financialmodelingprep.com/api/v3/key-metrics-ttm/NOCAP").mock(
+    respx.get(
+        "https://financialmodelingprep.com/stable/key-metrics-ttm",
+        params={"symbol": "NOCAP", "apikey": "test-fmp-key"},
+    ).mock(
         return_value=httpx.Response(
             200,
             json=[

@@ -25,8 +25,11 @@ from apps.filings.services.dei_shares import dei_shares_outstanding
 
 logger = logging.getLogger(__name__)
 
-SCREENER_URL = "https://financialmodelingprep.com/api/v3/stock-screener"
-KEY_METRICS_URL = "https://financialmodelingprep.com/api/v3/key-metrics-ttm/{}"
+# FMP migró los /api/v3/* a legacy el 2025-08-31 (403 para todos): la base
+# viva es /stable. El screener de la API estable exige tier superior (402);
+# screen_market degrada con gracia por diseño.
+SCREENER_URL = "https://financialmodelingprep.com/stable/company-screener"
+KEY_METRICS_URL = "https://financialmodelingprep.com/stable/key-metrics-ttm"
 TTL = 3600
 MAX_SURVIVORS = 50
 TIMEOUT = 30.0
@@ -93,7 +96,7 @@ def _get_json(url: str, params: dict[str, Any]) -> list[dict[str, Any]]:
 def _get_metrics(symbol: str) -> dict[str, Any]:
     """key-metrics-ttm de un ticker. Nunca lanza: {} si no disponible."""
     try:
-        rows = _get_json(KEY_METRICS_URL.format(symbol), {})
+        rows = _get_json(KEY_METRICS_URL, {"symbol": symbol})
     except Exception:
         logger.warning("key-metrics no disponible para %s", symbol, exc_info=True)
         return {}
