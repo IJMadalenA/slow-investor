@@ -26,6 +26,10 @@ from apps.supply_chain.services.verdict_store import latest_verdict
 # de riesgo del inversor, moverlos a settings.
 WEIGHT_CAPS_PCT = {"STRONG_BUY": 5.0, "BUY": 3.0, "SPECULATIVE_BUY": 1.5}
 ADD_FRACTION = 0.5  # tramo ADD: mitad del cap del nivel
+# Cap agregado por empresa (auditoría 2026-09-09): la suma de todos los
+# compromisos vivos con UNA tesis (llenado + reposo pendiente) jamás supera
+# cap nivel x este múltiplo. 1.5 = un solo ADD legal, el doble-bajo muerto.
+ADD_AGGREGATE_MULT = 1.5
 
 
 def level_cap_pct(verdict, company) -> tuple[float, list[str]]:

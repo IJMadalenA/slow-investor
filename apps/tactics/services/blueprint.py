@@ -27,7 +27,7 @@ from apps.market.models import DailyPrice
 from apps.market.services.fair_value import fair_value as fair_value_fn
 from apps.market.services.prices import latest_price
 from apps.portfolio.models import Position
-from apps.portfolio.services.proposal import level_cap_pct
+from apps.portfolio.services.proposal import ADD_AGGREGATE_MULT, level_cap_pct
 from apps.supply_chain.models import VerdictOutcome
 from apps.supply_chain.services.tribunal import BUY_LEVELS
 from apps.tactics.models import TradeBlueprint
@@ -224,6 +224,38 @@ def _abort(reason: str, company: Company, parts: dict[str, Any]) -> None:
 
 _BP_GATE_PCT = Decimal("0.15")  # decreto del operador: 15% del buying power libre
 
+# Piso de precio (auditoría 2026-09-09): bajo $1 es territorio de penny
+# stock — ticks de centavo, spreads anchos, no-margenable y el dip de
+# 0.5xATR es ruido sub-tick. La doctrina de valor profundo no opera ahí.
+TACTICAL_PRICE_FLOOR = Decimal("1.00")
+
+
+def _company_committed_value(company: Company) -> Decimal:
+    """Dinero ya comprometido con la misma empresa (cap agregado Fase auditoría).
+
+    Suma position_value del ticker en tres formas de dinero vivo: reposo
+    pendiente de llenar (RESTING/GREATED con orden viva), llenado real
+    (FILLED sin salida resuelta) — los lotes cerrados (oco_resolved_at) y
+    las ordenes muertas liberaron su dinero y no cuentan. La base son los
+    TRADE BLUEPRINTS del motor — jamás el espejo Position del broker:
+    evita doble conteo y no depende del ciclo de sync.
+    """
+    qs = (
+        TradeBlueprint.objects.filter(outcome__verdict__company=company)
+        .exclude(order_status__in=_DEAD_BLUEPRINT_ORDER_STATUS)
+        .filter(
+            Q(status=TradeBlueprint.Status.RESTING)
+            | Q(status=TradeBlueprint.Status.GENERATED)
+            | Q(
+                order_status=TradeBlueprint.OrderStatus.FILLED,
+                oco_resolved_at__isnull=True,
+            )
+        )
+        .exclude(position_value__isnull=True)
+        .values_list("position_value", flat=True)
+    )
+    return sum((Decimal(v) for v in qs), Decimal("0"))
+
 
 def _capital_gate(outcome: VerdictOutcome, sizing: Any, ticker: str) -> str | None:
     """Compuerta B (Fase LLM): riesgo de capital crítico → el Juez audita.
@@ -356,6 +388,11 @@ def generate_blueprint(outcome: VerdictOutcome) -> TradeBlueprint | None:
     if entry_market is None:
         abort("sin precio de entrada")
         return None
+    # Piso de precio (auditoría 2026-09-09): el aborto va antes de ATR y
+    # ancla — es el más barato de todos.
+    if entry_market < TACTICAL_PRICE_FLOOR:
+        abort(f"penny stock: precio {entry_market} < piso {TACTICAL_PRICE_FLOOR}")
+        return None
 
     rows = list(
         DailyPrice.objects.filter(
@@ -450,6 +487,19 @@ def generate_blueprint(outcome: VerdictOutcome) -> TradeBlueprint | None:
     # viene del único constructor del dataclass.
     assert sizing.stop_distance is not None
     assert sizing.tp_price is not None
+    # Cap agregado por empresa (auditoría 2026-09-09): cada folleto respeta
+    # su cap de nivel, pero la SUMA por tesis también — los ADD_DCA jamás
+    # concentran más de cap nivel x ADD_AGGREGATE_MULT. Vale antes del Juez:
+    # abortar barato antes del I/O del LLM.
+    committed = _company_committed_value(company)
+    agg_cap = equity * Decimal(str(cap_pct)) * Decimal(str(ADD_AGGREGATE_MULT)) / 100
+    if committed + Decimal(str(sizing.position_value)) > agg_cap:
+        abort(
+            f"{ticker}: cap agregado superado: comprado {committed} + dosis nueva "
+            f"{sizing.position_value} > {agg_cap} (cap de nivel {cap_pct}% x "
+            f"{ADD_AGGREGATE_MULT}); promedia a la baja con martingala no"
+        )
+        return None
     # Compuerta B (Fase LLM): el Juez audita ANTES del bloque atómico (I/O de
     # red fuera de la transacción). Audita la dosis pre-lock: el re-sizing
     # bajo heat solo puede REDUCIR la posición, jamás agrandarla — lo

@@ -322,3 +322,54 @@ def test_sizing_aborts_when_stop_goes_negative() -> None:
     assert "ABORTED_BY_RISK" in result.abort_reason
     assert "por debajo de cero" in result.abort_reason
     assert result.sl_price is None
+
+
+def test_generate_aborts_below_price_floor() -> None:
+    """Piso de precio (auditoría 2026-09-09): sub-$1 = penny stock —
+    ticks de centavo, spreads anchos, stop OCO con derrame. La doctrina
+    de valor profundo no opera ahí, y el aborto va ANTES de ATR/ancla."""
+    _company("PENNY")
+    _prices("PENNY", 0.42)  # close = 0.67 < 1.00
+    _anchor("PENNY", 5.0)  # margen de sobra: el piso es lo que mata
+    _outcome = _verdict("PENNY", "SPECULATIVE_BUY")
+    assert generate_blueprint(_outcome) is None
+    from apps.tactics.services.blueprint import last_abort_reason
+
+    assert "penny stock" in (last_abort_reason("PENNY") or "")
+
+
+def test_price_floor_exactly_at_one_dollar_passes() -> None:
+    """Borde del piso INCLUSIVO a $1.00: promover solo sub-cent y jamás
+    bloquear microcap saneada. close = 1.25 pasa y queda en reposo."""
+    from unittest.mock import patch as _patch
+
+    from apps.tactics.services import blueprint as _bp
+
+    _company("DOI")
+    _prices("DOI", 1.0)  # close = 1.25 ≥ 1.00
+    _anchor("DOI", 4.0)
+    _outcome = _verdict("DOI", "SPECULATIVE_BUY")
+    with _patch.object(_bp, "atr_svc", atr=lambda rows, period: Decimal("0.05")):
+        bp = generate_blueprint(_outcome)
+    assert bp is not None
+    assert bp.status == TradeBlueprint.Status.RESTING
+
+
+def test_add_dca_aggregate_cap_aborts() -> None:
+    """Cap agregado por empresa (auditoría 2026-09-09): cada blueprint
+    respeta su cap de nivel, pero la SUMA por tesis también. Committed
+    previo + nueva dosis > cap nivel x 1.5 → abort, antes del Juez."""
+
+    _company("DOBLE")
+    _prices("DOBLE", 42.51)
+    _anchor("DOBLE", 60.0)
+    prev_outcome = _verdict("DOBLE", "SPECULATIVE_BUY")
+    assert generate_blueprint(prev_outcome) is not None
+    prev_pk = TradeBlueprint.objects.get(outcome__verdict__company__ticker="DOBLE").pk
+    TradeBlueprint.objects.filter(pk=prev_pk).update(position_value=Decimal("2000.00"))
+    fresh_outcome = _verdict("DOBLE", "BUY")
+    assert generate_blueprint(fresh_outcome) is None
+    from apps.tactics.services.blueprint import last_abort_reason
+
+    reason = last_abort_reason("DOBLE") or ""
+    assert "cap agregado" in reason
