@@ -423,6 +423,28 @@ def test_growth_series_prefers_five_quarters(no_ingestion) -> None:
 
 
 @pytest.mark.django_db
+def test_growth_series_tolerates_missing_revenue(no_ingestion) -> None:
+    """Fila income sin total_revenue (AMH, mina real): el par con None no
+    produce crecimiento y el par válido sobrevive — jamás TypeError."""
+    from apps.supply_chain.services.inflections import _growth_series
+
+    company = _company("NRVN")
+    _income(company, date(2021, 12, 31), revenue=800.0, gross=320.0)
+    Statement.objects.create(  # sin total_revenue en data
+        company=company,
+        statement_type="income",
+        period_end=date(2022, 12, 31),
+        fiscal_period="FY",
+        data={"net_income": 100.0},
+    )
+    _income(company, date(2023, 12, 31), revenue=1_000.0, gross=400.0)
+    _income(company, date(2024, 12, 31), revenue=1_050.0, gross=420.0)
+    growths, gran = _growth_series(company)
+    assert gran == "FY"
+    assert growths == pytest.approx([(1050 - 1000) / 1000])
+
+
+@pytest.mark.django_db
 def test_yoy_inventory_without_prior_year_is_none(no_ingestion) -> None:
     """Dos balances a menos de 350 días: no hay YoY, la rama se salta."""
     from apps.supply_chain.services.inflections import _yoy_inventory

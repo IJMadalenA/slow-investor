@@ -178,7 +178,14 @@ def _growth_series(company: Any) -> tuple[list[float], str]:
     revenues = [(row.data or {}).get("total_revenue") for row in rows]
     growths: list[float] = []
     for rev_t, rev_prev in zip(revenues[1:], revenues, strict=False):
-        g = _div(rev_t - rev_prev, rev_prev) if rev_prev is not None else None
+        # Guarda por-par: la resta ocurre antes de _div, que no alcanza a
+        # proteger; un None en CUALQUIER lado anula el par (semántica de
+        # periodos consecutivos, jamás se paresan periodos saltados).
+        g = (
+            _div(rev_t - rev_prev, rev_prev)
+            if isinstance(rev_t, (int, float)) and isinstance(rev_prev, (int, float))
+            else None
+        )
         if g is not None:
             growths.append(g)
     return growths, gran
