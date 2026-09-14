@@ -66,6 +66,11 @@ def _transition(
     )
 
 
+@pytest.fixture
+def company(db) -> Company:
+    return Company.objects.create(ticker="MSFT", name="Microsoft Corporation")
+
+
 # ---------------------------------------------------------------- builder
 
 
@@ -183,6 +188,8 @@ class TestPastLessons:
         assert "FN" in block
         assert "MU" not in block
         assert "IMAX" not in block
+        # H2: REGLA solo con INVALIDADA propio — cross-ticker no la dispara.
+        assert "REGLA" not in block
 
 
 # ---------------------------------------------------------------- inyección

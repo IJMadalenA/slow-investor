@@ -48,10 +48,8 @@ def test_calibrate_single_ticker_pass_with_verbose(monkeypatch: pytest.MonkeyPat
         lambda path: [{"ticker": "MSFT", "expected": ["BUY"], "category": "bunker"}],
     )
     monkeypatch.setattr("apps.core.services.pipeline.ensure_data", lambda ticker: [])
-    captured: dict = {}
 
     def fake_tribunal(ticker: str, *, model=None, use_memory=True):
-        captured["use_memory"] = use_memory
         return _result(ticker, "STRONG_BUY")
 
     monkeypatch.setattr(f"{CMD}.run_tribunal", fake_tribunal)

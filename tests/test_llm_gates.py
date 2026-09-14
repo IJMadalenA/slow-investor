@@ -155,12 +155,36 @@ def _big_broker(monkeypatch, buying_power: str) -> None:
 def _judge(monkeypatch, verdict: str, rationale: str = "dictamen del juez") -> dict[str, int]:
     calls = {"n": 0}
 
-    def fake_ruling(ticker, quant, supply, geo, devil):
+    def fake_ruling(ticker, quant, supply, geo, devil, *, memory: str = ""):
         calls["n"] += 1
         return verdict, rationale
 
     monkeypatch.setattr(tvl, "frontier_ruling", fake_ruling)
     return calls
+
+
+@pytest.mark.django_db
+def test_gate_b_judge_receives_memory(monkeypatch) -> None:
+    """Fase 74-bis: el Juez de compuerta B dictamina con la memoria del comité
+    (mismos inputs que la compuerta A)."""
+    monkeypatch.setattr(
+        "apps.tactics.services.blueprint.equity_base",
+        lambda: (Decimal("10000"), "test"),
+    )
+    _big_broker(monkeypatch, "1000")
+    outcome = _setup_outcome("JUDGE7")
+    captured: dict[str, str] = {}
+
+    def fake_ruling(ticker, quant, supply, geo, devil, *, memory: str = ""):
+        captured["memory"] = memory
+        return "STRONG_BUY", "dictamen"
+
+    monkeypatch.setattr(tvl, "frontier_ruling", fake_ruling)
+    monkeypatch.setattr(
+        "apps.supply_chain.services.lessons.past_lessons", lambda t: "MEMORIA-MARCADOR"
+    )
+    bp_mod.generate_blueprint(outcome)
+    assert captured["memory"] == "MEMORIA-MARCADOR"
 
 
 def test_gate_b_judge_ratifies_big_position(monkeypatch) -> None:

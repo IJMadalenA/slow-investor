@@ -271,6 +271,7 @@ def _capital_gate(outcome: VerdictOutcome, sizing: Any, ticker: str) -> str | No
     """
     from apps.core.services.alerts import send_telegram_alert
     from apps.supply_chain.services import tribunal as tribunal_svc
+    from apps.supply_chain.services.lessons import past_lessons
     from apps.supply_chain.services.llm import LLMError
 
     # Cura M2: el invariante del SizingResult (abort_reason None ⇒ position_value
@@ -307,7 +308,11 @@ def _capital_gate(outcome: VerdictOutcome, sizing: Any, ticker: str) -> str | No
             "auditar el veredicto fundacional — no se opera sin segunda instancia"
         )
     try:
-        frontier_verdict, _ = tribunal_svc.frontier_ruling(ticker, *reports)
+        # Fase 74-bis: el Juez de compuerta B dictamina con la memoria del
+        # comité — mismos inputs que la compuerta A (doctrina "mismos informes").
+        frontier_verdict, _ = tribunal_svc.frontier_ruling(
+            ticker, *reports, memory=past_lessons(ticker)
+        )
     except (tribunal_svc.TribunalError, LLMError) as exc:
         SystemEvent.objects.create(
             kind=SystemEvent.Kind.ERROR,
