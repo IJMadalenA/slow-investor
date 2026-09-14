@@ -114,6 +114,13 @@ _BASE_FALLBACK_SYSTEMS: dict[str, str] = {
         "nuevo parte geopolítico de noticias. Sé cruel y busca el colapso. Si los "
         "informes contienen ERROR o están vacíos, señálalo y no inventes datos."
     ),
+    "replica": (
+        "Eres el Quant del tribunal de inversión. El Devil's Advocate ha declarado "
+        "que tus DATOS están desmentidos. Defiende o corrige tus cifras usando "
+        "EXCLUSIVAMENTE los datos verificados que ya aportaste: refuta el ataque "
+        "o concede el error explícitamente. Jamás inventes datos nuevos. "
+        "Máximo 120 palabras."
+    ),
     "cio": (
         "Eres el Chief Investment Officer (CIO) de un fondo de inversión que busca "
         "riesgo asimétrico. Tu trabajo es emitir una sentencia final basada en los "
@@ -192,6 +199,10 @@ FALLBACK_TEXTS: dict[str, str] = {
         "Informe cuantitativo:\n{quant}\n\nAuditoría de suministro:\n{supply}\n\n"
         "Parte geopolítico:\n{geo}\n\nDestruye la tesis de inversión: ataca las "
         "vulnerabilidades cruzadas de los tres informes. Sé cruel y busca el colapso."
+    ),
+    "replica": (
+        "Tu informe cuantitativo:\n{quant}\n\nAtaque del Devil's Advocate que "
+        "contradice tus datos:\n{devil}\n\nRefuta o concede en una sola intervención."
     ),
     "cio": (
         "Informe cuantitativo:\n{quant}\n\nAuditoría de suministro:\n{supply}\n\n"
@@ -443,6 +454,31 @@ def _run_role(
     return output.strip()
 
 
+# Compuerta C (Fase 75): stance del Devil sobre los DATOS del Quant.
+STANCES = {"CONTRADICT", "SUPPORT", "NEUTRAL"}
+
+_STANCE_CONTRACT = (
+    '\n\nResponde SOLO con JSON válido: {"output": "<tu informe>", "stance": '
+    '"CONTRADICT|SUPPORT|NEUTRAL"}. Semántica de stance — CONTRADICT: tu análisis '
+    "desmiente DATOS del informe cuantitativo (conflicto factual, no mera opinión "
+    "sobre la tesis); SUPPORT: los datos del Quant resisten tu ataque; NEUTRAL: "
+    "atacas la tesis pero no los datos del Quant."
+)
+
+
+def _run_role_stance(
+    system: str, user: str, *, model: str | None, retries: int = 3, timeout: int = 300
+) -> tuple[str, str]:
+    payload = complete_json(system, user, model=model, retries=retries, timeout=timeout)
+    output = payload.get("output", "")
+    if not isinstance(output, str) or not output.strip():
+        raise TribunalError("respuesta LLM sin campo 'output'")
+    stance = payload.get("stance")
+    if isinstance(stance, str) and stance.upper() in STANCES:
+        return output.strip(), stance.upper()
+    return output.strip(), "NEUTRAL"  # campo ausente (n8n viejo) o inválido → neutro
+
+
 def run_quant(
     ticker: str, *, model: str | None = None, prompts: dict[str, dict[str, str]] | None = None
 ) -> str:
@@ -530,13 +566,27 @@ def run_devil(
     model: str | None = None,
     prompts: dict[str, dict[str, str]] | None = None,
     memory: str = "",
-) -> str:
+) -> tuple[str, str]:
+    """Devuelve (informe, stance). El stance declara conflicto factual con los
+    DATOS del Quant (compuerta C) — no un mero rechazo de la tesis, que es la
+    doctrina del rol en cada corrida."""
     del ticker
     p = prompts or load_prompts()
-    user = _json_out(_sub_reports(p["devil"]["text"], quant, supply, geo))
+    user = _sub_reports(p["devil"]["text"], quant, supply, geo) + _STANCE_CONTRACT
     if memory:
         user += f"\n\n{memory}"
-    return _run_role(p["devil"]["system"], user, model=model)
+    return _run_role_stance(p["devil"]["system"], user, model=model)
+
+
+def run_replica(
+    ticker: str, quant: str, devil: str, *, model: str | None = None, prompts=None
+) -> str:
+    """Compuerta C (Fase 75): UNA intervención del Quant al conflicto factual
+    declarado por el Devil. Refuta o concede solo con datos ya verificados."""
+    del ticker
+    p = prompts or load_prompts()
+    user = _json_out(_sub_reports(p["replica"]["text"], quant, "", "", devil))
+    return _run_role(p["replica"]["system"], user, model=model)
 
 
 _VERDICT_RE = re.compile(r"VERDICT\s*:\s*([A-Z_]+)", re.IGNORECASE)
@@ -568,11 +618,17 @@ def run_cio(
     retries: int = 3,
     timeout: int = 300,
     memory: str = "",
+    transcript: str = "",
 ) -> tuple[str, str]:
     p = prompts or load_prompts()
     user = _json_out(_sub_reports(p["cio"]["text"], quant, supply, geo, devil))
     if memory:
         user += f"\n\n{memory}"
+    if transcript:
+        user += (
+            "\n\nDEBATE QUANT-DEVIL (1 ronda, compuerta C — el Devil declaró conflicto "
+            f"factual con los datos del Quant):\n{transcript}"
+        )
     from apps.filings.models import Company
     from apps.fundamentals.services.sector_profile import cio_rule_for
 
@@ -592,15 +648,22 @@ JUDGE_TIMEOUT_S = 120
 
 
 def frontier_ruling(
-    ticker: str, quant: str, supply: str, geo: str, devil: str, *, memory: str = ""
+    ticker: str,
+    quant: str,
+    supply: str,
+    geo: str,
+    devil: str,
+    *,
+    memory: str = "",
+    transcript: str = "",
 ) -> tuple[str, str]:
     """Compuertas A/B (Fase LLM): el Juez de Última Instancia re-dictamina.
 
     Re-ejecuta el rol CIO con OPENROUTER_MODEL_FRONTIER (Kimi K3) sobre los
-    mismos informes y las mismas restricciones sectoriales, con presupuesto
-    LLM apretado (JUDGE_RETRIES/JUDGE_TIMEOUT_S). Devuelve (veredicto,
-    rationale) canónicos; puede lanzar TribunalError/LLMError — los callers
-    de las compuertas deciden el fail-safe (no operar).
+    mismos informes, la misma memoria y la misma transcripción del debate, con
+    presupuesto LLM apretado (JUDGE_RETRIES/JUDGE_TIMEOUT_S). Devuelve
+    (veredicto, rationale) canónicos; puede lanzar TribunalError/LLMError —
+    los callers de las compuertas deciden el fail-safe (no operar).
     """
     return run_cio(
         ticker,
@@ -612,6 +675,7 @@ def frontier_ruling(
         retries=JUDGE_RETRIES,
         timeout=JUDGE_TIMEOUT_S,
         memory=memory,
+        transcript=transcript,
     )
 
 
@@ -624,6 +688,7 @@ def _escalate_uncertainty(
     rationale: str,
     *,
     memory: str = "",
+    transcript: str = "",
 ) -> tuple[str, str, str]:
     """Compuerta A: el Intelecto Operativo reportó UNCERTAIN → el Juez decide.
 
@@ -640,7 +705,9 @@ def _escalate_uncertainty(
     frontier = settings.OPENROUTER_MODEL_FRONTIER
     operative = settings.OPENROUTER_MODEL_OPERATIVE
     try:
-        verdict, out_rationale = frontier_ruling(ticker, quant, supply, geo, devil, memory=memory)
+        verdict, out_rationale = frontier_ruling(
+            ticker, quant, supply, geo, devil, memory=memory, transcript=transcript
+        )
     except (TribunalError, LLMError) as exc:
         SystemEvent.objects.create(
             kind=SystemEvent.Kind.ERROR,
@@ -684,6 +751,10 @@ def run_tribunal(
     Grounding check (Fase 76): el RATIONALE final se audita contra el
     haystack que vio el CIO — cifras no verificadas van al ledger
     (SystemEvent Kind.LLM gate=grounding, best-effort, jamás bloquea).
+
+    Compuerta C (Fase 75): si el Devil declara conflicto factual con los
+    datos del Quant (stance=CONTRADICT), el Quant emite UNA réplica y el
+    CIO (o el Juez, si hay escalada) sentencia con la transcripción.
     """
     prompts = load_prompts()
     effective = model or settings.OPENROUTER_MODEL_OPERATIVE
@@ -723,18 +794,45 @@ def run_tribunal(
                     "RATIONALE."
                 )
     geo = _sanitize_report(geo_raw, role="geopolitical")
-    devil = _sanitize_report(
-        run_devil(ticker, quant, supply, geo, model=effective, prompts=prompts, memory=memory),
-        role="devil",
+    devil_raw, stance = run_devil(
+        ticker, quant, supply, geo, model=effective, prompts=prompts, memory=memory
     )
+    devil = _sanitize_report(devil_raw, role="devil")
+    # Compuerta C (Fase 75): conflicto factual declarado → UNA réplica del
+    # Quant. Fallo de la réplica degrada a sin transcript (jamás aborta).
+    transcript = ""
+    if stance == "CONTRADICT":
+        from apps.core.models import SystemEvent
+
+        outcome = "réplica emitida"
+        try:
+            transcript = run_replica(ticker, quant, devil, model=effective, prompts=prompts)
+        except (TribunalError, LLMError) as exc:
+            outcome = f"réplica falló ({exc})"
+        SystemEvent.objects.create(
+            kind=SystemEvent.Kind.LLM,
+            company=company,
+            message=(
+                f"{ticker}: compuerta C — el Devil contradice los datos del Quant ({outcome})"
+            ),
+            payload={"gate": "C", "stance": stance, "replica_ok": bool(transcript)},
+        )
     verdict, rationale = run_cio(
-        ticker, quant, supply, geo, devil, model=effective, prompts=prompts, memory=memory
+        ticker,
+        quant,
+        supply,
+        geo,
+        devil,
+        model=effective,
+        prompts=prompts,
+        memory=memory,
+        transcript=transcript,
     )
     decider = effective
     if verdict == "UNCERTAIN":
         # Compuerta A (Fase LLM): incertidumbre epistémica → el Juez decide.
         verdict, rationale, decider = _escalate_uncertainty(
-            ticker, quant, supply, geo, devil, rationale, memory=memory
+            ticker, quant, supply, geo, devil, rationale, memory=memory, transcript=transcript
         )
     # Fase 76: grounding check del RATIONALE — anti-alucinación numérica,
     # solo telemetría (Kind.LLM, gate=grounding). Jamás rompe la corrida.
@@ -744,7 +842,7 @@ def run_tribunal(
         check_grounding(
             ticker,
             rationale,
-            haystack="\n".join([quant, supply, geo, devil, memory]),
+            haystack="\n".join([quant, supply, geo, devil, memory, transcript]),
             company=company,
             model=decider,
         )

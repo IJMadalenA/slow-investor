@@ -309,6 +309,24 @@ derivada; la lectura dual de separadores es permissiva. Calibraciones del
 golden set también emiten (telemetría honesta de calidad de grounding).
 Cobertura: grounding.py 100% de líneas.
 
+## Fase 75 — Compuerta C: réplica-debate por conflicto factual
+
+Cierre del gap de debate identificado vs TradingAgents (bull↔bear con juez),
+adaptado a nuestra doctrina: el Devil **rechaza la tesis en cada corrida por
+diseño**, así que la compuerta C solo se activa cuando declara conflicto
+FACTUAL (`stance="CONTRADICT"` — "tus datos están desmentidos"), no mero
+rechazo thesis-level. En ese caso el Quant emite UNA réplica (refuta o
+concede, ≤120 palabras, solo datos ya verificados) y el CIO — o el Juez de
+compuerta A si hay escalada — sentencia con la transcripción `DEBATE
+QUANT-DEVIL` (doctrina "mismos inputs"). El contrato de salida vive en
+código (el export n8n del comité está en `legacy/`); `stance` ausente o
+inválido → `NEUTRAL` (compat total, la compuerta jamás dispara por error).
+Fallo de la réplica → degradación sin transcript, corrida continúa, evento
+`replica_ok=False`. Ledger: `SystemEvent(kind=llm, gate="C")` por activación.
+El transcript entra al haystack del grounding (cifras citadas de la réplica
+son legítimas). Coste: +1 llamada LLM (~$0.002, 10-60s) SOLO en corridas con
+conflicto factual declarado.
+
 ## Calidad
 
 ```bash

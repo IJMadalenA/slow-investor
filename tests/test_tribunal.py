@@ -740,3 +740,129 @@ class TestStructuralIntelligenceInjection:
         assert "U.S. Government [72%]" in result.supply
         assert "China Rare Earths (single-source)" in result.supply
         assert "STRONG_BUY debe justificarlo" in result.supply
+
+
+# ------------------------------------------------- compuerta C (Fase 75)
+
+
+@pytest.mark.django_db
+def test_run_devil_parses_stance_and_contract(monkeypatch) -> None:
+    users: list[str] = []
+
+    def fake_role(system: str, user: str, *, model: str | None, **_kw) -> dict:
+        users.append(user)
+        return {"output": "ataque", "stance": "CONTRADICT"}
+
+    monkeypatch.setattr(tvl, "complete_json", fake_role)
+    report, stance = tvl.run_devil("MSFT", "quant", "supply", "geo")
+    assert (report, stance) == ("ataque", "CONTRADICT")
+    # Contrato de salida en código (el workflow export vive en legacy/).
+    assert "Semántica de stance" in users[0]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "payload", [{"output": "x"}, {"output": "x", "stance": "HATE"}, {"output": "x", "stance": None}]
+)
+def test_run_devil_stance_defaults(monkeypatch, payload: dict) -> None:
+    monkeypatch.setattr(tvl, "complete_json", lambda *a, **k: dict(payload))
+    _report, stance = tvl.run_devil("MSFT", "q", "s", "g")
+    assert stance == "NEUTRAL"
+
+
+@pytest.mark.django_db(transaction=True)
+class TestGateC:
+    def _run(
+        self,
+        monkeypatch,
+        *,
+        devil_stance: str | None,
+        cio_output: str = "VERDICT: BUY\nRATIONALE: sentencia",
+        replica_output: str = "mis datos resisten: margen 55,5% verificado",
+    ):
+        _patch_tribunal_data(monkeypatch)
+        users: list[str] = []
+        calls = {"n": 0}
+
+        def fake_role(system: str, user: str, *, model: str | None, **_kw) -> dict:
+            calls["n"] += 1
+            users.append(user)
+            if "Semántica de stance" in user:  # Devil
+                payload: dict = {"output": "ataque feroz a los datos"}
+                if devil_stance:
+                    payload["stance"] = devil_stance
+                return payload
+            if "Refuta o concede" in user:  # réplica del Quant
+                return {"output": replica_output}
+            if "Emite el veredicto final" in user:  # CIO (y Juez en escalada)
+                return {"output": cio_output}
+            return {"output": "informe suficientemente largo para no ser saneado"}
+
+        monkeypatch.setattr(tvl, "complete_json", fake_role)
+        result = tvl.run_tribunal("MSFT")
+        return result, users, calls
+
+    def test_triggers_on_contradict(self, company, monkeypatch) -> None:
+        from apps.core.models import SystemEvent
+
+        result, users, calls = self._run(monkeypatch, devil_stance="CONTRADICT")
+        assert result.verdict == "BUY"
+        assert calls["n"] == 6  # 3 analistas + devil + réplica + cio
+        assert "DEBATE QUANT-DEVIL" in users[-1]  # el CIO juzga con la transcripción
+        ev = SystemEvent.objects.get(payload__gate="C")
+        assert ev.payload["replica_ok"] is True
+        assert ev.payload["stance"] == "CONTRADICT"
+
+    def test_silent_on_support(self, company, monkeypatch) -> None:
+        from apps.core.models import SystemEvent
+
+        _result, _users, calls = self._run(monkeypatch, devil_stance="SUPPORT")
+        assert calls["n"] == 5  # sin réplica
+        assert not SystemEvent.objects.filter(payload__gate="C").exists()
+
+    def test_replica_failure_degrades(self, company, monkeypatch) -> None:
+        from apps.core.models import SystemEvent
+        from apps.supply_chain.services.llm import LLMError
+
+        _patch_tribunal_data(monkeypatch)
+        users: list[str] = []
+
+        def fake_role(system: str, user: str, *, model: str | None, **_kw) -> dict:
+            users.append(user)
+            if "Semántica de stance" in user:
+                return {"output": "ataque", "stance": "CONTRADICT"}
+            if "Refuta o concede" in user:
+                raise LLMError("llm caído")
+            if "Emite el veredicto final" in user:
+                return {"output": "VERDICT: BUY\nRATIONALE: sin debate"}
+            return {"output": "informe suficientemente largo para no ser saneado"}
+
+        monkeypatch.setattr(tvl, "complete_json", fake_role)
+        result = tvl.run_tribunal("MSFT")
+        assert result.verdict == "BUY"  # degradación, jamás aborta
+        ev = SystemEvent.objects.get(payload__gate="C")
+        assert ev.payload["replica_ok"] is False
+        assert "DEBATE QUANT-DEVIL" not in users[-1]
+
+    def test_escalation_receives_transcript(self, company, monkeypatch) -> None:
+        result, users, calls = self._run(
+            monkeypatch,
+            devil_stance="CONTRADICT",
+            cio_output="VERDICT: UNCERTAIN\nRATIONALE: irreconciliable",
+        )
+        assert calls["n"] == 7  # + la re-dictaminación del Juez
+        assert result.verdict == "UNCERTAIN"  # el Juez ratifica la incertidumbre
+        assert "DEBATE QUANT-DEVIL" in users[-1]  # mismos inputs: Juez con transcript
+
+    def test_grounding_haystack_includes_transcript(self, company, monkeypatch) -> None:
+        from apps.core.models import SystemEvent
+
+        result, _users, _calls = self._run(
+            monkeypatch,
+            devil_stance="CONTRADICT",
+            replica_output="mis datos resisten: margen 55,5% verificado",
+            cio_output="VERDICT: BUY\nRATIONALE: margen 55,5% resistido",
+        )
+        assert result.verdict == "BUY"
+        # La cifra citada vive en la réplica: sin evento (haystack completo).
+        assert not SystemEvent.objects.filter(payload__gate="grounding").exists()
