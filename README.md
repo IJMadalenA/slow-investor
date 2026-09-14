@@ -293,6 +293,22 @@ calibraciones del golden set corren con `use_memory=False`
 (reproducibilidad); veredictos `calibrate` y `UNPARSEABLE` nunca entran en
 la memoria. Filtro point-in-time `as_of` diferido hasta que exista backtest.
 
+## Fase 76 — Grounding check del RATIONALE
+
+Anti-alucinación numérica post-hoc, patrón TradingAgents (snapshot verificado
+que el analista debe citar), versión post-hoc determinista: al cerrar cada
+corrida, `check_grounding()` extrae las cifras del RATIONALE y las contrasta
+contra el haystack que el CIO/Juez vio realmente (4 informes + memoria).
+Cifra cuya NINGUNA interpretación (dual ES/EN, unidades K/M/MM/B, tolerancia
+±0.05 / 1dp) aparece en el input → `SystemEvent(kind=llm, gate=grounding)`
+con el raw citado (cap 5) y conteo total. **Report-only**: jamás bloquea el
+veredicto ni muta el RATIONALE almacenado (doctrina verbatim); silencio =
+aprobación (sin ruido de ledger); fallo del check = warning, jamás rompe la
+corrida (telemetría best-effort). Techos documentados: no verifica aritmética
+derivada; la lectura dual de separadores es permissiva. Calibraciones del
+golden set también emiten (telemetría honesta de calidad de grounding).
+Cobertura: grounding.py 100% de líneas.
+
 ## Calidad
 
 ```bash

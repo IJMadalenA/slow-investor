@@ -10,6 +10,7 @@ los servicios Python que hay detrás de ellas (mismos datos, sin red MCP).
 from __future__ import annotations
 
 import json
+import logging
 import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -22,6 +23,8 @@ from apps.core.adapters import n8n_adapter
 from apps.supply_chain.models import TribunalVerdict
 from apps.supply_chain.services.lessons import past_lessons
 from apps.supply_chain.services.llm import LLMError, complete_json
+
+logger = logging.getLogger(__name__)
 
 SIX_LEVELS = ("STRONG_BUY", "BUY", "SPECULATIVE_BUY", "WEAK_SELL", "SELL", "TOXIC")
 
@@ -677,6 +680,10 @@ def run_tribunal(
     determinista past_lessons() se inyecta en Devil y CIO (y viaja con los
     informes a la compuerta del Juez). Las calibraciones del golden set
     pasan use_memory=False para reproducibilidad.
+
+    Grounding check (Fase 76): el RATIONALE final se audita contra el
+    haystack que vio el CIO — cifras no verificadas van al ledger
+    (SystemEvent Kind.LLM gate=grounding, best-effort, jamás bloquea).
     """
     prompts = load_prompts()
     effective = model or settings.OPENROUTER_MODEL_OPERATIVE
@@ -729,6 +736,19 @@ def run_tribunal(
         verdict, rationale, decider = _escalate_uncertainty(
             ticker, quant, supply, geo, devil, rationale, memory=memory
         )
+    # Fase 76: grounding check del RATIONALE — anti-alucinación numérica,
+    # solo telemetría (Kind.LLM, gate=grounding). Jamás rompe la corrida.
+    try:
+        from apps.supply_chain.services.grounding import check_grounding
+
+        check_grounding(
+            ticker,
+            rationale,
+            haystack="\n".join([quant, supply, geo, devil, memory]),
+            company=company,
+        )
+    except Exception:
+        logger.warning(f"{ticker}: grounding check falló (telemetría best-effort)", exc_info=True)
     return TribunalResult(
         ticker=ticker.upper(),
         quant=quant,
