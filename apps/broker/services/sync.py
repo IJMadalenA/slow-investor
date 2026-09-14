@@ -109,17 +109,44 @@ def _reconcile(service: AlpacaService) -> dict[str, int]:
         stats["errors"] += 1
 
     activities_by_order: dict[uuid.UUID, list[dict]] = {}
+    raw_activities: list[dict] = []
     try:
         # Se traen todos los fills (la cuenta es dedicada) y se filtra
         # client-side: la query con ~100 order_ids 422ea en Alpaca.
         after = dj_timezone.now() - timedelta(days=ACTIVITIES_WINDOW_DAYS)
-        for activity in service.get_trade_activities(after=after):
+        raw_activities = service.get_trade_activities(after=after)
+        for activity in raw_activities:
             activity_order = uuid.UUID(str(activity["order_id"]))
             if activity_order in broker_state:
                 activities_by_order.setdefault(activity_order, []).append(activity)
     except Exception as exc:  # aislamiento por diseño
         stats["errors"] += 1
         logger.warning("activities falló: %s", exc)
+
+    # F76-bis (auditoría de producción): las piernas del OCO-advanced llegan
+    # VACÍAS pese a nested=True, y el id guardado del parent es la pata limit —
+    # una salida por SL cancela el parent sin dejar pierna filled. La verdad
+    # material de una salida: el ÚLTIMO FILL VENDEDOR del símbolo + la
+    # POSICIÓN REAL del broker. Red de _watch_oco: sin ella, las salidas SL
+    # se re-escudan sobre cadáveres y las TP mueren en BrokerProtocolError.
+    sell_fills: dict[str, dict] = {}
+    for activity in raw_activities:
+        if str(activity.get("side", "")) != "sell":
+            continue
+        symbol = str(activity.get("symbol", ""))
+        prev = sell_fills.get(symbol)
+        if prev is None or str(activity["transaction_time"]) > str(prev["transaction_time"]):
+            sell_fills[symbol] = activity
+
+    positions_by_symbol: dict[str, dict] | None = None
+    try:
+        positions_by_symbol = {pos["symbol"]: pos for pos in service.get_positions()}
+    except Exception as exc:  # aislamiento: None = degradar a re-escudo (sin
+        # verdad de posición jamás se fingen salidas)
+        events.record_error(
+            company=None, ticker="batch", blueprint_id=None, step="get_positions", exc=exc
+        )
+        stats["errors"] += 1
 
     # --- fase 1.5: red de órdenes desconocidas (consecuencia de la ley
     # B8: toda orden de la cuenta pertenece al sistema — una abierta sin
@@ -330,7 +357,15 @@ def _reconcile(service: AlpacaService) -> dict[str, int]:
                             f"({locked.broker_filled_qty}) sin OCO"
                         )
 
-                _watch_oco(locked, broker_state, stats, alert_lines, re_shield_pending)
+                _watch_oco(
+                    locked,
+                    broker_state,
+                    stats,
+                    alert_lines,
+                    re_shield_pending,
+                    sell_fills=sell_fills,
+                    positions_by_symbol=positions_by_symbol,
+                )
         except Exception as exc:  # aislamiento por diseño
             stats["errors"] += 1
             _isolation_error(blueprint, "reconcile", exc)
@@ -507,6 +542,9 @@ def _watch_oco(
     stats: dict[str, int],
     alert_lines: list[str],
     re_shield_pending: list[TradeBlueprint],
+    *,
+    sell_fills: dict[str, dict],
+    positions_by_symbol: dict[str, dict] | None,
 ) -> None:
     """M5 — el Vigía: reconcilia el ciclo de vida del OCO de una póliza
     FILLED. Resolución idempotente (guard oco_resolved_at + dedup_key) y
@@ -520,16 +558,41 @@ def _watch_oco(
         return  # fuera del batch: el próximo sync reintenta
     oco_status = status_str(oco.status)
     locked.broker_oco_status = oco_status
+    ticker = locked.outcome.verdict.company.ticker
 
     if oco_status == "filled":
-        _resolve_oco(locked, oco, stats, alert_lines)
-    elif oco_status == "pending_cancel" and _legs_unfillable(oco):
+        _resolve_oco(locked, oco, stats, alert_lines, exit_fill=sell_fills.get(ticker))
+        locked.save()
+        return
+
+    # Terminal sin fill del parent (piernas invisibles del OCO-advanced o
+    # salida por la pata SL cuya hermana guardada queda canceled): si la
+    # posición YA NO existe en el broker, el OCO completó su trabajo —
+    # la salida se resuelve con el último fill vendedor. Solo una posición
+    # VIVA convierte un OCO terminal en escudo muerto de verdad → re-escudo
+    # (L4-2). Sin verdad de posiciones (fetch caído → None) o sin fill de
+    # precio, no se fabrican salidas: el camino antiguo manda.
+    if positions_by_symbol is None:
+        position_gone = False
+    else:
+        position = positions_by_symbol.get(ticker)
+        position_gone = position is None or Decimal(str(position.get("qty") or 0)) == 0
+    exit_fill = sell_fills.get(ticker)
+    if (
+        oco_status in ("canceled", "expired", "rejected", "pending_cancel")
+        and position_gone
+        and exit_fill is not None
+    ):
+        _resolve_oco(locked, oco, stats, alert_lines, exit_fill=exit_fill)
+        locked.save()
+        return
+
+    if oco_status == "pending_cancel" and _legs_unfillable(oco):
         # El limbo de papel de Alpaca (hallazgo en producción): parent
         # pending_cancel con piernas held = escudo congelado que jamás se
         # asentará — la verdad de las piernas manda: muerto para efectos
         # prácticos → el re-escudo (abajo) cura. Si el viejo llenara igual,
         # el race-check del re-escudo cancela al huérfano (patrón B2).
-        ticker = locked.outcome.verdict.company.ticker
         if events.record_error(
             company=locked.outcome.verdict.company,
             ticker=ticker,
@@ -544,7 +607,6 @@ def _watch_oco(
         alert_lines.append(f"🚨 {ticker}: OCO en LIMBO pending_cancel — re-escudando")
         re_shield_pending.append(locked)
     elif oco_status in ("canceled", "expired", "rejected"):
-        ticker = locked.outcome.verdict.company.ticker
         if events.record_error(
             company=locked.outcome.verdict.company,
             ticker=ticker,
@@ -568,25 +630,40 @@ def _resolve_oco(
     oco: Order,
     stats: dict[str, int],
     alert_lines: list[str],
+    *,
+    exit_fill: dict | None = None,
 ) -> None:
     ticker = locked.outcome.verdict.company.ticker
     legs = oco.legs or []
     filled_leg = next((leg for leg in legs if status_str(leg.status) == "filled"), None)
-    if filled_leg is None:
+    exit_source = "legs"
+    occurred = None
+    if filled_leg is not None:
+        exit_kind = "TP" if status_str(filled_leg.order_type) == "limit" else "SL"
+        exit_price = (
+            Decimal(str(filled_leg.filled_avg_price))
+            if filled_leg.filled_avg_price is not None
+            else Decimal(str(filled_leg.limit_price or filled_leg.stop_price))
+        )
+        occurred = filled_leg.filled_at
+    elif exit_fill is not None:
+        # Bug 3 de la auditoría (DV): nested=True no anida las piernas del
+        # OCO-advanced — el último fill vendedor del símbolo ES la salida.
+        # exit_kind por precio contra el tp congelado (auditable en payload).
+        fields = activity_fields(exit_fill)
+        exit_price = fields["price"]
+        exit_kind = "TP" if exit_price >= locked.tp_price else "SL"
+        occurred = fields["occurred_at"]
+        exit_source = "activity_fallback"
+    else:
         raise BrokerProtocolError(
             f"OCO {locked.broker_oco_order_id} llenó pero ninguna pierna reporta fill"
         )
-    exit_kind = "TP" if status_str(filled_leg.order_type) == "limit" else "SL"
-    exit_price = (
-        Decimal(str(filled_leg.filled_avg_price))
-        if filled_leg.filled_avg_price is not None
-        else Decimal(str(filled_leg.limit_price or filled_leg.stop_price))
-    )
     entry = locked.broker_filled_avg_price
     pnl_pct = f"{(exit_price - entry) / entry * 100:+.2f}%" if entry else "entrada desconocida"
     locked.exit_kind = exit_kind
     locked.exit_price = exit_price
-    locked.oco_resolved_at = filled_leg.filled_at or dj_timezone.now()
+    locked.oco_resolved_at = occurred or dj_timezone.now()
     if locked.position_id is not None and locked.position.status == Position.Status.ACTIVE:  # ty: ignore[unresolved-attribute]
         locked.position.status = Position.Status.CLOSED
         locked.position.save(update_fields=["status", "updated_at"])
@@ -605,6 +682,7 @@ def _resolve_oco(
             "exit_kind": exit_kind,
             "exit_price": str(exit_price),
             "pnl_pct": pnl_pct,
+            "exit_source": exit_source,
         },
         dedup_key=f"BROKER:oco:{locked.broker_oco_order_id}",
     )

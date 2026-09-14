@@ -36,6 +36,7 @@ from apps.broker.models import BrokerFillEvent
 from apps.core.models import SystemEvent
 from apps.filings.models import Company
 from apps.market.models import DailyPrice
+from apps.portfolio.models import Position
 from apps.supply_chain.models import TribunalVerdict, VerdictOutcome
 from apps.tactics.models import TradeBlueprint
 from apps.tactics.services import blueprint as blueprint_svc
@@ -1066,6 +1067,158 @@ def test_oco_canceled_alerts_operator(db, monkeypatch) -> None:
     assert bp.broker_oco_order_id != old_oco  # re-escudo con cid versionado
     new_oco = bp.broker_oco_order_id
     assert SystemEvent.objects.filter(dedup_key__startswith=f"RESHIELD:{new_oco}").exists()
+
+
+# --- F76-bis: salida sin piernas (auditoría de producción DV/EVR) ------------
+
+
+def _run_to_open_oco(monkeypatch) -> tuple[TradeBlueprint, FakeTradingClient]:
+    """emit → sync (FILLED + OCO emitido) y PARAR: el test siembra el estado
+    terminal del broker que quiera ensayar."""
+    bp = _blueprint_row()
+    fake = _inject_fake_client(monkeypatch)
+    call_command("emit_orders")
+    bp.refresh_from_db()
+    fake.orders[bp.broker_order_id] = SimpleNamespace(
+        id=bp.broker_order_id,
+        status=OrderStatus.FILLED,
+        filled_qty="14",
+        filled_avg_price="40.0000",
+    )
+    call_command("sync_alpaca")
+    bp.refresh_from_db()
+    assert bp.broker_oco_order_id is not None
+    return bp, fake
+
+
+def _sell_fill(oco_id: uuid.UUID, price: str, *, qty: str = "14") -> dict:
+    return {
+        "id": f"20260914::fill-{oco_id}",
+        "activity_type": "FILL",
+        "symbol": "BRKR",
+        "side": "sell",
+        "qty": qty,
+        "price": price,
+        "cum_qty": qty,
+        "order_id": str(oco_id),
+        "transaction_time": "2026-09-14T13:32:16.144098Z",
+        "order_status": "filled",
+    }
+
+
+@PAPER_ENV
+def test_oco_tp_filled_without_legs_resolves_from_sell_fill(db, monkeypatch) -> None:
+    """Bug 3 (DV): el parent llenó y nested NO trae piernas — la salida se
+    resuelve con el último fill vendedor. Position CLOSED, sin re-escudo."""
+    bp, fake = _run_to_open_oco(monkeypatch)
+    _seed_oco_state(fake, bp.broker_oco_order_id, OrderStatus.FILLED, legs=[])
+    fake.orders[bp.broker_oco_order_id].filled_avg_price = None
+    fake.activities = [_sell_fill(bp.broker_oco_order_id, "43.30")]
+    fake.positions = []  # la posición ya no existe en el broker
+
+    call_command("sync_alpaca")
+    bp.refresh_from_db()
+
+    assert bp.exit_kind == "TP"  # 43.30 >= tp congelado 43.30
+    assert bp.exit_price == Decimal("43.30")
+    assert bp.oco_resolved_at is not None
+    assert SystemEvent.objects.filter(
+        dedup_key=f"BROKER:oco:{bp.broker_oco_order_id}",
+        message__icontains="SALIDA TP",
+    ).exists()
+    assert bp.position.status == Position.Status.CLOSED
+    # idempotente: la re-corrida no duplica la salida
+    call_command("sync_alpaca")
+    assert SystemEvent.objects.filter(dedup_key=f"BROKER:oco:{bp.broker_oco_order_id}").count() == 1
+
+
+@PAPER_ENV
+def test_oco_sl_canceled_parent_resolves_from_sell_fill(db, monkeypatch) -> None:
+    """Bug 1 (EVR y 8 hermanas): el SL llenó, la pata limit GUARDADA quedó
+    canceled — la salida se resuelve en vez de re-escudar sobre el cadáver."""
+    bp, fake = _run_to_open_oco(monkeypatch)
+    old_oco = bp.broker_oco_order_id
+    _seed_oco_state(fake, old_oco, OrderStatus.CANCELED, legs=[])
+    fake.activities = [_sell_fill(old_oco, "37.80")]
+    fake.positions = []  # EVR ya no existe en el broker
+
+    call_command("sync_alpaca")
+    bp.refresh_from_db()
+
+    assert bp.exit_kind == "SL"  # 37.80 < tp congelado
+    assert bp.exit_price == Decimal("37.80")
+    assert bp.oco_resolved_at is not None
+    assert bp.position.status == Position.Status.CLOSED
+    assert SystemEvent.objects.filter(message__icontains="SALIDA SL").exists()
+    # jamás re-escudo sobre acciones ya vendidas
+    assert SystemEvent.objects.filter(message__icontains="SIN escudo").count() == 0
+
+
+@PAPER_ENV
+def test_oco_canceled_with_live_position_re_shields(db, monkeypatch) -> None:
+    """OCO terminal con la posición AÚN VIVA = escudo muerto de verdad:
+    re-escudo (L4-2), jamás salida fabricada con el fill de otro lote."""
+    bp, fake = _run_to_open_oco(monkeypatch)
+    old_oco = bp.broker_oco_order_id
+    _seed_oco_state(fake, old_oco, OrderStatus.CANCELED, legs=[])
+    fake.activities = [_sell_fill(old_oco, "37.80")]  # fill ajeno (otro lote)
+    fake.positions = [
+        SimpleNamespace(
+            symbol="BRKR",
+            qty="14",
+            avg_entry_price="40.00",
+            current_price="39.00",
+            unrealized_pl="-14.00",
+            unrealized_plpc="-0.025",
+            market_value="546.00",
+            cost_basis="560.00",
+        )
+    ]
+
+    call_command("sync_alpaca")
+    bp.refresh_from_db()
+
+    assert bp.exit_kind is None  # la posición sigue viva: no hay salida
+    assert bp.oco_resolved_at is None
+    assert SystemEvent.objects.filter(message__icontains="SIN escudo").exists()
+    assert bp.broker_oco_order_id != old_oco  # re-escudo legítimo
+
+
+@PAPER_ENV
+def test_oco_canceled_position_gone_without_sell_fill_keeps_error_path(db, monkeypatch) -> None:
+    """Posición desaparecida pero sin fill vendedor conocido: sin precio no
+    hay salida honesta — el camino antiguo (delatar + re-escudo) manda."""
+    bp, fake = _run_to_open_oco(monkeypatch)
+    old_oco = bp.broker_oco_order_id
+    _seed_oco_state(fake, old_oco, OrderStatus.CANCELED, legs=[])
+    fake.activities = []
+    fake.positions = []
+
+    call_command("sync_alpaca")
+    bp.refresh_from_db()
+
+    assert bp.exit_kind is None
+    assert SystemEvent.objects.filter(kind="error", message__icontains="SIN escudo").exists()
+
+
+@PAPER_ENV
+def test_positions_fetch_failure_degrades_to_re_shield(db, monkeypatch) -> None:
+    """get_positions caído: sin verdad de posición no se fingen salidas —
+    degradación al comportamiento anterior (re-escudo) con error agregado."""
+    bp, fake = _run_to_open_oco(monkeypatch)
+    old_oco = bp.broker_oco_order_id
+    _seed_oco_state(fake, old_oco, OrderStatus.CANCELED, legs=[])
+    fake.activities = [_sell_fill(old_oco, "37.80")]
+    monkeypatch.setattr(
+        AlpacaService, "get_positions", lambda self: (_ for _ in ()).throw(RuntimeError("caído"))
+    )
+
+    call_command("sync_alpaca")
+    bp.refresh_from_db()
+
+    assert bp.exit_kind is None
+    assert SystemEvent.objects.filter(message__icontains="get_positions").exists()
+    assert SystemEvent.objects.filter(message__icontains="SIN escudo").exists()
 
 
 @PAPER_ENV
