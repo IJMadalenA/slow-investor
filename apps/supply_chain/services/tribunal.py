@@ -20,6 +20,7 @@ from django.conf import settings
 
 from apps.core.adapters import n8n_adapter
 from apps.supply_chain.models import TribunalVerdict
+from apps.supply_chain.services.lessons import past_lessons
 from apps.supply_chain.services.llm import LLMError, complete_json
 
 SIX_LEVELS = ("STRONG_BUY", "BUY", "SPECULATIVE_BUY", "WEAK_SELL", "SELL", "TOXIC")
@@ -525,10 +526,13 @@ def run_devil(
     *,
     model: str | None = None,
     prompts: dict[str, dict[str, str]] | None = None,
+    memory: str = "",
 ) -> str:
     del ticker
     p = prompts or load_prompts()
     user = _json_out(_sub_reports(p["devil"]["text"], quant, supply, geo))
+    if memory:
+        user += f"\n\n{memory}"
     return _run_role(p["devil"]["system"], user, model=model)
 
 
@@ -560,9 +564,12 @@ def run_cio(
     prompts: dict[str, dict[str, str]] | None = None,
     retries: int = 3,
     timeout: int = 300,
+    memory: str = "",
 ) -> tuple[str, str]:
     p = prompts or load_prompts()
     user = _json_out(_sub_reports(p["cio"]["text"], quant, supply, geo, devil))
+    if memory:
+        user += f"\n\n{memory}"
     from apps.filings.models import Company
     from apps.fundamentals.services.sector_profile import cio_rule_for
 
@@ -581,7 +588,9 @@ JUDGE_RETRIES = 2
 JUDGE_TIMEOUT_S = 120
 
 
-def frontier_ruling(ticker: str, quant: str, supply: str, geo: str, devil: str) -> tuple[str, str]:
+def frontier_ruling(
+    ticker: str, quant: str, supply: str, geo: str, devil: str, *, memory: str = ""
+) -> tuple[str, str]:
     """Compuertas A/B (Fase LLM): el Juez de Última Instancia re-dictamina.
 
     Re-ejecuta el rol CIO con OPENROUTER_MODEL_FRONTIER (Kimi K3) sobre los
@@ -599,11 +608,19 @@ def frontier_ruling(ticker: str, quant: str, supply: str, geo: str, devil: str) 
         model=settings.OPENROUTER_MODEL_FRONTIER,
         retries=JUDGE_RETRIES,
         timeout=JUDGE_TIMEOUT_S,
+        memory=memory,
     )
 
 
 def _escalate_uncertainty(
-    ticker: str, quant: str, supply: str, geo: str, devil: str, rationale: str
+    ticker: str,
+    quant: str,
+    supply: str,
+    geo: str,
+    devil: str,
+    rationale: str,
+    *,
+    memory: str = "",
 ) -> tuple[str, str, str]:
     """Compuerta A: el Intelecto Operativo reportó UNCERTAIN → el Juez decide.
 
@@ -620,7 +637,7 @@ def _escalate_uncertainty(
     frontier = settings.OPENROUTER_MODEL_FRONTIER
     operative = settings.OPENROUTER_MODEL_OPERATIVE
     try:
-        verdict, out_rationale = frontier_ruling(ticker, quant, supply, geo, devil)
+        verdict, out_rationale = frontier_ruling(ticker, quant, supply, geo, devil, memory=memory)
     except (TribunalError, LLMError) as exc:
         SystemEvent.objects.create(
             kind=SystemEvent.Kind.ERROR,
@@ -647,15 +664,23 @@ def _escalate_uncertainty(
     return verdict, out_rationale, frontier
 
 
-def run_tribunal(ticker: str, *, model: str | None = None) -> TribunalResult:
+def run_tribunal(
+    ticker: str, *, model: str | None = None, use_memory: bool = True
+) -> TribunalResult:
     """Ejecuta los 5 roles del tribunal. Lanza TribunalError si faltan datos.
 
     Flota de 3 modelos (Fase LLM): sin override explícito los 5 roles usan
     el Intelecto Operativo (OPENROUTER_MODEL_OPERATIVE); si el CIO reporta
     incertidumbre epistémica, la Compuerta A despierta al Juez (frontier).
+
+    Memoria del comité (Fase 74): con use_memory=True (default) el bloque
+    determinista past_lessons() se inyecta en Devil y CIO (y viaja con los
+    informes a la compuerta del Juez). Las calibraciones del golden set
+    pasan use_memory=False para reproducibilidad.
     """
     prompts = load_prompts()
     effective = model or settings.OPENROUTER_MODEL_OPERATIVE
+    memory = past_lessons(ticker) if use_memory else ""
     quant_raw, supply_raw, geo_raw = _run_analysts(ticker, model=effective, prompts=prompts)
     quant = _sanitize_report(quant_raw, role="quant")
     from apps.filings.models import Company
@@ -692,16 +717,17 @@ def run_tribunal(ticker: str, *, model: str | None = None) -> TribunalResult:
                 )
     geo = _sanitize_report(geo_raw, role="geopolitical")
     devil = _sanitize_report(
-        run_devil(ticker, quant, supply, geo, model=effective, prompts=prompts), role="devil"
+        run_devil(ticker, quant, supply, geo, model=effective, prompts=prompts, memory=memory),
+        role="devil",
     )
     verdict, rationale = run_cio(
-        ticker, quant, supply, geo, devil, model=effective, prompts=prompts
+        ticker, quant, supply, geo, devil, model=effective, prompts=prompts, memory=memory
     )
     decider = effective
     if verdict == "UNCERTAIN":
         # Compuerta A (Fase LLM): incertidumbre epistémica → el Juez decide.
         verdict, rationale, decider = _escalate_uncertainty(
-            ticker, quant, supply, geo, devil, rationale
+            ticker, quant, supply, geo, devil, rationale, memory=memory
         )
     return TribunalResult(
         ticker=ticker.upper(),

@@ -48,9 +48,13 @@ def test_calibrate_single_ticker_pass_with_verbose(monkeypatch: pytest.MonkeyPat
         lambda path: [{"ticker": "MSFT", "expected": ["BUY"], "category": "bunker"}],
     )
     monkeypatch.setattr("apps.core.services.pipeline.ensure_data", lambda ticker: [])
-    monkeypatch.setattr(
-        f"{CMD}.run_tribunal", lambda ticker, *, model=None: _result(ticker, "STRONG_BUY")
-    )
+    captured: dict = {}
+
+    def fake_tribunal(ticker: str, *, model=None, use_memory=True):
+        captured["use_memory"] = use_memory
+        return _result(ticker, "STRONG_BUY")
+
+    monkeypatch.setattr(f"{CMD}.run_tribunal", fake_tribunal)
     out = StringIO()
     call_command("calibrate_tribunal", "--ticker", "MSFT", "--verbose", stdout=out)
     text = out.getvalue()
@@ -58,6 +62,24 @@ def test_calibrate_single_ticker_pass_with_verbose(monkeypatch: pytest.MonkeyPat
     assert "sentencia de MSFT" in text  # --verbose imprime el RATIONALE
     assert "Total evaluados: 1" in text
     assert "Accuracy: 100.0%" in text
+
+
+def test_calibrate_exempt_from_memory(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fase 74: el golden set corre con use_memory=False (reproducibilidad)."""
+    monkeypatch.setattr(
+        f"{CMD}.load_golden_set",
+        lambda path: [{"ticker": "MSFT", "expected": ["BUY"], "category": "bunker"}],
+    )
+    monkeypatch.setattr("apps.core.services.pipeline.ensure_data", lambda ticker: [])
+    captured: dict = {}
+
+    def fake_tribunal(ticker: str, *, model=None, use_memory=True):
+        captured["use_memory"] = use_memory
+        return _result(ticker, "STRONG_BUY")
+
+    monkeypatch.setattr(f"{CMD}.run_tribunal", fake_tribunal)
+    call_command("calibrate_tribunal", "--ticker", "MSFT", stdout=StringIO())
+    assert captured["use_memory"] is False
 
 
 def test_calibrate_batch_reports_skips_matrix_and_fn(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -75,7 +97,7 @@ def test_calibrate_batch_reports_skips_matrix_and_fn(monkeypatch: pytest.MonkeyP
 
     monkeypatch.setattr("apps.core.services.pipeline.ensure_data", fake_ingest)
 
-    def fake_tribunal(ticker: str, *, model=None):
+    def fake_tribunal(ticker: str, *, model=None, use_memory=True):
         if ticker == "GOOD":
             return _result(ticker, "SELL")
         if ticker == "BAD":

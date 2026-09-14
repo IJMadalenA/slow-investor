@@ -64,7 +64,9 @@ class Command(BaseCommand):
                 self.stdout.write(f"SKIP {symbol}: {errors[0]}")
                 continue
             try:
-                result = run_tribunal(symbol, model=options["model"])
+                # Fase 74: la calibración ignora la memoria del comité — el
+                # golden set exige reproducibilidad, no aprendizaje inmediato.
+                result = run_tribunal(symbol, model=options["model"], use_memory=False)
             except Exception as exc:
                 skipped.append({"ticker": symbol, "reason": str(exc)})
                 self.stdout.write(f"SKIP {symbol}: {exc}")

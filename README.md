@@ -277,6 +277,22 @@ tiempo, descubrir por su cuenta y proponer sin autogobernarse.
 - El sistema SOLO PROPONE (`SystemEvent.kind=PROPOSAL`): la soberanía del
   criterio es del operador — cero auto-mutaciones de prompts o umbrales.
 
+## Fase 74 — Memoria del comité en los prompts
+
+Cierre del bucle de aprendizaje estilo TradingAgents, versión determinista (sin
+Reflector LLM): al deliberar, `past_lessons()` inyecta en **Devil y CIO** un
+bloque `MEMORIA DEL COMITÉ (verificados)` — las últimas 3 tesis del ticker
+(veredicto, estado de tesis VIGENTE/CUMPLIDA/VENCIDA/INVALIDADA, alpha
+madurado) + 2 lecciones terminales de otros tickers (INVALIDADA primero, con
+la `reason` causal de `ThesisTransition`). Una REGLA dura aparece si hay
+INVALIDADA: un BUY sobre tesis invalidada exige justificar qué cambió. El
+bloque viaja con los informes a la compuerta del Juez (mismos inputs).
+Coste ~0 LLM: builder puro sobre `TribunalVerdict`/`VerdictOutcome`/
+`ThesisTransition`; tickers vírgenes → bloque vacío, cero tokens. Las
+calibraciones del golden set corren con `use_memory=False`
+(reproducibilidad); veredictos `calibrate` y `UNPARSEABLE` nunca entran en
+la memoria. Filtro point-in-time `as_of` diferido hasta que exista backtest.
+
 ## Calidad
 
 ```bash
