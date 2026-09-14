@@ -307,12 +307,13 @@ def _capital_gate(outcome: VerdictOutcome, sizing: Any, ticker: str) -> str | No
             f"buying power ({threshold}) y no hay informes completos para "
             "auditar el veredicto fundacional — no se opera sin segunda instancia"
         )
+    # Fase 74-bis: el Juez de compuerta B dictamina con la memoria del
+    # comité — mismos inputs que la compuerta A (doctrina "mismos informes").
+    # Fuera del try: el try guarda solo al Juez; un fallo de memoria no se
+    # enmascara como "Juez inaccesible".
+    memory = past_lessons(ticker)
     try:
-        # Fase 74-bis: el Juez de compuerta B dictamina con la memoria del
-        # comité — mismos inputs que la compuerta A (doctrina "mismos informes").
-        frontier_verdict, _ = tribunal_svc.frontier_ruling(
-            ticker, *reports, memory=past_lessons(ticker)
-        )
+        frontier_verdict, _ = tribunal_svc.frontier_ruling(ticker, *reports, memory=memory)
     except (tribunal_svc.TribunalError, LLMError) as exc:
         SystemEvent.objects.create(
             kind=SystemEvent.Kind.ERROR,

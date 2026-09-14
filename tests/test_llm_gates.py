@@ -187,6 +187,26 @@ def test_gate_b_judge_receives_memory(monkeypatch) -> None:
     assert captured["memory"] == "MEMORIA-MARCADOR"
 
 
+@pytest.mark.django_db
+def test_gate_b_no_reports_vetoes(monkeypatch) -> None:
+    """Posición >15% BP sin informes completos → veto sin despertar al Juez."""
+    from apps.supply_chain.models import TribunalVerdict
+
+    monkeypatch.setattr(
+        "apps.tactics.services.blueprint.equity_base",
+        lambda: (Decimal("10000"), "test"),
+    )
+    _big_broker(monkeypatch, "1000")
+    outcome = _setup_outcome("JUDGE8")
+    TribunalVerdict.objects.filter(outcome=outcome.pk).update(supply_report="")
+    calls = _judge(monkeypatch, "STRONG_BUY")
+
+    bp = bp_mod.generate_blueprint(outcome)
+
+    assert bp is None
+    assert calls["n"] == 0  # el Juez jamás se despierta sin informes que auditar
+
+
 def test_gate_b_judge_ratifies_big_position(monkeypatch) -> None:
     """Posición > 15% BP → el Juez ratifica STRONG_BUY: la póliza nace."""
     monkeypatch.setattr(

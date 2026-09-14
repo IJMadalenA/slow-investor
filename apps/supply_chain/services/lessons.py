@@ -92,6 +92,8 @@ def _same_ticker_lines(company: Company) -> tuple[list[str], bool]:
 
 
 def _cross_ticker_lines(company: Company) -> list[str]:
+    # Ventana de 20: una terminal más vieja que las 20 más recientes se
+    # vuelve invisible — la memoria es pista, no registro completo.
     rows = list(
         ThesisTransition.objects.select_related("outcome__verdict__company")
         .filter(to_state__in=_TERMINAL_STATES)
