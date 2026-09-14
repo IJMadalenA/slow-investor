@@ -9,8 +9,12 @@ muta el RATIONALE almacenado (doctrina verbatim).
 
 Techos documentados: NO verifica aritmética derivada ("cae 3pp" de 34→31 no es
 emparejable); la lectura dual de separadores es permissiva (menos falsos
-positivos a cambio de algún falso negativo). Refinamiento solo si el ledger
-muestra ruido real.
+positivos a cambio de algún falso negativo); verificación SIGNO-CIEGA ("-12,3%"
+vs "+12,3%" no se distingue — el flag caza cifras inventadas, no sesgos de
+signo); round(·,1) es HALF-EVEN (32.35→32.4 y 32.45→32.4); unidades solo
+PEGADAS ("12 m" pierde la m — kill del bug 12-meses→12-millones); años pelados
+de 4 dígitos sin unidad se saltan (prosa, no métricas). Refinamiento solo si el
+ledger muestra ruido real.
 """
 
 from __future__ import annotations
@@ -37,13 +41,14 @@ _UNIT_MULT = {
 
 # (?<![\w./]): no pegado a letras (FY2025) ni a puntos/barras. Sin "-" en la
 # exclusión: "-3pp" (cambio negativo) es exactamente lo que hay que cazar, y el
-# signo se reporta (alpha -12,3% se lee como se escribió). (?!\w) al final
-# permite puntuación de cierre ("8.2." a fin de frase).
+# signo se reporta (alpha -12,3% se lee como se escribió). Unidad SOLO pegada
+# (sin \s?: "12 m" jamás es 12 millones). (?!\w) al final permite puntuación de
+# cierre ("8.2." a fin de frase). Primera alternativa: canónico ES "1.234,56".
 _FIGURE_RE = re.compile(
     r"(?<![\w./])"
     r"(?P<sign>-)?"
-    r"(?P<num>\d{1,3}(?:[.,]\d{3})+(?:\.\d+)?|\d+[.,]\d+|\d+)"
-    r"\s?(?P<unit>(?i:%|pp|bps|bn|mm|[mbkx]))?"
+    r"(?P<num>\d{1,3}(?:[.,]\d{3})+[.,]\d{1,2}|\d{1,3}(?:[.,]\d{3})+(?:\.\d+)?|\d+[.,]\d+|\d+)"
+    r"(?P<unit>(?i:%|pp|bps|bn|mm|[mbkx]))?"
     r"(?!\w)"
 )
 
@@ -87,13 +92,14 @@ def _matches(candidate: Decimal, known: list[Decimal]) -> bool:
 
 
 def _extract_figures(text: str) -> list[tuple[str, str, str | None]]:
-    """(raw, num, unit) de las cifras significativas. Dígitos 0-9 sueltos sin
-    unidad se saltan: "top 3 proveedores" e índices de lista no se verifican."""
+    """(raw, num, unit) de las cifras significativas. Se saltan: dígitos 0-9
+    sueltos sin unidad ("top 3", índices de lista) y años pelados de 4 dígitos
+    sin unidad (prosa temporal, no métrica)."""
     figures: list[tuple[str, str, str | None]] = []
     for match in _FIGURE_RE.finditer(text):
         num = match.group("num")
         unit = match.group("unit")
-        if not unit and num.isdigit() and len(num) == 1:
+        if not unit and num.isdigit() and len(num) in (1, 4):
             continue
         figures.append((match.group(0).strip(), num, unit))
     return figures
@@ -115,11 +121,15 @@ def unverified_figures(rationale: str, haystack: str) -> list[str]:
     return unverified
 
 
-def check_grounding(ticker: str, rationale: str, haystack: str, company=None) -> None:
+def check_grounding(
+    ticker: str, rationale: str, haystack: str, company=None, model: str = ""
+) -> None:
     """SystemEvent (Kind.LLM, gate=grounding) si hay cifras no verificadas.
 
-    Silencio = aprobación (sin ruido de ledger). El llamador (run_tribunal)
-    envuelve en try/except: la telemetría jamás rompe la corrida.
+    Silencio = aprobación (sin ruido de ledger). `model` atribuye el payload
+    al modelo que dictó el RATIONALE (gobernanza de flota). El llamador
+    (run_tribunal) envuelve en try/except: la telemetría jamás rompe la
+    corrida.
     """
     from apps.core.models import SystemEvent
 
@@ -136,6 +146,7 @@ def check_grounding(ticker: str, rationale: str, haystack: str, company=None) ->
         ),
         payload={
             "gate": "grounding",
+            "model": model,
             "unverified": unverified[:_MAX_REPORTED],
             "unverified_count": len(unverified),
             "cited": cited,

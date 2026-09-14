@@ -746,6 +746,7 @@ def run_tribunal(
             rationale,
             haystack="\n".join([quant, supply, geo, devil, memory]),
             company=company,
+            model=decider,
         )
     except Exception:
         logger.warning(f"{ticker}: grounding check falló (telemetría best-effort)", exc_info=True)

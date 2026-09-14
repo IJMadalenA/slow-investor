@@ -49,9 +49,38 @@ class TestUnverifiedFigures:
         # "3" sin unidad ni decimales: índices y listas no se verifican.
         assert grounding.unverified_figures("top 3 proveedores", "sin el tres aquí") == []
 
+    def test_bare_year_skipped(self) -> None:
+        # Años pelados de 4 dígitos sin unidad: prosa temporal, no métrica.
+        assert grounding.unverified_figures("cerró en 2025", "") == []
+
+    def test_unit_must_be_glued(self) -> None:
+        # "12 m" (12 meses) jamás es 12 millones: unidad solo pegada.
+        assert grounding.unverified_figures("12 m de plazo", "plazo de 12 meses") == []
+
+    def test_unit_multipliers(self) -> None:
+        haystack = "capex 1,200 y plantilla 3000000 y deuda 4000000000 y margen 250 y ratio 2.0"
+        assert (
+            grounding.unverified_figures(
+                "capex 1.2K y 3mm personas y 4bn deuda y 250bps y 2x", haystack
+            )
+            == []
+        )
+
+    def test_es_canonical_thousands(self) -> None:
+        # "1.234,56" (ES canónico) parsea como UNA cifra contra "1234.56".
+        assert grounding.unverified_figures("empleados 1.234,56", "empleados 1234.56") == []
+
     def test_dual_interpretation(self) -> None:
         # "1.234" (ES millares) casa con "1,234" (EN millares).
         assert grounding.unverified_figures("empleados 1.234", "empleados 1,234") == []
+
+    def test_round_branch_decisive(self) -> None:
+        # Solo el redondeo salva: diff 0.07 > 0.05, ambos → 32.4 (half-even).
+        assert grounding.unverified_figures("margen 32,35%", "margen 32.42%") == []
+
+    def test_tolerance_branch_decisive(self) -> None:
+        # Solo la tolerancia salva: diff 0.05 ≤ 0.05; redondeo 32.2 ≠ 32.1.
+        assert grounding.unverified_figures("margen 32,15%", "margen 32.10%") == []
 
     def test_empty_rationale(self) -> None:
         assert grounding.unverified_figures("  ", HAYSTACK) == []
@@ -141,6 +170,7 @@ class TestTribunalGrounding:
         assert result.verdict == "BUY"
         ev = SystemEvent.objects.get(payload__gate="grounding")
         assert "44,7%" in ev.payload["unverified"]
+        assert ev.payload["model"] == result.model  # atribución de flota
 
     def test_memory_figure_depends_on_haystack(
         self, company: Company, monkeypatch: pytest.MonkeyPatch
@@ -173,3 +203,5 @@ class TestTribunalGrounding:
         monkeypatch.setattr("apps.supply_chain.services.grounding.unverified_figures", boom)
         result = _tribunal(company, monkeypatch, "VERDICT: BUY\nRATIONALE: margen 44,7%")
         assert result.verdict == "BUY"
+        # La telemetría caída jamás fabrica eventos ni rompe la corrida.
+        assert not SystemEvent.objects.filter(payload__gate="grounding").exists()
