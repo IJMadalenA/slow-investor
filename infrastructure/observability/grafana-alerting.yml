@@ -30,11 +30,13 @@ groups:
         title: "Ráfaga de errores en Django (web)"
         condition: C
         for: 2m
+        noDataState: OK
+        execErrState: Alerting
         labels:
           service: web
           severity: warning
         annotations:
-          summary: "Más de 5 errores reales ([ERROR]/Traceback) en {service=\"web\"} en 5 minutos"
+          summary: "Más de 5 errores reales ([ERROR]/Traceback) en los logs de Django en 5 minutos"
         data:
           - refId: A
             relativeTimeRange: { from: 300, to: 0 }
@@ -64,11 +66,13 @@ groups:
         title: "Ráfaga de errores en n8n"
         condition: C
         for: 2m
+        noDataState: OK
+        execErrState: Alerting
         labels:
           service: n8n
           severity: warning
         annotations:
-          summary: "Más de 3 errores reales en {service=\"n8n\"} en 5 minutos"
+          summary: "Más de 3 errores reales en los logs de n8n en 5 minutos"
         data:
           - refId: A
             relativeTimeRange: { from: 300, to: 0 }
@@ -94,15 +98,22 @@ groups:
               reducer: last
               refId: C
               type: threshold
+      # Retirada del circuito (decreto operador 2026-09-21): el contenedor
+      # mcp corre on-demand — un guard de 5m sobre un servicio casi mudo es
+      # NoData permanente. El file provisioning no borra reglas removidas:
+      # se mantiene PAUSADA (jamás evalúa, jamás dispara).
       - uid: mcp-errors
         title: "Ráfaga de errores en MCP"
         condition: C
         for: 2m
+        isPaused: true
+        noDataState: OK
+        execErrState: Alerting
         labels:
           service: mcp
           severity: warning
         annotations:
-          summary: "Más de 2 errores reales en {service=\"mcp\"} en 5 minutos"
+          summary: "Retirada: mcp corre on-demand, sin guard de ráfaga"
         data:
           - refId: A
             relativeTimeRange: { from: 300, to: 0 }
@@ -128,3 +139,4 @@ groups:
               reducer: last
               refId: C
               type: threshold
+
