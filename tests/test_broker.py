@@ -3349,3 +3349,27 @@ def test_exit_beyond_first_activity_page_resolves(db, monkeypatch) -> None:
     assert bp.oco_resolved_at is not None
     assert bp.broker_oco_order_id == old_oco  # jamás re-escudo sobre el cadáver
     assert SystemEvent.objects.filter(message__icontains="SIN escudo").count() == 0
+
+
+@PAPER_ENV
+def test_vigia_exit_alert_has_sign_icon(db, monkeypatch) -> None:
+    """Icono de signo en el digest del Vigía: 🟢 ganancia, 🔴 pérdida —
+    el operador lee el balance de la tanda sin abrir la calculadora."""
+    sent: list[str] = []
+
+    def capture(text: str) -> bool:
+        sent.append(text)
+        return True
+
+    bp, fake = _run_to_open_oco(monkeypatch)
+    old_oco = bp.broker_oco_order_id
+    _seed_oco_state(fake, old_oco, OrderStatus.CANCELED, legs=[])
+    fake.activities = [_sell_fill(old_oco, "44.00")]  # > TP 43.30 → TP con +
+    fake.positions = []
+    monkeypatch.setattr("apps.core.services.alerts.send_telegram_alert", capture)
+
+    call_command("sync_alpaca")
+
+    line = next(ln for ln in sent[0].splitlines() if "SALIDA" in ln)
+    assert "🟢" in line
+    assert "+" in line

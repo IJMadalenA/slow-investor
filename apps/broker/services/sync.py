@@ -661,6 +661,9 @@ def _resolve_oco(
         )
     entry = locked.broker_filled_avg_price
     pnl_pct = f"{(exit_price - entry) / entry * 100:+.2f}%" if entry else "entrada desconocida"
+    # Icono de signo para el digest: el operador lee el balance de la tanda
+    # de un vistazo (🟢 ganancia / 🔴 pérdida / ⚪ entrada desconocida).
+    icon = "🟢" if pnl_pct.startswith("+") else ("🔴" if pnl_pct.startswith("-") else "⚪")
     locked.exit_kind = exit_kind
     locked.exit_price = exit_price
     locked.oco_resolved_at = occurred or dj_timezone.now()
@@ -687,7 +690,7 @@ def _resolve_oco(
         dedup_key=f"BROKER:oco:{locked.broker_oco_order_id}",
     )
     stats["exits"] += 1
-    alert_lines.append(f"{ticker}: SALIDA {exit_kind} {exit_price} ({pnl_pct})")
+    alert_lines.append(f"{ticker}: {icon} SALIDA {exit_kind} {exit_price} ({pnl_pct})")
 
 
 def _isolation_error(
