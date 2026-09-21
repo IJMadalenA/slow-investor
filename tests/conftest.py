@@ -150,6 +150,17 @@ def _no_alpaca(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_telegram(request, monkeypatch):
+    """Telegram OFF por defecto (Fase 1: el alert path vive ahora en más
+    servicios — políticos focus incluidos). Los tests que prueban la
+    frontera de alertas re-parchean explícitamente y siguen mandando sobre
+    este autouse."""
+    if request.module.__name__ in {"tests.test_daily_alerts", "tests.test_monitor_command"}:
+        return
+    monkeypatch.setattr("apps.core.services.alerts.send_telegram_alert", lambda text: False)
+
+
+@pytest.fixture(autouse=True)
 def _no_sec_dei(monkeypatch):
     """DEI de la SEC OFF: los tests usan CIKs ficticios que hoy cuestan un 404
     real + 7s de backoff por llamada. None es determinista y equivalente al

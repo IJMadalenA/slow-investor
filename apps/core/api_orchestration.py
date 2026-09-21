@@ -197,6 +197,19 @@ def process_discovery(request):
         raise _fail("procesado de discovery", exc) from None
 
 
+@router.post("/whales/ingest-politicians")
+def ingest_politicians_endpoint(request):
+    """Ingesta diaria del STOCK Act (Fase 1): Capitol Trades → roster →
+    trades, con digest Telegram de los filers focus. Idempotente por
+    transaction_id; n8n wf 01 la dispara tras la ingesta del universo."""
+    from apps.whales.services.ingest_politicians import ingest_politicians
+
+    try:
+        return ingest_politicians()
+    except Exception as exc:
+        raise _fail("ingesta de políticos", exc) from None
+
+
 @router.post("/supply-chain/discovery-cycle")
 def discovery_cycle(request):
     """Ciclo maestro del descubrimiento (Fase W): EXPAND → FEED → SCAN → DRAIN.

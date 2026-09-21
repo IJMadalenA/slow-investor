@@ -45,6 +45,9 @@ class WatchedFiler(models.Model):
         default=KIND_SUPERINVESTOR,
     )
     active = models.BooleanField(default=True)
+    # Radar de políticos enfocados (Fase 1): los filers cuyo flujo el
+    # operador quiere en Telegram al instante — sin tocar el roster general.
+    focus = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

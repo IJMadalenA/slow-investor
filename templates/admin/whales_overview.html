@@ -278,6 +278,32 @@
             </section>
             </div>
 
+            <!-- FASE 1: radar de políticos enfocados (tier focus del operador) -->
+            <section class="nerv-panel mb-6">
+                <header class="nerv-panel__header">
+                    <h2 class="nerv-panel__title">🐘 POLÍTICOS FOCUS</h2>
+                    <span class="nerv-led" data-state="{% if focus_rows %}ok{% else %}warn{% endif %}" title="trades recientes del tier de enfoque"></span>
+                    <span class="nerv-panel__meta">PELOSI · WYDEN · WASSERMAN SCHULTZ</span>
+                </header>
+                <div class="nerv-panel__body">
+                    {% if focus_rows %}
+                        <div class="wh-feed">
+                            {% for r in focus_rows %}
+                                <div class="wh-feed__row">
+                                    <span class="wh-feed__date">{{ r.filing_date }}</span>
+                                    <span class="wh-feed__side wh-feed__side--{{ r.side }}">{{ r.side }}</span>
+                                    <span class="wh-feed__ticker">{{ r.ticker }}</span>
+                                    <span class="wh-feed__amount">{{ r.amount }}</span>
+                                    <span>{{ r.filer }} ({{ r.party }}-{{ r.state }}) · tx {{ r.tx_date }}{% if r.days_stale == 0 %} · HOY{% else %} · hace {{ r.days_stale }}d{% endif %}</span>
+                                </div>
+                            {% endfor %}
+                        </div>
+                    {% else %}
+                        <p class="wh-empty">Sin trades del tier focus en la ventana de ingesta (90d del feed).</p>
+                    {% endif %}
+                </div>
+            </section>
+
             <!-- COLUMNA DER: rosters a ancho completo (muchos chips) -->
             <section class="nerv-panel">
                 <header class="nerv-panel__header">

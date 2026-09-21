@@ -2147,6 +2147,25 @@ def whales_overview(request: HttpRequest) -> HttpResponse:
     relevant.sort(key=lambda r: r["date"], reverse=True)
     relevant = relevant[:10]
 
+    # Fase 1: radar de políticos enfocados — los últimos trades del tier
+    # focus con días desde el filing (frescura de la señal privilegiada).
+    focus_rows = [
+        {
+            "filer": row.filer.name,
+            "party": row.filer.party or "S/P",
+            "state": row.filer.state,
+            "ticker": row.ticker,
+            "side": row.side,
+            "amount": row.amount_range,
+            "tx_date": row.tx_date.isoformat(),
+            "filing_date": row.filing_date.isoformat(),
+            "days_stale": (timezone.now().date() - row.filing_date).days,
+        }
+        for row in FilerTransaction.objects.filter(filer__focus=True, filer__active=True)
+        .select_related("filer")
+        .order_by("-filing_date")[:20]
+    ]
+
     return render(
         request,
         "admin/whales_overview.html",
@@ -2162,6 +2181,7 @@ def whales_overview(request: HttpRequest) -> HttpResponse:
                 for p, v in sorted(party_flow.items())
             ],
             relevant=relevant,
+            focus_rows=focus_rows,
         ),
     )
 

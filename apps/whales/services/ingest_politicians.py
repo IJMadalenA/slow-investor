@@ -18,7 +18,7 @@ import hashlib
 import logging
 from typing import Any
 
-from apps.whales.models import WatchedFiler
+from apps.whales.models import FilerTransaction, WatchedFiler
 
 logger = logging.getLogger(__name__)
 
@@ -152,6 +152,7 @@ def ingest_politicians(days: int = LOOKBACK_DAYS, pages: int = MAX_PAGES) -> dic
     }
 
     created = updated = unknown = 0
+    focus_signals: list[FilerTransaction] = []
     for mapped in mapped_rows:
         external_id = mapped.pop("external_id", "")
         key = _normalize_name(mapped.pop("politician_name"))
@@ -175,11 +176,15 @@ def ingest_politicians(days: int = LOOKBACK_DAYS, pages: int = MAX_PAGES) -> dic
             filer.external_id = external_id
             filer.save(update_fields=["external_id"])
 
-        _, created_flag = _upsert(filer, mapped)
+        row, created_flag = _upsert(filer, mapped)
         if created_flag:
             created += 1
+            if getattr(filer, "focus", False):
+                focus_signals.append(row)
         else:
             updated += 1
+
+    _notify_focus(focus_signals)
 
     return {
         "status": "ok",
@@ -188,6 +193,32 @@ def ingest_politicians(days: int = LOOKBACK_DAYS, pages: int = MAX_PAGES) -> dic
         "unknown_politicians": unknown,
         "fetched": len(raw_rows),
     }
+
+
+def _notify_focus(signals: list[FilerTransaction]) -> None:
+    """Digest Telegram de los trades NUEVOS del tier focus (Fase 1).
+
+    Best-effort (L5-2): cualquier fallo se traga con warning — la alerta
+    jamás rompe la ingesta. Sin señales, cero mensaje (doctrina silencio).
+    """
+    if not signals:
+        return
+    from apps.core.services.alerts import send_telegram_alert
+
+    lines = [f"🐘 POLÍTICOS FOCUS ({len(signals)} señales)"]
+    for tx in sorted(signals, key=lambda t: t.filing_date, reverse=True):
+        filer = tx.filer
+        badge = (filer.party or "").strip()
+        where = f" ({badge}-{filer.state})" if badge and filer.state else ""
+        icon = "🟢" if tx.side == "BUY" else "🔴"
+        lines.append(
+            f"{icon} {tx.side} {tx.ticker} · {filer.name}{where} · "
+            f"{tx.amount_range} · tx {tx.tx_date} · filing {tx.filing_date}"
+        )
+    try:
+        send_telegram_alert("\n".join(lines))
+    except Exception:
+        logger.warning("digest focus no entregado", exc_info=True)
 
 
 def _upsert(filer: WatchedFiler, mapped: dict[str, Any]) -> tuple[Any, bool]:

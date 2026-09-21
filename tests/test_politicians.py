@@ -13,7 +13,11 @@ from django.core.management import call_command
 
 from apps.filings.models import Company
 from apps.whales.models import FilerTransaction, WatchedFiler
-from apps.whales.services.ingest_politicians import deterministic_tx_id, map_trade
+from apps.whales.services.ingest_politicians import (
+    deterministic_tx_id,
+    ingest_politicians,
+    map_trade,
+)
 
 # Fixtures con el schema REAL verificado contra el BFF (56.c-v2, live).
 RAW_POLITICIAN = {"_politicianId": "P000197", "firstName": "Nancy", "lastName": "Pelosi"}
@@ -841,3 +845,84 @@ def test_error_alert_endpoint_without_telegram_config(monkeypatch) -> None:
     )
     assert response.status_code == 200
     assert response.json()["sent"] is False
+
+
+# --- Fase 1: radar de políticos enfocados ------------------------------------
+
+
+@pytest.mark.django_db
+def test_focus_trade_sends_telegram_alert(pelosi, monkeypatch) -> None:
+    """Fase 1: un trade NUEVO de un filer focus dispara digest Telegram con
+    side, ticker, filer y tramo — la señal fresca llega sola."""
+    pelosi.focus = True
+    pelosi.save(update_fields=["focus"])
+    from apps.core.services import alerts as alerts_svc
+
+    sent: list[str] = []
+    monkeypatch.setattr(alerts_svc, "send_telegram_alert", lambda t: sent.append(t) or True)
+    _patch_scraper(monkeypatch, [RAW_BUY])
+
+    result = ingest_politicians(days=90)
+
+    assert result["ingested"] == 1
+    assert len(sent) == 1
+    assert "Pelosi" in sent[0]
+    assert "NVDA" in sent[0]
+    assert "BUY" in sent[0]
+
+
+@pytest.mark.django_db
+def test_non_focus_trade_sends_no_alert(pelosi, monkeypatch) -> None:
+    """Fase 1: filer sin focus → la ingesta persiste pero el Telegram calla."""
+    pelosi.focus = False  # el seed 0010 la deja en True: este test es el contra-caso
+    pelosi.save(update_fields=["focus"])
+    from apps.core.services import alerts as alerts_svc
+
+    sent: list[str] = []
+    monkeypatch.setattr(alerts_svc, "send_telegram_alert", lambda t: sent.append(t) or True)
+    _patch_scraper(monkeypatch, [RAW_BUY])
+
+    result = ingest_politicians(days=90)
+
+    assert result["ingested"] == 1
+    assert sent == []
+
+
+@pytest.mark.django_db
+def test_focus_duplicate_update_sends_no_alert(pelosi, monkeypatch) -> None:
+    """Fase 1: solo lo NUEVO alerta — la re-corrida idempotente no repite."""
+    pelosi.focus = True
+    pelosi.save(update_fields=["focus"])
+    from apps.core.services import alerts as alerts_svc
+
+    sent: list[str] = []
+    monkeypatch.setattr(alerts_svc, "send_telegram_alert", lambda t: sent.append(t) or True)
+    _patch_scraper(monkeypatch, [RAW_BUY])
+
+    first = ingest_politicians(days=90)
+    second = ingest_politicians(days=90)
+
+    assert first["ingested"] == 1
+    assert second["ingested"] == 0
+    assert second["updated"] == 1
+    assert len(sent) == 1  # solo la primera corrida
+
+
+@pytest.mark.django_db
+def test_focus_alert_failure_does_not_break_ingest(pelosi, monkeypatch) -> None:
+    """Fase 1: el Telegram caído jamás rompe la ingesta (best-effort)."""
+    pelosi.focus = True
+    pelosi.save(update_fields=["focus"])
+    from apps.core.services import alerts as alerts_svc
+
+    def explode(text):
+        raise RuntimeError("telegram caído")
+
+    monkeypatch.setattr(alerts_svc, "send_telegram_alert", explode)
+    _patch_scraper(monkeypatch, [RAW_BUY])
+
+    result = ingest_politicians(days=90)
+
+    assert result["status"] == "ok"
+    assert result["ingested"] == 1
+    assert FilerTransaction.objects.count() == 1
