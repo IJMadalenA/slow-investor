@@ -291,19 +291,25 @@ class AlpacaService:
         Sin filtro order_ids: con ~100 órdenes la query 422ea — la cuenta es
         dedicada, se traen todos y el llamador filtra client-side (la dedup por
         activity id ya vive en la DB). after= acota la ventana (el sync pasa
-        30 días: margen 2880x sobre la cadencia del cron)."""
+        30 días: margen 2880x sobre la cadencia del cron).
+
+        Paginación por cursor de timestamp (hallazgo producción 2026-09-21):
+        el endpoint NO emite header de próxima página — el loop de
+        x-next-page-token se congelaba en la primera página de 100 y las
+        salidas posteriores eran invisibles para el Vigía (stop-outs sin
+        reconciliar, re-escudo 422 en loop). Cada página re-consulta con
+        after = timestamp del último item (exclusivo); sin avance en el
+        cursor se corta (borde empatado)."""
         activities: list[dict[str, Any]] = []
-        page_token: str | None = None
+        cursor = after
         while True:
             params: dict[str, Any] = {
                 "activity_types": "FILL",
                 "direction": "asc",
                 "page_size": 100,
             }
-            if after:
-                params["after"] = after.strftime("%Y-%m-%dT%H:%M:%SZ")
-            if page_token:
-                params["page_token"] = page_token
+            if cursor:
+                params["after"] = cursor.strftime("%Y-%m-%dT%H:%M:%S.%fZ")
             response = httpx.get(
                 f"{PAPER_BASE_URL}/v2/account/activities",
                 params=params,
@@ -315,10 +321,19 @@ class AlpacaService:
             )
             response.raise_for_status()
             batch = response.json()
-            activities.extend(batch)
-            page_token = response.headers.get("x-next-page-token")
-            if not page_token or not batch:
+            if not batch:
                 break
+            activities.extend(batch)
+            if len(batch) < 100:
+                break
+            last = parse_datetime(str(batch[-1]["transaction_time"]))
+            if last is None:
+                raise BrokerProtocolError(
+                    f"transaction_time ilegible: {batch[-1].get('transaction_time')}"
+                )
+            if cursor is not None and last <= cursor:
+                break  # progreso nulo: el servidor trunca el cursor
+            cursor = last
         return activities
 
 

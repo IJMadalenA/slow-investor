@@ -9,7 +9,7 @@ del conftest mata cualquier leak en voz alta.
 from __future__ import annotations
 
 import uuid
-from datetime import timedelta
+from datetime import UTC, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
@@ -3263,3 +3263,89 @@ def test_broker_emit_endpoint_skips_when_already_running(db, monkeypatch) -> Non
     assert response.json() == {"skipped": True, "reason": "emisión ya en curso"}
     assert called == []
     orch._emit_running.clear()
+
+
+def _activities_serve(monkeypatch, pages: list[list[dict]]) -> list[dict]:
+    """httpx.get fake que sirve páginas SIN header de paginación (la verdad
+    del endpoint /v2/account/activities en producción). Devuelve los params
+    de cada llamada para auditar el cursor."""
+    calls: list[dict] = []
+
+    def serve(url, params=None, headers=None, timeout=None):
+        p = dict(params or {})
+        calls.append(p)
+        page = pages[len(calls) - 1] if len(calls) <= len(pages) else []
+        return httpx.Response(200, json=page, request=httpx.Request("GET", url))
+
+    monkeypatch.setattr("apps.broker.alpaca_service.httpx.get", serve)
+    return calls
+
+
+def _buy_activity(i: int) -> dict:
+    return {
+        "id": f"202609{i + 1:02d}::buy-{i}",
+        "activity_type": "FILL",
+        "symbol": "ZZZZ",
+        "side": "buy",
+        "qty": "1",
+        "price": "40.00",
+        "cum_qty": "1",
+        "order_id": "00000000-0000-0000-0000-000000000001",
+        "transaction_time": f"2026-09-{1 + i // 24:02d}T{i % 24:02d}:30:00Z",
+        "order_status": "filled",
+    }
+
+
+@PAPER_ENV
+def test_get_trade_activities_paginates_without_next_page_token(monkeypatch) -> None:
+    """Hallazgo producción 2026-09-21: el endpoint de activities NO emite
+    header de paginación — el fetch se congelaba en la primera página de 100
+    y toda salida posterior era invisible para el Vigía (7 stop-outs sin
+    reconciliar, re-escudo 422 en loop). Pagina por cursor de timestamp."""
+    from datetime import datetime
+
+    from apps.broker.alpaca_service import AlpacaService
+
+    page1 = [_buy_activity(i) for i in range(100)]
+    page2 = [_sell_fill(uuid.uuid4(), "37.80")]
+    calls = _activities_serve(monkeypatch, [page1, page2])
+
+    out = AlpacaService.__new__(AlpacaService).get_trade_activities(
+        after=datetime(2026, 8, 22, tzinfo=UTC)
+    )
+
+    assert len(out) == 101
+    assert calls[0]["page_size"] == 100
+    # el cursor de la 2a llamada = timestamp EXCLUSIVO del último de la 1a
+    assert calls[1]["after"] == "2026-09-05T03:30:00.000000Z"
+
+
+@PAPER_ENV
+def test_exit_beyond_first_activity_page_resolves(db, monkeypatch) -> None:
+    """Producción 2026-09-21: la página de 100 activities congelada en el
+    pasado dejaba los stop-outs/TP del 14-18 sep invisibles — el Vigía
+    re-escudaba cadáveres (422 'oco orders must be exit orders') y el sync
+    marcaba 7 errores por ciclo sin avanzar. Con la salida en la página 2,
+    el OCO se resuelve: sin re-escudo, sin churn."""
+    real_gta = AlpacaService.get_trade_activities  # el real, antes del fake
+    bp, fake = _run_to_open_oco(monkeypatch)
+    old_oco = bp.broker_oco_order_id
+    _seed_oco_state(fake, old_oco, OrderStatus.CANCELED, legs=[])
+    fake.positions = []
+    # _inject_fake_client parchea el método get_trade_activities — restauro
+    # el real para que la paginación httpx (el subject del bug) corra.
+    monkeypatch.setattr(AlpacaService, "get_trade_activities", real_gta)
+    _activities_serve(
+        monkeypatch,
+        [
+            [_buy_activity(i) for i in range(100)],
+            [_sell_fill(old_oco, "37.80")],
+        ],
+    )
+    call_command("sync_alpaca")
+    bp.refresh_from_db()
+
+    assert bp.exit_kind == "SL"
+    assert bp.oco_resolved_at is not None
+    assert bp.broker_oco_order_id == old_oco  # jamás re-escudo sobre el cadáver
+    assert SystemEvent.objects.filter(message__icontains="SIN escudo").count() == 0
