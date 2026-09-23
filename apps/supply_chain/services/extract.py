@@ -4,8 +4,16 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, ValidationError
 
+from apps.core.schemas.extraction import (
+    BusinessAnalysis,
+    CustomerOut,
+    RiskAnalysis,
+    RiskOut,
+    SupplierOut,
+    VerdictAnalysis,
+)
 from apps.filings.models import Filing
 from apps.filings.services.document import FilingNotFoundError, get_latest_annual_context
 from apps.fundamentals.models import Statement
@@ -136,41 +144,6 @@ Devuelve JSON exacto:
   "strategic_verdict": "HOLD",
   "verdict_rationale": "una frase"
 }}"""
-
-
-class SupplierOut(BaseModel):
-    name: str = Field(min_length=1)
-    material_or_service: str = ""
-    evidence: str = ""
-    confidence: float = Field(ge=0, le=1)
-
-
-class CustomerOut(BaseModel):
-    name: str = Field(min_length=1)
-    concentration_pct: float | None = None
-    evidence: str = ""
-    confidence: float = Field(ge=0, le=1)
-
-
-class RiskOut(BaseModel):
-    category: Literal["geopolitical", "supply_chain", "concentration", "regulatory", "other"]
-    summary: str = Field(min_length=1)
-    severity: Literal["low", "medium", "high"] = "medium"
-    evidence: str = ""
-
-
-class BusinessAnalysis(BaseModel):
-    suppliers: list[SupplierOut] = []
-    customers: list[CustomerOut] = []
-
-
-class RiskAnalysis(BaseModel):
-    risks: list[RiskOut] = []
-
-
-class VerdictAnalysis(BaseModel):
-    strategic_verdict: Literal["HIDDEN BUY", "CONTRARIAN SELL", "HOLD", "FRAGILE ALERT"]
-    verdict_rationale: str = Field(min_length=1)
 
 
 class SupplyChainResult(BaseModel):

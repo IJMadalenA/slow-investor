@@ -26,6 +26,7 @@ class Env(BaseSettings):
     openrouter_model_operative: str = "deepseek/deepseek-v4-pro-0813"
     openrouter_model_frontier: str = "moonshotai/kimi-k3"
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
+    openrouter_decision_model: str = "~typesafe/jev-latest"
     openbb_fmp_api_key: str = ""
     openbb_tiingo_token: str = ""
     openbb_alpha_vantage_api_key: str = ""
@@ -71,6 +72,10 @@ OPENROUTER_MODEL = env.openrouter_model
 OPENROUTER_MODEL_OPERATIVE = env.openrouter_model_operative
 OPENROUTER_MODEL_FRONTIER = env.openrouter_model_frontier
 OPENROUTER_BASE_URL = env.openrouter_base_url
+# Motor determinista (Fase D2): modelo de decisión vía /api/alpha/decisions.
+# El prefijo "~" es obligatorio: chat/completions rechaza modelos de decisión.
+OPENROUTER_DECISION_MODEL = env.openrouter_decision_model
+DECISION_TIMEOUT = 10
 FMP_API_KEY = env.openbb_fmp_api_key
 TIINGO_TOKEN = env.openbb_tiingo_token
 NLP_ENGINE_URL = env.nlp_engine_url

@@ -9,14 +9,29 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Literal
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import ValidationError
 
+from apps.core.schemas.extraction import (
+    CustomerDependency,
+    LegalRisk,
+    RiskExtraction,
+    SupplierDependency,
+)
 from apps.filings.models import Filing10K
 from apps.supply_chain.services.llm import complete_json
 
 logger = logging.getLogger(__name__)
+
+__all__ = [
+    "CustomerDependency",
+    "LegalRisk",
+    "RiskExtraction",
+    "SupplierDependency",
+    "extract_dependencies",
+    "keyword_chunks",
+    "summarize_dependencies",
+]
 
 CHUNK_CHARS = 500
 MAX_PAYLOAD_CHARS = 30000  # cortafuegos: si se alcanza, warning y corte.
@@ -51,46 +66,6 @@ SUPPLY_KEYWORDS = (
 CUSTOMER_KEYWORDS = ("customer", "concentration", "dependen")
 SUPPLY_RE: re.Pattern[str] = re.compile("|".join(SUPPLY_KEYWORDS), re.IGNORECASE)
 CUSTOMER_RE: re.Pattern[str] = re.compile("|".join(CUSTOMER_KEYWORDS), re.IGNORECASE)
-
-
-class CustomerDependency(BaseModel):
-    name: str
-    concentration_pct: float | None = None
-    evidence: str = ""
-
-
-class SupplierDependency(BaseModel):
-    name: str
-    bottleneck: str | None = None
-    evidence: str = ""
-
-
-class LegalRisk(BaseModel):
-    description: str = Field(
-        description=(
-            "Brief description of an ACTIVE litigation, lawsuit or federal "
-            "investigation mentioned in Item 3. Never a hypothetical risk."
-        )
-    )
-    severity: Literal["low", "medium", "high"] = Field(
-        default="low",
-        description="Materiality of the active proceeding, not its probability.",
-    )
-
-
-class RiskExtraction(BaseModel):
-    customers: list[CustomerDependency] = Field(default_factory=list)
-    suppliers: list[SupplierDependency] = Field(default_factory=list)
-    legal_risks: list[LegalRisk] = Field(
-        default_factory=list,
-        description=(
-            "ONLY extract active, ongoing litigation, lawsuits, or federal "
-            "investigations specifically mentioned in Item 3. DO NOT include "
-            "hypothetical risks, boilerplate warnings, or general operational "
-            "threats from Item 1A. If there are no active major lawsuits, "
-            "return an empty list [] without hesitation."
-        ),
-    )
 
 
 SYSTEM_PROMPT = (
@@ -222,7 +197,7 @@ def extract_dependencies(
         logger.warning("respuesta LLM inválida contra RiskExtraction: %s", str(raw)[:200])
         return RiskExtraction()
     if not (record.item_3_legal or "").strip():
-        extraction.legal_risks = []
+        extraction = extraction.model_copy(update={"legal_risks": []})
     record.dependencies_json = extraction.model_dump()
     record.save(update_fields=["dependencies_json"])
     return extraction
