@@ -76,6 +76,9 @@ OPENROUTER_BASE_URL = env.openrouter_base_url
 # El prefijo "~" es obligatorio: chat/completions rechaza modelos de decisión.
 OPENROUTER_DECISION_MODEL = env.openrouter_decision_model
 DECISION_TIMEOUT = 10
+# Suelo de confianza calibrada para compuertas deterministas (Fase D3). Por
+# debajo, la compuerta emite su banda de incertidumbre y deja SystemEvent.
+DECISION_CONFIDENCE_MIN = 0.85
 FMP_API_KEY = env.openbb_fmp_api_key
 TIINGO_TOKEN = env.openbb_tiingo_token
 NLP_ENGINE_URL = env.nlp_engine_url

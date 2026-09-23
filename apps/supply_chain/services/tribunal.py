@@ -606,20 +606,20 @@ def _parse_cio_output(output: str) -> tuple[str, str]:
     return verdict, rationale
 
 
-def run_cio(
+def _cio_user(
     ticker: str,
     quant: str,
     supply: str,
     geo: str,
     devil: str,
     *,
-    model: str | None = None,
     prompts: dict[str, dict[str, str]] | None = None,
-    retries: int = 3,
-    timeout: int = 300,
     memory: str = "",
     transcript: str = "",
-) -> tuple[str, str]:
+) -> str:
+    """Compone el estado del CIO (informes + memoria + debate + regla sectorial).
+    Aislado del transporte para que la calibración y el corte determinista
+    vean el MISMO estado que la llamada generativa."""
     p = prompts or load_prompts()
     user = _json_out(_sub_reports(p["cio"]["text"], quant, supply, geo, devil))
     if memory:
@@ -636,6 +636,34 @@ def run_cio(
     sector_rule = cio_rule_for(company) if company is not None else ""
     if sector_rule:
         user += f"\n\nRESTRICCIÓN SECTORIAL DEL CIO: {sector_rule}"
+    return user
+
+
+def run_cio(
+    ticker: str,
+    quant: str,
+    supply: str,
+    geo: str,
+    devil: str,
+    *,
+    model: str | None = None,
+    prompts: dict[str, dict[str, str]] | None = None,
+    retries: int = 3,
+    timeout: int = 300,
+    memory: str = "",
+    transcript: str = "",
+) -> tuple[str, str]:
+    p = prompts or load_prompts()
+    user = _cio_user(
+        ticker,
+        quant,
+        supply,
+        geo,
+        devil,
+        prompts=prompts,
+        memory=memory,
+        transcript=transcript,
+    )
     output = _run_role(p["cio"]["system"], user, model=model, retries=retries, timeout=timeout)
     return _parse_cio_output(output)
 
