@@ -746,7 +746,11 @@ class TestStructuralIntelligenceInjection:
 
 
 @pytest.mark.django_db
-def test_run_devil_parses_stance_and_contract(monkeypatch) -> None:
+def test_run_devil_ignora_el_stance_generativo(monkeypatch) -> None:
+    """S3: el stance ya no viaja en el JSON del Devil — lo clasifica Jev.
+
+    El campo residual 'stance' del payload generativo es ignorado; el prompt
+    del Devil lleva la directiva JSON simple, sin el contrato de stance."""
     users: list[str] = []
 
     def fake_role(system: str, user: str, *, model: str | None, **_kw) -> dict:
@@ -755,19 +759,52 @@ def test_run_devil_parses_stance_and_contract(monkeypatch) -> None:
 
     monkeypatch.setattr(tvl, "complete_json", fake_role)
     report, stance = tvl.run_devil("MSFT", "quant", "supply", "geo")
-    assert (report, stance) == ("ataque", "CONTRADICT")
-    # Contrato de salida en código (el workflow export vive en legacy/).
-    assert "Semántica de stance" in users[0]
+    assert (report, stance) == ("ataque", "NEUTRAL")  # stub autouse
+    assert "Semántica de stance" not in users[0]
+    assert "Responde SOLO con JSON válido" in users[0]
+
+
+def _stub_decision(choice: str, confidence: float):
+    from apps.core.schemas.decision import Answer, FrozenDecision
+
+    return FrozenDecision(
+        model="stub",
+        answers={
+            "decision": Answer(
+                type="choice",
+                choice=choice,
+                probabilities={choice: confidence},
+                confidence=confidence,
+            )
+        },
+    )
 
 
 @pytest.mark.django_db
-@pytest.mark.parametrize(
-    "payload", [{"output": "x"}, {"output": "x", "stance": "HATE"}, {"output": "x", "stance": None}]
-)
-def test_run_devil_stance_defaults(monkeypatch, payload: dict) -> None:
-    monkeypatch.setattr(tvl, "complete_json", lambda *a, **k: dict(payload))
-    _report, stance = tvl.run_devil("MSFT", "q", "s", "g")
-    assert stance == "NEUTRAL"
+def test_run_devil_gate_stance(monkeypatch) -> None:
+    """El gate determinista dicta el stance que la compuerta C consume."""
+
+    def _gate(quant, supply, geo, devil, *, ticker=""):
+        return "CONTRADICT", _stub_decision("CONTRADICT", 0.9)
+
+    monkeypatch.setattr(tvl, "complete_json", lambda *a, **k: {"output": "ataque"})
+    monkeypatch.setattr(tvl, "classify_stance", _gate)
+    report, stance = tvl.run_devil("MSFT", "quant", "supply", "geo")
+    assert (report, stance) == ("ataque", "CONTRADICT")
+
+
+@pytest.mark.django_db
+def test_run_devil_decision_fail_loud(monkeypatch) -> None:
+    """DecisionSchemaError jamás degrada: detona TribunalError (atomicidad)."""
+    from apps.core.services.decision import DecisionSchemaError
+
+    def _boom(*_a, **_k):
+        raise DecisionSchemaError("cuerpo corrupto")
+
+    monkeypatch.setattr(tvl, "complete_json", lambda *a, **k: {"output": "ataque"})
+    monkeypatch.setattr(tvl, "classify_stance", _boom)
+    with pytest.raises(tvl.TribunalError, match="compuerta de stance falló"):
+        tvl.run_devil("MSFT", "q", "s", "g")
 
 
 @pytest.mark.django_db(transaction=True)
@@ -776,36 +813,35 @@ class TestGateC:
         self,
         monkeypatch,
         *,
-        devil_stance: str | None,
+        stance: str = "NEUTRAL",
         cio_output: str = "VERDICT: BUY\nRATIONALE: sentencia",
         replica_output: str = "mis datos resisten: margen 55,5% verificado",
     ):
         _patch_tribunal_data(monkeypatch)
         users: list[str] = []
-        calls = {"n": 0}
+        calls: dict[str, int] = {"n": 0}
 
         def fake_role(system: str, user: str, *, model: str | None, **_kw) -> dict:
             calls["n"] += 1
             users.append(user)
-            if "Semántica de stance" in user:  # Devil
-                payload: dict = {"output": "ataque feroz a los datos"}
-                if devil_stance:
-                    payload["stance"] = devil_stance
-                return payload
             if "Refuta o concede" in user:  # réplica del Quant
                 return {"output": replica_output}
             if "Emite el veredicto final" in user:  # CIO (y Juez en escalada)
                 return {"output": cio_output}
             return {"output": "informe suficientemente largo para no ser saneado"}
 
+        def _gate(quant, supply, geo, devil, *, ticker=""):
+            return stance, _stub_decision(stance, 0.9)
+
         monkeypatch.setattr(tvl, "complete_json", fake_role)
+        monkeypatch.setattr(tvl, "classify_stance", _gate)
         result = tvl.run_tribunal("MSFT")
         return result, users, calls
 
     def test_triggers_on_contradict(self, company, monkeypatch) -> None:
         from apps.core.models import SystemEvent
 
-        result, users, calls = self._run(monkeypatch, devil_stance="CONTRADICT")
+        result, users, calls = self._run(monkeypatch, stance="CONTRADICT")
         assert result.verdict == "BUY"
         assert calls["n"] == 6  # 3 analistas + devil + réplica + cio
         assert "DEBATE QUANT-DEVIL" in users[-1]  # el CIO juzga con la transcripción
@@ -816,7 +852,7 @@ class TestGateC:
     def test_silent_on_support(self, company, monkeypatch) -> None:
         from apps.core.models import SystemEvent
 
-        _result, _users, calls = self._run(monkeypatch, devil_stance="SUPPORT")
+        _result, _users, calls = self._run(monkeypatch, stance="SUPPORT")
         assert calls["n"] == 5  # sin réplica
         assert not SystemEvent.objects.filter(payload__gate="C").exists()
 
@@ -829,15 +865,17 @@ class TestGateC:
 
         def fake_role(system: str, user: str, *, model: str | None, **_kw) -> dict:
             users.append(user)
-            if "Semántica de stance" in user:
-                return {"output": "ataque", "stance": "CONTRADICT"}
             if "Refuta o concede" in user:
                 raise LLMError("llm caído")
             if "Emite el veredicto final" in user:
                 return {"output": "VERDICT: BUY\nRATIONALE: sin debate"}
             return {"output": "informe suficientemente largo para no ser saneado"}
 
+        def _gate(*_a, **_k):
+            return "CONTRADICT", _stub_decision("CONTRADICT", 0.9)
+
         monkeypatch.setattr(tvl, "complete_json", fake_role)
+        monkeypatch.setattr(tvl, "classify_stance", _gate)
         result = tvl.run_tribunal("MSFT")
         assert result.verdict == "BUY"  # degradación, jamás aborta
         ev = SystemEvent.objects.get(payload__gate="C")
@@ -847,7 +885,7 @@ class TestGateC:
     def test_escalation_receives_transcript(self, company, monkeypatch) -> None:
         result, users, calls = self._run(
             monkeypatch,
-            devil_stance="CONTRADICT",
+            stance="CONTRADICT",
             cio_output="VERDICT: UNCERTAIN\nRATIONALE: irreconciliable",
         )
         assert calls["n"] == 7  # + la re-dictaminación del Juez
@@ -859,7 +897,7 @@ class TestGateC:
 
         result, _users, _calls = self._run(
             monkeypatch,
-            devil_stance="CONTRADICT",
+            stance="CONTRADICT",
             replica_output="mis datos resisten: margen 55,5% verificado",
             cio_output="VERDICT: BUY\nRATIONALE: margen 55,5% resistido",
         )

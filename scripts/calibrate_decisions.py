@@ -77,7 +77,7 @@ def _row(site, ticker, generative, raw_choice, emitted, answer, agreement_ref, c
         "cost": cost,
         "band_applied": raw_choice != emitted,
         "below_floor": conf < settings.DECISION_CONFIDENCE_MIN,
-        "agrees_generative": emitted == generative,
+        "agrees_generative": (emitted == generative) if generative is not None else None,
         "raw_agrees_generative": raw_choice == generative,
         "confident_agreement": emitted == generative and conf >= settings.DECISION_CONFIDENCE_MIN,
     }
@@ -173,13 +173,13 @@ def calibrate_tribunal(ticker: str) -> tuple[dict, dict]:
     stance = _row(
         "stance",
         ticker,
-        devil_stance,
+        None,
         _answer(stance_decision).choice,
         stance_emitted,
         _answer(stance_decision),
         None,
         stance_decision.cost,
-        {"transcript_used": bool(transcript)},
+        {"transcript_used": bool(transcript), "corte_s3": True},
     )
     return cio, stance
 
@@ -264,7 +264,7 @@ def main() -> int:
         for row in (strategic, cio, stance):
             jev_cost += row.get("cost") or 0.0
             ref = row.get("agrees_truth", row.get("agrees_generative"))
-            if not ref:
+            if ref is False:
                 divergences.append(row)
         rows.extend([strategic, cio, stance])
         persist(round(time.monotonic() - t_start, 1))

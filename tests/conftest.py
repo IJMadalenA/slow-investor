@@ -78,6 +78,37 @@ def _blueprint_broker(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _stance_gate_neutral(monkeypatch):
+    """Corte S3: el stance del Devil vive en la capa determinista (Jev).
+
+    Sin stub, cada test que delibera pagaría una llamada real a
+    /alpha/decisions. NEUTRAL con confianza 0.9 reproduce el default del
+    sistema pre-corte (campo ausente/inválido → NEUTRAL) sin detonar el
+    evento de banda. Los tests de la compuerta C inyectan su stance encima
+    (última escritura gana); los tests de la compuerta misma parchean
+    DecisionAgent, no este seam.
+    """
+    from apps.core.schemas.decision import Answer, FrozenDecision
+
+    def _neutral(quant, supply, geo, devil, *, ticker=""):
+        decision = FrozenDecision(
+            model="stub",
+            provider="stub",
+            answers={
+                "decision": Answer(
+                    type="choice",
+                    choice="NEUTRAL",
+                    probabilities={"NEUTRAL": 0.9},
+                    confidence=0.9,
+                )
+            },
+        )
+        return "NEUTRAL", decision
+
+    monkeypatch.setattr("apps.supply_chain.services.tribunal.classify_stance", _neutral)
+
+
+@pytest.fixture(autouse=True)
 def _no_real_network(monkeypatch):
     """Guard de hermeticidad: los tests jamás tocan la red real.
 

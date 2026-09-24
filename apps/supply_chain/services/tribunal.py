@@ -20,7 +20,9 @@ from typing import Any
 from django.conf import settings
 
 from apps.core.adapters import n8n_adapter
+from apps.core.services.decision import DecisionSchemaError
 from apps.supply_chain.models import TribunalVerdict
+from apps.supply_chain.services.decision_gates import classify_stance
 from apps.supply_chain.services.lessons import past_lessons
 from apps.supply_chain.services.llm import LLMError, complete_json
 
@@ -462,28 +464,9 @@ def _run_role(
 
 
 # Compuerta C (Fase 75): stance del Devil sobre los DATOS del Quant.
+# S3: el stance ya NO se autodeclara en el JSON generativo — lo clasifica
+# Jev (classify_stance) sobre el material que el Devil vio.
 STANCES = {"CONTRADICT", "SUPPORT", "NEUTRAL"}
-
-_STANCE_CONTRACT = (
-    '\n\nResponde SOLO con JSON válido: {"output": "<tu informe>", "stance": '
-    '"CONTRADICT|SUPPORT|NEUTRAL"}. Semántica de stance — CONTRADICT: tu análisis '
-    "desmiente DATOS del informe cuantitativo (conflicto factual, no mera opinión "
-    "sobre la tesis); SUPPORT: los datos del Quant resisten tu ataque; NEUTRAL: "
-    "atacas la tesis pero no los datos del Quant."
-)
-
-
-def _run_role_stance(
-    system: str, user: str, *, model: str | None, retries: int = 3, timeout: int = 300
-) -> tuple[str, str]:
-    payload = complete_json(system, user, model=model, retries=retries, timeout=timeout)
-    output = payload.get("output", "")
-    if not isinstance(output, str) or not output.strip():
-        raise TribunalError("respuesta LLM sin campo 'output'")
-    stance = payload.get("stance")
-    if isinstance(stance, str) and stance.upper() in STANCES:
-        return output.strip(), stance.upper()
-    return output.strip(), "NEUTRAL"  # campo ausente (n8n viejo) o inválido → neutro
 
 
 def run_quant(
@@ -574,15 +557,23 @@ def run_devil(
     prompts: dict[str, dict[str, str]] | None = None,
     memory: str = "",
 ) -> tuple[str, str]:
-    """Devuelve (informe, stance). El stance declara conflicto factual con los
-    DATOS del Quant (compuerta C) — no un mero rechazo de la tesis, que es la
-    doctrina del rol en cada corrida."""
-    del ticker
+    """Devuelve (informe, stance). Corte S3: el informe es prosa del
+    GenerativeAgent; el stance lo clasifica Jev (compuerta C) sobre el mismo
+    material — conflicto factual con los DATOS del Quant, no mera opinión
+    sobre la tesis. Banda <DECISION_CONFIDENCE_MIN → NEUTRAL + SystemEvent.
+    Fail-loud: DecisionSchemaError → TribunalError (deliberación entera
+    aborta, doctrina de atomicidad epistémica).
+    """
     p = prompts or load_prompts()
-    user = _sub_reports(p["devil"]["text"], quant, supply, geo) + _STANCE_CONTRACT
+    user = _json_out(_sub_reports(p["devil"]["text"], quant, supply, geo))
     if memory:
         user += f"\n\n{memory}"
-    return _run_role_stance(p["devil"]["system"], user, model=model)
+    report = _run_role(p["devil"]["system"], user, model=model)
+    try:
+        stance, _decision = classify_stance(quant, supply, geo, report, ticker=ticker)
+    except DecisionSchemaError as exc:
+        raise TribunalError(f"compuerta de stance falló: {exc}") from exc
+    return report, stance
 
 
 def run_replica(

@@ -12,12 +12,14 @@ from pydantic import ValidationError
 
 from apps.core.schemas.decision import Choice, Noul, Score
 from apps.core.schemas.extraction import VerdictAnalysis
+from apps.core.services import decision as decision_mod
 from apps.core.services.decision import (
     DecisionAgent,
     DecisionSchemaError,
     decisions_url,
     require_answer,
 )
+from apps.supply_chain.services import decision_gates
 
 DECISIONS_URL = "https://openrouter.ai/api/alpha/decisions"
 
@@ -212,3 +214,62 @@ def test_contratos_de_extraccion_son_inmutables() -> None:
 )
 def test_url_de_decisiones_no_hereda_el_v1(base, expected) -> None:
     assert decisions_url(base) == expected
+
+
+# ------------------------------------------ compuerta de stance (corte S3)
+
+
+def _gate_decision(choice: str, confidence: float):
+    from apps.core.schemas.decision import Answer, FrozenDecision
+
+    return FrozenDecision(
+        model="stub",
+        answers={
+            "decision": Answer(
+                type="choice",
+                choice=choice,
+                probabilities={choice: confidence},
+                confidence=confidence,
+            )
+        },
+    )
+
+
+def _patch_agent(monkeypatch, choice: str, confidence: float) -> None:
+    def fake_decide(self, state, questions, *, model=None):
+        return _gate_decision(choice, confidence)
+
+    monkeypatch.setattr(decision_mod.DecisionAgent, "decide", fake_decide)
+
+
+@pytest.mark.django_db
+def test_stance_confidente_traslada_el_choice(monkeypatch) -> None:
+    _patch_agent(monkeypatch, "CONTRADICT", 0.95)
+    stance, decision = decision_gates.classify_stance("q", "s", "g", "devil")
+    assert stance == "CONTRADICT"
+    assert decision.answers["decision"].choice == "CONTRADICT"
+
+
+@pytest.mark.django_db
+def test_stance_banda_baja_emite_neutral_y_evento(monkeypatch) -> None:
+    from apps.core.models import SystemEvent
+
+    _patch_agent(monkeypatch, "CONTRADICT", 0.5)
+    stance, _decision = decision_gates.classify_stance("q", "s", "g", "devil", ticker="MSFT")
+    assert stance == "NEUTRAL"  # banda de incertidumbre
+    ev = SystemEvent.objects.order_by("-created_at").first()
+    assert ev is not None
+    assert ev.kind == SystemEvent.Kind.LLM
+    assert ev.payload["gate"] == "decision-cutoff"
+    assert ev.payload["site"] == "stance"
+    assert ev.payload["confidence"] == 0.5
+
+
+@pytest.mark.django_db
+def test_stance_fail_loud_sin_fallback(monkeypatch) -> None:
+    def fake_decide(self, state, questions, *, model=None):
+        raise DecisionSchemaError("esquema corrupto")
+
+    monkeypatch.setattr(decision_mod.DecisionAgent, "decide", fake_decide)
+    with pytest.raises(DecisionSchemaError):
+        decision_gates.classify_stance("q", "s", "g", "devil")
