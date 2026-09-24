@@ -102,6 +102,14 @@ def complete_json(
             if content is None or not str(content).strip():
                 # Fase E (E-2): content null (refusal/stop de provider) es un
                 # fallo reintentable, no una excepción cruda que escape.
+                # Diagnóstico S1: registrar la forma real del cuerpo.
+                message = body.get("choices", [{}])[0].get("message", {})
+                logger.warning(
+                    "llm body sin contenido: keys=%s message_keys=%s message=%.240s",
+                    list(body),
+                    list(message) if isinstance(message, dict) else type(message).__name__,
+                    message,
+                )
                 raise ValueError("respuesta LLM sin contenido")
             return _extract_json(str(content))
         except (

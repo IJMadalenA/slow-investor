@@ -450,6 +450,13 @@ def _run_role(
     payload = complete_json(system, user, model=model, retries=retries, timeout=timeout)
     output = payload.get("output", "")
     if not isinstance(output, str) or not output.strip():
+        # Diagnóstico S1: el JSON llegó válido pero con forma hostil — registrar
+        # qué devolvió el provider antes de abortar.
+        logger.warning(
+            "respuesta LLM con forma hostil: keys=%s payload=%.240s",
+            list(payload),
+            payload,
+        )
         raise TribunalError("respuesta LLM sin campo 'output'")
     return output.strip()
 
