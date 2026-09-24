@@ -137,10 +137,19 @@ def classify_cio_verdict(state: str, *, ticker: str = "") -> tuple[str, FrozenDe
     return answer.choice or UNCERTAIN_BAND["cio"], decision
 
 
-def classify_stance(quant: str, devil: str, *, ticker: str = "") -> tuple[str, FrozenDecision]:
+def classify_stance(
+    quant: str, supply: str, geo: str, devil: str, *, ticker: str = ""
+) -> tuple[str, FrozenDecision]:
     """Stance del Devil sobre los datos del Quant. Sustituye el campo 'stance'
-    autodeclarado en el JSON generativo."""
-    state = f"=== INFORME CUANTITATIVO ===\n{quant}\n\n=== INFORME DEL DEVIL ===\n{devil}"
+    autodeclarado en el JSON generativo. Estado = el material que el Devil vio
+    (quant/supply/geo) + su propio informe, purificado de directivas de formato.
+    """
+    state = (
+        f"=== INFORME CUANTITATIVO ===\n{quant}\n\n"
+        f"=== INFORME DE CADENA DE SUMINISTRO ===\n{supply}\n\n"
+        f"=== INFORME GEOPOLÍTICO ===\n{geo}\n\n"
+        f"=== INFORME DEL DEVIL ===\n{devil}"
+    )
     answer, decision = _choose(
         "stance",
         state,

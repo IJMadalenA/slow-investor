@@ -146,6 +146,29 @@ Devuelve JSON exacto:
 }}"""
 
 
+def verdict_decision_state(
+    ticker: str,
+    *,
+    tier: str,
+    mission: str,
+    fundamentals: str,
+    business_summary: str,
+    risk_summary: str,
+) -> str:
+    """Estado de veredicto PURIFICADO para Jev (Fase D3.1): mismas REGLAS
+    doctrinales, sin el bloque 'Devuelve JSON exacto' — el modelo de decisión
+    lleva el esquema forzado y jamás produce prosa."""
+    full = VERDICT_USER_TEMPLATE.format(
+        ticker=ticker,
+        tier=tier,
+        mission=mission,
+        fundamentals=fundamentals,
+        business_summary=business_summary,
+        risk_summary=risk_summary,
+    )
+    return full.split("Devuelve JSON exacto:")[0].rstrip()
+
+
 class SupplyChainResult(BaseModel):
     ticker: str
     filing_accession: str

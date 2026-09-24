@@ -616,12 +616,20 @@ def _cio_user(
     prompts: dict[str, dict[str, str]] | None = None,
     memory: str = "",
     transcript: str = "",
+    json_directive: bool = True,
 ) -> str:
     """Compone el estado del CIO (informes + memoria + debate + regla sectorial).
     Aislado del transporte para que la calibración y el corte determinista
-    vean el MISMO estado que la llamada generativa."""
+    vean el MISMO estado que la llamada generativa.
+
+    json_directive=False PURIFICA el estado para Jev: sin la instrucción de
+    gramática ("Responde SOLO con JSON válido") — el modelo de decisión lleva
+    el esquema forzado y la prosa le es ajena.
+    """
     p = prompts or load_prompts()
-    user = _json_out(_sub_reports(p["cio"]["text"], quant, supply, geo, devil))
+    user = _sub_reports(p["cio"]["text"], quant, supply, geo, devil)
+    if json_directive:
+        user = _json_out(user)
     if memory:
         user += f"\n\n{memory}"
     if transcript:
@@ -762,32 +770,20 @@ def _escalate_uncertainty(
     return verdict, out_rationale, frontier
 
 
-def run_tribunal(
-    ticker: str, *, model: str | None = None, use_memory: bool = True
-) -> TribunalResult:
-    """Ejecuta los 5 roles del tribunal. Lanza TribunalError si faltan datos.
+def _assemble_deliberation(
+    ticker: str,
+    prompts: dict[str, dict[str, str]],
+    *,
+    model: str | None = None,
+) -> tuple[str, str, str]:
+    """Material enriquecido que ven TODOS los actores de la deliberación (Fase D3.1).
 
-    Flota de 3 modelos (Fase LLM): sin override explícito los 5 roles usan
-    el Intelecto Operativo (OPENROUTER_MODEL_OPERATIVE); si el CIO reporta
-    incertidumbre epistémica, la Compuerta A despierta al Juez (frontier).
-
-    Memoria del comité (Fase 74): con use_memory=True (default) el bloque
-    determinista past_lessons() se inyecta en Devil y CIO (y viaja con los
-    informes a la compuerta del Juez). Las calibraciones del golden set
-    pasan use_memory=False para reproducibilidad.
-
-    Grounding check (Fase 76): el RATIONALE final se audita contra el
-    haystack que vio el CIO — cifras no verificadas van al ledger
-    (SystemEvent Kind.LLM gate=grounding, best-effort, jamás bloquea).
-
-    Compuerta C (Fase 75): si el Devil declara conflicto factual con los
-    datos del Quant (stance=CONTRADICT), el Quant emite UNA réplica y el
-    CIO (o el Juez, si hay escalada) sentencia con la transcripción.
+    Analistas paralelos + sanitización + flags de sistema/sentimiento sobre el
+    informe Quant + inteligencia estructural verificada del 10-K sobre Supply.
+    Extraído de run_tribunal para que la calibración determinista y el CIO
+    generativo vean material idéntico POR CONSTRUCCIÓN, no por disciplina.
     """
-    prompts = load_prompts()
-    effective = model or settings.OPENROUTER_MODEL_OPERATIVE
-    memory = past_lessons(ticker) if use_memory else ""
-    quant_raw, supply_raw, geo_raw = _run_analysts(ticker, model=effective, prompts=prompts)
+    quant_raw, supply_raw, geo_raw = _run_analysts(ticker, model=model, prompts=prompts)
     quant = _sanitize_report(quant_raw, role="quant")
     from apps.filings.models import Company
     from apps.fundamentals.services.derivatives import sentiment_flags, system_flags
@@ -822,6 +818,39 @@ def run_tribunal(
                     "RATIONALE."
                 )
     geo = _sanitize_report(geo_raw, role="geopolitical")
+    return quant, supply, geo
+
+
+def run_tribunal(
+    ticker: str, *, model: str | None = None, use_memory: bool = True
+) -> TribunalResult:
+    """Ejecuta los 5 roles del tribunal. Lanza TribunalError si faltan datos.
+
+    Flota de 3 modelos (Fase LLM): sin override explícito los 5 roles usan
+    el Intelecto Operativo (OPENROUTER_MODEL_OPERATIVE); si el CIO reporta
+    incertidumbre epistémica, la Compuerta A despierta al Juez (frontier).
+
+    Memoria del comité (Fase 74): con use_memory=True (default) el bloque
+    determinista past_lessons() se inyecta en Devil y CIO (y viaja con los
+    informes a la compuerta del Juez). Doctrina D3.1: las calibraciones del
+    golden set TAMBIÉN usan use_memory=True — refleja la realidad operativa; la
+    reproducibilidad sin estado era idolatría de una materialidad inexistente.
+
+    Grounding check (Fase 76): el RATIONALE final se audita contra el
+    haystack que vio el CIO — cifras no verificadas van al ledger
+    (SystemEvent Kind.LLM gate=grounding, best-effort, jamás bloquea).
+
+    Compuerta C (Fase 75): si el Devil declara conflicto factual con los
+    datos del Quant (stance=CONTRADICT), el Quant emite UNA réplica y el
+    CIO (o el Juez, si hay escalada) sentencia con la transcripción.
+    """
+    prompts = load_prompts()
+    effective = model or settings.OPENROUTER_MODEL_OPERATIVE
+    memory = past_lessons(ticker) if use_memory else ""
+    quant, supply, geo = _assemble_deliberation(ticker, prompts, model=effective)
+    from apps.filings.models import Company
+
+    company = Company.objects.filter(ticker=ticker.upper()).first()
     devil_raw, stance = run_devil(
         ticker, quant, supply, geo, model=effective, prompts=prompts, memory=memory
     )
