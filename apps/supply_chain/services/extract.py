@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ValidationError
 
@@ -25,6 +25,16 @@ from apps.supply_chain.services.llm import LLMError, complete_json
 MAX_SECTION_CHARS = 120_000
 HEAD_CHARS = 100_000
 TAIL_CHARS = 20_000
+
+# Cerradura de latencia (auditoría 2026-09-25): el techo previo de
+# complete_json por defecto (3 reintentos x 300s x 2 intentos de esquema)
+# permitia ~30 min por analisis sin SQL intermedia — la causa raiz de los
+# timeouts de n8n. retries=1 (la correccion por esquema invalido es el 2o
+# intento) y timeout=180 acotan cada analisis a ~6 min. El deadline global
+# del ciclo y el catch del caller son la red: reintentar la red dos veces
+# mas era pagar por nada.
+EXTRACTION_LLM_RETRIES = 1
+EXTRACTION_LLM_TIMEOUT_S = 180
 
 TIER1_MARKET_CAP = 200_000_000_000
 TIER2_MARKET_CAP = 5_000_000_000
@@ -192,7 +202,7 @@ def _truncate_section(text: str) -> str:
 
 
 def _analyze_with_retry(
-    schema: type[BusinessAnalysis | RiskAnalysis | VerdictAnalysis],
+    schema: Any,
     system: str,
     user: str,
     *,
@@ -202,7 +212,13 @@ def _analyze_with_retry(
     last_exc: Exception | None = None
     for attempt in range(2):
         try:
-            data = complete_json(system, user, model=model)
+            data = complete_json(
+                system,
+                user,
+                model=model,
+                retries=EXTRACTION_LLM_RETRIES,
+                timeout=EXTRACTION_LLM_TIMEOUT_S,
+            )
             return schema.model_validate(data)
         except (LLMError, ValidationError) as exc:
             last_exc = exc

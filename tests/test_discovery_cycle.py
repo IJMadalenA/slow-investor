@@ -390,6 +390,184 @@ def test_cycle_single_flight_reentrant() -> None:
         assert SINGLE_FLIGHT_DISCOVERY == 58000002  # clave estable firmada
 
 
+# --- deadline global + lanzamiento asíncrono (auditoría 2026-09-25) --------------
+
+
+@pytest.mark.django_db
+def test_drain_deadline_leaves_candidates_pending(monkeypatch) -> None:
+    """DRAIN con deadline agotado: 0 evaluados, candidatos SIGUEN PENDING
+    (sin marca terminal — M2 intacto) y stats lleva deadline_hit=True."""
+    company = _client_company("DLIN", "Deadline Inc")
+    DiscoveryQueue.objects.create(company=company, discovery_score=100.0, centrality_score=5)
+    monkeypatch.setattr("apps.market.services.news.get_company_news", lambda *a, **kw: [])
+
+    calls: list[str] = []
+
+    def fake_evaluate(ticker: str, **kw: Any) -> dict[str, Any]:
+        calls.append(ticker)
+        return {
+            "ticker": ticker,
+            "verdict": "HOLD",
+            "rationale": "r",
+            "model": "m",
+            "persisted": True,
+        }
+
+    monkeypatch.setattr("apps.supply_chain.services.tribunal.evaluate_and_record", fake_evaluate)
+
+    stats = mod.process_discovery_queue(deadline=0.0)  # deadline ya pasado
+
+    assert calls == []
+    assert stats["evaluated"] == []
+    assert stats["deadline_hit"] is True
+    row = DiscoveryQueue.objects.get(company=company)
+    assert row.status == DiscoveryQueue.Status.PENDING  # sin marca terminal
+
+
+@pytest.mark.django_db
+def test_cycle_global_deadline_hits_and_records_telemetry(monkeypatch) -> None:
+    """Deadline GLOBAL: la vara una sola vara cubre SCAN+EXPAND+FEED+DRAIN.
+    Fase simulada lenta → deadline_hit en stats + SystemEvent escrito (finally)."""
+    company = _client_company("GBDL", "Global Deadline Corp")
+    DiscoveryQueue.objects.create(company=company, discovery_score=100.0, centrality_score=5)
+    monkeypatch.setattr("apps.market.services.news.get_company_news", lambda *a, **kw: [])
+
+    def slow_feed(*, feed_cap, deadline, exclude_ids):
+        import time
+
+        time.sleep(0.05)
+        return {
+            "analyzed": 0,
+            "failed": 0,
+            "companies": [],
+            "weekly_extractions": 0,
+            "skipped_cap": False,
+            "deadline_hit": True,
+        }
+
+    monkeypatch.setattr(mod, "feed_graph", slow_feed)
+    stats = mod.run_discovery_cycle(resolver=lambda key: None, deadline_seconds=0)
+
+    assert stats["feed"]["deadline_hit"] is True
+    row = SystemEvent.objects.get(kind=SystemEvent.Kind.DISCOVERY_CYCLE)
+    assert "deadline_hit" in row.message
+
+
+@pytest.mark.django_db
+def test_start_cycle_async_returns_immediately(monkeypatch) -> None:
+    """POST async: start_discovery_cycle devuelve al instante con started=True
+    y run_discovery_cycle corre en thread."""
+    import threading
+
+    started_evt = threading.Event()
+    release = threading.Event()
+
+    def fake_cycle(**kw):
+        started_evt.set()
+        release.wait(timeout=5)
+        return {
+            "scan": {"enqueued": []},
+            "expansion": {"created": 0, "company_ids": []},
+            "feed": {"analyzed": 0, "deadline_hit": False},
+            "drain": {"evaluated": []},
+            "duration_s": 0.0,
+        }
+
+    monkeypatch.setattr(mod, "run_discovery_cycle", fake_cycle)
+    # reset del single-flight en memoria
+    with mod._cycle_state_lock:
+        mod._cycle_state["running"] = False
+
+    out = mod.start_discovery_cycle()
+    assert out["started"] is True
+    assert started_evt.wait(timeout=5)  # el ciclo corre en thread
+    with mod._cycle_state_lock:
+        mod._cycle_state["running"] = False
+    release.set()
+
+
+def test_start_cycle_single_flight_no_second_thread(monkeypatch) -> None:
+    """2º POST con ciclo en curso → started=False + reason, sin 2º hilo."""
+    import threading
+
+    calls: list[str] = []
+    monkeypatch.setattr(
+        threading, "Thread", lambda *a, **kw: calls.append("thread") or threading.Thread()
+    )
+    with mod._cycle_state_lock:
+        mod._cycle_state["running"] = True
+    try:
+        out = mod.start_discovery_cycle()
+        assert out["started"] is False
+        assert "ya en curso" in out["reason"]
+        assert calls == []
+    finally:
+        with mod._cycle_state_lock:
+            mod._cycle_state["running"] = False
+
+
+# --- extracción acotada (T3) ------------------------------------------------------
+
+
+def test_analyze_with_retry_bounded_call(monkeypatch) -> None:
+    """C5: _analyze_with_retry invoca complete_json con timeout/retries acotados."""
+    from pydantic import BaseModel
+
+    from apps.supply_chain.services import extract as ex
+
+    class Ok(BaseModel):
+        ok: bool = True
+
+    kwargs_seen: dict[str, Any] = {}
+
+    def fake_complete_json(system, user, *, model=None, **kw):
+        kwargs_seen.update(kw)
+        return {}
+
+    monkeypatch.setattr("apps.supply_chain.services.extract.complete_json", fake_complete_json)
+    ex._analyze_with_retry(Ok, "sys", "user")
+
+    assert kwargs_seen["timeout"] == ex.EXTRACTION_LLM_TIMEOUT_S == 180
+    assert kwargs_seen["retries"] == ex.EXTRACTION_LLM_RETRIES == 1
+
+
+def test_analyze_with_retry_schema_correction_still_runs(monkeypatch) -> None:
+    """C5b: 1er fallo de esquema → 2º intento de corrección sigue ocurriendo."""
+    from pydantic import BaseModel
+
+    from apps.supply_chain.services import extract as ex
+
+    class Strict(BaseModel):
+        a: int
+
+    attempts: list[int] = []
+
+    def fake_complete_json(system, user, *, model=None, **kw):
+        attempts.append(len(attempts))
+        if len(attempts) == 1:
+            return {"wrong": "shape"}  # falla la validación
+        return {"a": 1}
+
+    monkeypatch.setattr("apps.supply_chain.services.extract.complete_json", fake_complete_json)
+    out = ex._analyze_with_retry(Strict, "sys", "user")
+    assert len(attempts) == 2  # la corrección de esquema sigue viva
+    assert out.a == 1
+
+
+@pytest.mark.django_db
+def test_cycle_status_endpoint(monkeypatch) -> None:
+    """GET /discovery-status: paridad con /sweep/status."""
+    with mod._cycle_state_lock:
+        mod._cycle_state["running"] = False
+        mod._cycle_state["last_message"] = "feed 1 10-K · 29.0s"
+    client = Client()
+    response = client.get("/api/v1/supply-chain/discovery-status")
+    assert response.status_code == 200
+    body = response.json()
+    assert body["running"] is False
+    assert "feed 1" in body["last_message"]
+
+
 # --- utilidades usadas arriba ---------------------------------------------------
 
 

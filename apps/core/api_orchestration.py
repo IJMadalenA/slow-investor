@@ -214,13 +214,23 @@ def ingest_politicians_endpoint(request):
 def discovery_cycle(request):
     """Ciclo maestro del descubrimiento (Fase W): EXPAND → FEED → SCAN → DRAIN.
 
-    Un solo lock (single-flight): el 2º invocante espera y retorna stats
-    limpios. El DRAIN ya notifica Telegram solo si evaluó; aquí no se repite.
+    Asíncrono (patrón sweep): responde al instante y corre en daemon thread.
+    Un solo lock (single-flight): el 2º invocante recibe started=False con
+    el estado. El DRAIN ya notifica Telegram solo si evaluó; aquí no se repite.
     """
     try:
-        return discovery.run_discovery_cycle()
+        return discovery.start_discovery_cycle()
     except Exception as exc:
         raise _fail("ciclo de discovery", exc) from None
+
+
+@router.get("/supply-chain/discovery-status")
+def discovery_cycle_status_endpoint(request):
+    """Estado del ciclo en background (paridad con /sweep/status)."""
+    try:
+        return discovery.discovery_cycle_status()
+    except Exception as exc:
+        raise _fail("estado del ciclo de discovery", exc) from None
 
 
 @router.post("/supply-chain/prudence-monitor")

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 import re
+import threading
 from datetime import timedelta
 from typing import Any
 
@@ -41,13 +42,15 @@ DISCOVERY_RUN_CAP = 10
 WEEKLY_TOP_N = 5
 
 # Cerraduras del ciclo (Fase W, firmadas): cap semanal de análisis LLM y
-# deadline interno del FEED para acotar la latencia del ciclo síncrono.
-# Decreto del operador (Bloque C, expansión): 25 análisis/27.5 min con el
+# deadline GLOBAL del ciclo para acotar la latencia de la corrida síncrona
+# (se aplica a TODAS las fases: EXPAND/FEED/SCAN/DRAIN — el deadline del FEED
+# era insuficiente: un DRAIN con Tribunal lento desbordó el timeout de n8n).
+# 3000s < 3600s (timeout n8n ya ampliado); deadline_hit reanuda si algo se corta.
+# Decreto del operador (Bloque C, expansión): 25 análisis/50 min con el
 # presupuesto SEPARADO del watchlist (solo extractions origin=discovery
-# cuentan); DRAIN 10 MAGI. El timeout de n8n se mantiene en 30 min — 27.5 < 30,
-# margen mínimo; deadline_hit reanuda la semana siguiente si algo se corta.
+# cuentan); DRAIN 10 MAGI.
 DISCOVERY_FEED_CAP = 25
-DISCOVERY_CYCLE_DEADLINE_S = 1650
+DISCOVERY_CYCLE_DEADLINE_S = 3000
 
 # Puntuación determinista (jerarquía, jamás veredicto): centralidad hasta 100,
 
@@ -535,10 +538,15 @@ def run_discovery_cycle(
 ) -> dict[str, Any]:
     """Ciclo maestro del descubrimiento (Fase W) bajo single-flight:
     EXPAND (auto-ingesta) → FEED (grafo que crece solo, cap+deadline) →
-    SCAN (centrality → sustancia → ruido → cola) → DRAIN (cap 5 MAGI).
+    SCAN (centrality → sustancia → ruido → cola) → DRAIN (cap 10 MAGI).
 
     El lock es de sesión y re-entrante: el drenaje interno re-adquiere el
     mismo advisory lock sin bloquear. Nunca lanza: cada fase captura la suya.
+
+    Deadline GLOBAL (50 min): una sola vara monotónica arranca al entrar y
+    se propaga a FEED (análisis LLM) y DRAIN (Tribunal) — la fase que esté
+    entre candidatos corta al agotarse; el candidato EN CURSO termina (su
+    pipeline es atómico) y el resto queda PENDING (sin marca terminal, M2).
 
     Telemetría inmutable (cierre W): cada corrida deja SU fila SystemEvent
     (kind=discovery_cycle, sin dedup — los NULL no colisionan), por éxito o
@@ -551,22 +559,37 @@ def run_discovery_cycle(
     from apps.core.services.singleflight import SINGLE_FLIGHT_DISCOVERY, single_flight
 
     started = timezone.now()
+    deadline = time_mod.monotonic() + deadline_seconds
     stats: dict[str, Any] | None = None
     error: str | None = None
     try:
         with single_flight(SINGLE_FLIGHT_DISCOVERY):
+            phase = time_mod.monotonic()
             scan = run_discovery_scanner()
+            logger.info("fase SCAN: %.1fs", time_mod.monotonic() - phase)
+            phase = time_mod.monotonic()
             expansion = expand_graph(unresolved_supplier_names(), resolver=resolver)
+            logger.info("fase EXPAND: %.1fs", time_mod.monotonic() - phase)
             if expansion["created"]:
                 scan = run_discovery_scanner(needs_data_ids=set(expansion["company_ids"]))
+            phase = time_mod.monotonic()
             feed = feed_graph(
                 feed_cap=feed_cap,
-                deadline=time_mod.monotonic() + deadline_seconds,
+                deadline=deadline,
                 exclude_ids=set(expansion["company_ids"]),
+            )
+            logger.info(
+                "fase FEED: %.1fs (analyzed=%d)", time_mod.monotonic() - phase, feed["analyzed"]
             )
             if feed["analyzed"]:
                 scan = run_discovery_scanner()
-            drain = process_discovery_queue()
+            phase = time_mod.monotonic()
+            drain = process_discovery_queue(deadline=deadline)
+            logger.info(
+                "fase DRAIN: %.1fs (evaluated=%d)",
+                time_mod.monotonic() - phase,
+                len(drain["evaluated"]),
+            )
         stats = {
             "scan": scan,
             "expansion": expansion,
@@ -584,10 +607,17 @@ def run_discovery_cycle(
                 from apps.core.services.json import to_json_safe
 
                 stats = to_json_safe(stats)
+                drain_stats = stats.get("drain", {})
+                deadline_suffix = (
+                    " · deadline_hit"
+                    if stats.get("feed", {}).get("deadline_hit") or drain_stats.get("deadline_hit")
+                    else ""
+                )
                 message = (
                     f"ciclo de descubrimiento · feed {stats['feed']['analyzed']} 10-K · "
                     f"encolados {len(stats['scan']['enqueued'])} · "
-                    f"MAGI {len(stats['drain']['evaluated'])} · {stats['duration_s']}s"
+                    f"MAGI {len(drain_stats.get('evaluated', []))} · "
+                    f"{stats['duration_s']}s{deadline_suffix}"
                 )
                 payload: dict[str, Any] = stats
             else:
@@ -605,6 +635,61 @@ def run_discovery_cycle(
             logger.exception("telemetría del ciclo falló (corrida preservada)")
 
 
+# --- Lanzamiento en background (patrón sweep.py) -------------------------------
+
+_cycle_state: dict[str, Any] = {"running": False}
+_cycle_state_lock = threading.RLock()
+
+
+def discovery_cycle_status() -> dict[str, Any]:
+    with _cycle_state_lock:
+        return {
+            "running": _cycle_state.get("running", False),
+            "started_at": _cycle_state.get("started_at"),
+            "last_message": _cycle_state.get("last_message", ""),
+        }
+
+
+def start_discovery_cycle(**kwargs: Any) -> dict[str, Any]:
+    """Lanza el ciclo en background. Single-flight por _state.running —
+    el HTTP responde al instante y el ciclo ya no depende del timeout de
+    n8n (el advisory lock PG queda dentro del hilo como 2ª defensa frente
+    a un CLI concurrente)."""
+    with _cycle_state_lock:
+        if _cycle_state.get("running"):
+            return {
+                "started": False,
+                "reason": "ciclo de descubrimiento ya en curso",
+                "status": discovery_cycle_status(),
+            }
+        _cycle_state["running"] = True
+        _cycle_state["started_at"] = timezone.now().isoformat()
+    thread = threading.Thread(target=_run_discovery_cycle_bg, kwargs=kwargs, daemon=True)
+    thread.start()
+    return {"started": True, "status": discovery_cycle_status()}
+
+
+def _run_discovery_cycle_bg(**kwargs: Any) -> None:
+    from django.db import close_old_connections
+
+    try:
+        close_old_connections()
+        stats = run_discovery_cycle(**kwargs)
+        with _cycle_state_lock:
+            _cycle_state["last_message"] = (
+                f"feed {stats['feed']['analyzed']} 10-K · "
+                f"MAGI {len(stats['drain']['evaluated'])} · {stats['duration_s']}s"
+            )
+    except Exception as exc:
+        logger.warning("discovery cycle bg falló: %s", exc)
+        with _cycle_state_lock:
+            _cycle_state["last_message"] = f"falló: {exc}"
+    finally:
+        close_old_connections()
+        with _cycle_state_lock:
+            _cycle_state["running"] = False
+
+
 def weekly_top_ids() -> set[Any]:
     """Ids del top-5 semanal: EVALUADAS en los últimos 7 días por puntuación.
 
@@ -620,13 +705,20 @@ def weekly_top_ids() -> set[Any]:
     return {row.id for row in rows}
 
 
-def process_discovery_queue(limit: int = DISCOVERY_RUN_CAP) -> dict[str, Any]:
+def process_discovery_queue(
+    limit: int = DISCOVERY_RUN_CAP, *, deadline: float | None = None
+) -> dict[str, Any]:
     """Despierta al Tribunal para hasta DISCOVERY_RUN_CAP candidatos PENDING.
 
     Orden por -discovery_score. Veredicto emitido (aunque sea TOXIC) →
     EVALUATED + SystemEvent; fallo técnico → REJECTED con el error en detail.
     El resumen Telegram jerarquiza: ⭐ top-5 semanal, • resto. Sin techo
     semanal duro: la puntuación ordena, no amputa.
+
+    deadline (monotónico, opcional): entre candidato y candidato se comprueba;
+    al agotarse, los PENDING RESTANTES no se tocan (sin marca terminal —
+    doctrina M2 intacta) y stats lleva deadline_hit=True. El candidato en
+    curso termina: su pipeline (ingesta+Tribunal) es atómico.
 
     M2 (aceptado): un REJECTED es terminal — un fallo transitorio no se
     reintenta solo. Remedio del operador: borrar la fila en el admin (el
@@ -636,6 +728,7 @@ def process_discovery_queue(limit: int = DISCOVERY_RUN_CAP) -> dict[str, Any]:
     # espera su turno y RE-FETCHEA bajo el lock: encuentra los candidatos ya
     # EVALUATED y retorna stats limpios. Sin doble gasto LLM, sin veredictos
     # duplicados, sin Telegram doble.
+
     effective = max(1, min(limit, DISCOVERY_RUN_CAP))
     with single_flight(SINGLE_FLIGHT_DISCOVERY):
         candidates = list(
@@ -644,8 +737,15 @@ def process_discovery_queue(limit: int = DISCOVERY_RUN_CAP) -> dict[str, Any]:
             )[:effective]
         )
         if not candidates:
-            return {"evaluated": [], "rejected": [], "alerted": False, "message": ""}
-        return _process_candidates(candidates)
+            return {
+                "evaluated": [],
+                "rejected": [],
+                "requeued": [],
+                "deadline_hit": False,
+                "message": "",
+                "alerted": False,
+            }
+        return _process_candidates(candidates, deadline=deadline)
 
 
 _BUDGET_ERROR_RE = re.compile(r"402|insufficient credits|insufficient_quota", re.IGNORECASE)
@@ -663,8 +763,10 @@ def _is_budget_error(exc: Exception) -> bool:
     return False
 
 
-def _process_candidates(candidates: list[Any]) -> dict[str, Any]:
+def _process_candidates(candidates: list[Any], *, deadline: float | None = None) -> dict[str, Any]:
     """Evalúa los candidatos ya reclamados (bajo single-flight, F-1)."""
+    import time as time_mod
+
     from apps.core.models import SystemEvent
     from apps.core.services.alerts import send_telegram_alert
     from apps.supply_chain.services.tribunal import evaluate_and_record
@@ -672,7 +774,12 @@ def _process_candidates(candidates: list[Any]) -> dict[str, Any]:
     evaluated: list[dict[str, Any]] = []
     rejected: list[dict[str, Any]] = []
     requeued: list[str] = []
+    deadline_hit = False
     for row in candidates:
+        if deadline is not None and time_mod.monotonic() > deadline:
+            # Resto queda PENDING sin tocar: el próximo ciclo lo retoma.
+            deadline_hit = True
+            break
         ticker = row.company.ticker
         try:
             result = evaluate_and_record(ticker, source="discovery")
@@ -742,6 +849,9 @@ def _process_candidates(candidates: list[Any]) -> dict[str, Any]:
             f"💰 presupuesto agotado — {len(requeued)} candidatos re-encolados: "
             f"{', '.join(requeued)}"
         )
+    if deadline_hit:
+        pending_left = len(candidates) - len(evaluated) - len(rejected) - len(requeued)
+        lines.append(f"⏱ deadline del ciclo agotado — {pending_left} candidatos siguen PENDING")
     lines.extend(f"⛔ {r['ticker']}: evaluación falló — {r['error']}" for r in rejected)
     message = "\n".join(lines)
     alerted = bool(message) and send_telegram_alert(message)
@@ -749,6 +859,7 @@ def _process_candidates(candidates: list[Any]) -> dict[str, Any]:
         "evaluated": evaluated,
         "rejected": rejected,
         "requeued": requeued,
+        "deadline_hit": deadline_hit,
         "message": message,
         "alerted": alerted,
     }
