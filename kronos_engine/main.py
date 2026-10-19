@@ -74,7 +74,10 @@ def predict(req: PredictRequest) -> dict[str, Any]:
     df = pd.DataFrame([b.model_dump() for b in bars])
     df["timestamps"] = pd.to_datetime(df["timestamps"])
     last_day = df["timestamps"].iloc[-1]
-    future = pd.date_range(last_day + pd.Timedelta(days=1), periods=req.pred_len, freq="D")
+    # calc_time_stamps usa el accessor .dt → exige Series, no DatetimeIndex.
+    future = pd.Series(
+        pd.date_range(last_day + pd.Timedelta(days=1), periods=req.pred_len, freq="D")
+    )
     paths: list[list[float]] = []
     try:
         for _ in range(max(1, req.sample_count)):
