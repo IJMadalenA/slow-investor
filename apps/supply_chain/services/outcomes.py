@@ -418,4 +418,51 @@ def build_scorecard() -> dict[str, Any]:
             "by_model": group("model"),
         }
     )
+    scorecard["fast"] = _fast_scorecard()
     return scorecard
+
+
+def _fast_scorecard() -> dict[str, Any]:
+    """Bucket fast-track (auditoría 2026-10-19): hit-rate sobre los horizontes
+    cortos ya medidos en fast_results. El 6m canónico sigue mandando en el
+    bucket principal; esto da feedback en semanas, no en meses."""
+    rows = [
+        o
+        for o in VerdictOutcome.objects.filter(
+            fast_status=VerdictOutcome.FastStatus.MATURED
+        ).select_related("verdict")
+        if _fast_alpha(o) is not None
+    ]
+
+    def bucket(subset: list[VerdictOutcome]) -> dict[str, Any]:
+        if not subset:
+            return {"n": 0, "hits": 0, "hit_rate_pct": None, "median_alpha_pct": None}
+        hits = sum(1 for o in subset if is_hit(o.verdict.verdict, _fast_alpha(o)))
+        alphas = [_fast_alpha(o) for o in subset]
+        return {
+            "n": len(subset),
+            "hits": hits,
+            "hit_rate_pct": round(hits / len(subset) * 100, 1),
+            "median_alpha_pct": round(statistics.median(alphas), 2),
+        }
+
+    def group(field: str) -> dict[str, dict[str, Any]]:
+        values: dict[str, list[VerdictOutcome]] = {}
+        for o in rows:
+            key = str(getattr(o.verdict, field)) or "(sin modelo)"
+            values.setdefault(key, []).append(o)
+        return {key: bucket(subset) for key, subset in sorted(values.items())}
+
+    out = bucket(rows)
+    out.update({"by_verdict_level": group("verdict"), "by_source": group("source")})
+    return out
+
+
+def _fast_alpha(outcome: VerdictOutcome) -> float | None:
+    """Alpha del horizonte fast más corto medido (15 antes que 30, etc.)."""
+    results = outcome.fast_results or {}
+    for horizon in sorted(results, key=lambda k: int(k)):
+        alpha = results[horizon].get("alpha_pct")
+        if alpha is not None:
+            return float(alpha)
+    return None

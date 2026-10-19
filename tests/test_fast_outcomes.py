@@ -152,6 +152,28 @@ def test_fast_measure_benchmark_cache_shared() -> None:
 
 
 @pytest.mark.django_db
+def test_scorecard_fast_bucket() -> None:
+    """build_scorecard añade el bucket `fast` (hit-rate de horizontes cortos)
+    sin tocar el canónico de 6m."""
+    _seed_market()
+    company = _company("SCKT")
+    _price_series(company)
+    oc1 = VerdictOutcome.objects.create(verdict=_verdict(company, verdict="BUY", days_ago=40))
+    VerdictOutcome.objects.create(verdict=_verdict(_company("SCK2"), verdict="SELL", days_ago=40))
+    today = timezone.now().date()
+    cache: dict[tuple, float | None] = {}
+    for oc in VerdictOutcome.objects.all():
+        mod.measure_fast_track(oc, today, benchmark_cache=cache)
+
+    card = mod.build_scorecard()
+
+    assert card["fast"]["n"] >= 1  # al menos SCKT (SCK2 sin precios → inmedible)
+    assert 0 <= card["fast"]["hits"] <= card["fast"]["n"]
+    assert card["fast"]["hit_rate_pct"] is not None
+    assert card["n"] == 0  # el canónico de 6m sigue sin madurar
+
+
+@pytest.mark.django_db
 def test_retro_score_command_idempotent(capsys) -> None:
     """El comando corre dos veces → la MEDICIÓN no se reescribe (idempotente);
     la telemetría es append-only (una fila SystemEvent por corrida)."""
