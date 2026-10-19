@@ -1,0 +1,151 @@
+"""Autopsia de cierres (auditoría 2026-10-19).
+
+Para cada Position CLOSED: MAE/MFE desde la entrada y clasificación del SL
+con ventana contrafactual de 10 y 20 sesiones tras el toque. El resultado
+alimenta la decisión de refinamiento (¿ensanchar stops o filtrar BUYs?).
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+from apps.filings.models import Company
+from apps.market.models import DailyPrice
+from apps.tactics.models import TradeAutopsy, TradeBlueprint
+
+WINDOWS = (10, 20)
+
+
+def _cls_for_exit_kind(exit_kind: str) -> str:
+    if exit_kind == "TP":
+        return TradeAutopsy.Classification.TP
+    if exit_kind == "SL":
+        # se decide con las ventanas; el default conservador si no hay datos
+        return TradeAutopsy.Classification.SIN_DATOS
+    return TradeAutopsy.Classification.SIN_BLUEPRINT
+
+
+def _classify_after_touch(
+    seg: list[DailyPrice], entry: float, tp_price: float, stop_pct: float, sl_price: float
+) -> dict[str, Any]:
+    """Ventana contrafactual tras el toque del SL.
+
+    hit = cierre ≥ TP o ≥ entrada+10%; correcto = la caída posterior supera
+    2x la distancia del stop (el escudo evitó daño mayor); resto = tesis_rota.
+    """
+    if not seg:
+        return {"class": TradeAutopsy.Classification.SIN_DATOS}
+    closes = [float(p.close) for p in seg if p.close is not None]
+    lows = [float(p.low) for p in seg if p.low is not None]
+    target = max(tp_price, entry * 1.10)
+    hit = any(c >= target for c in closes)
+    max_dd_after = (min(lows) - sl_price) / sl_price if lows and sl_price else 0.0
+    if hit:
+        cls = TradeAutopsy.Classification.STOP_ESTRECHO
+    elif max_dd_after < -2 * stop_pct:
+        cls = TradeAutopsy.Classification.CORRECTO
+    else:
+        cls = TradeAutopsy.Classification.TESIS_ROTA
+    return {
+        "class": cls,
+        "hit_target": hit,
+        "max_drawdown_after_pct": round(max_dd_after * 100, 2),
+        "sessions": len(seg),
+    }
+
+
+def classify_autopsy(position: Any) -> TradeAutopsy:
+    """Clasifica (idempotente) el cierre de una posición."""
+    company: Company = position.company
+    entry = float(position.average_buy_price)
+    bp = (
+        TradeBlueprint.objects.filter(position=position)
+        .exclude(exit_kind="")
+        .order_by("-oco_resolved_at")
+        .first()
+    )
+    exit_kind = (bp.exit_kind if bp else "") or ""
+    exit_price = bp.exit_price if bp else None
+    exit_date = (
+        bp.oco_resolved_at.date() if bp and bp.oco_resolved_at else position.updated_at.date()
+    )
+    travelled = DailyPrice.objects.filter(
+        company=company,
+        trade_date__range=(position.entry_date, exit_date),
+        close__isnull=False,
+    ).order_by("trade_date")
+    mae = mfe = None
+    lows: list[float] = []
+    highs: list[float] = []
+    for p in travelled:
+        if p.low is not None:
+            lows.append(float(p.low))
+        if p.high is not None:
+            highs.append(float(p.high))
+    if lows and highs and entry:
+        mae = min(lows) / entry - 1
+        mfe = max(highs) / entry - 1
+    windows: dict[str, Any] = {}
+    classification = _cls_for_exit_kind(exit_kind)
+    if exit_kind == "SL" and bp is not None:
+        sl_price = float(bp.sl_price)
+        stop_pct = abs(sl_price - entry) / entry if entry else 0.0
+        after = list(
+            DailyPrice.objects.filter(company=company, trade_date__gt=exit_date)
+            .exclude(close=None)
+            .order_by("trade_date")[: max(WINDOWS)]
+        )
+        for w in WINDOWS:
+            windows[str(w)] = _classify_after_touch(
+                after[:w], entry, float(bp.tp_price), stop_pct, sl_price
+            )
+        first = windows.get("10", {}).get("class")
+        if first and first != TradeAutopsy.Classification.SIN_DATOS:
+            classification = first
+        else:
+            classification = windows.get("20", {}).get("class", classification)
+    autopsy, _created = TradeAutopsy.objects.get_or_create(
+        position=position,
+        defaults={
+            "company": company,
+            "exit_kind": exit_kind,
+            "exit_price": exit_price,
+            "mae_pct": (mae * 100) if mae is not None else None,
+            "mfe_pct": (mfe * 100) if mfe is not None else None,
+            "windows": windows,
+            "classification": classification,
+        },
+    )
+    return autopsy
+
+
+def run_autopsies() -> dict[str, Any]:
+    """Autopsia de todos los CLOSED sin autopsia (idempotente)."""
+    from apps.portfolio.models import Position
+
+    counts: dict[str, int] = {}
+    closed = Position.objects.filter(status=Position.Status.CLOSED).select_related("company")
+    for position in closed:
+        if TradeAutopsy.objects.filter(position=position).exists():
+            continue
+        autopsy = classify_autopsy(position)
+        counts[autopsy.classification] = counts.get(autopsy.classification, 0) + 1
+    return {"autopsiadas": sum(counts.values()), "por_clase": counts}
+
+
+def autopsy_rows_for_admin() -> list[dict[str, Any]]:
+    """Filas de la tabla de autopsia para la vista de diagnóstico."""
+    rows: list[dict[str, Any]] = []
+    for a in TradeAutopsy.objects.select_related("company").order_by("-created_at")[:30]:
+        windows = a.windows or {}
+        rows.append(
+            {
+                "ticker": a.company.ticker,
+                "exit_kind": a.exit_kind or "—",
+                "mae_pct": round(a.mae_pct, 1) if a.mae_pct is not None else "—",
+                "mfe_pct": round(a.mfe_pct, 1) if a.mfe_pct is not None else "—",
+                "class10": windows.get("10", {}).get("class", "—"),
+                "class20": windows.get("20", {}).get("class", "—"),
+            }
+        )
+    return rows

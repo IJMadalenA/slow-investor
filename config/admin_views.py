@@ -2477,8 +2477,9 @@ def tactica_generate(request: HttpRequest, ticker: str) -> HttpResponse:
 
 def diagnostico_overview(request: HttpRequest) -> HttpResponse:
     """Diagnóstico del sistema (auditoría 2026-10-19): hit-rate fast-track
-    del Tribunal. La autopsia de cierres se añade en su tarea."""
+    del Tribunal + autopsia de cierres. Feedback en semanas, no en meses."""
     from apps.supply_chain.services.outcomes import build_scorecard
+    from apps.tactics.services.autopsy import autopsy_rows_for_admin
 
     card = build_scorecard()
     fast = card.get("fast", {})
@@ -2487,5 +2488,6 @@ def diagnostico_overview(request: HttpRequest) -> HttpResponse:
         "fast_by_verdict": fast.get("by_verdict_level", {}),
         "fast_by_source": fast.get("by_source", {}),
         "canonical": {k: card.get(k) for k in ("n", "hits", "hit_rate_pct", "median_alpha_pct")},
+        "autopsies": autopsy_rows_for_admin(),
     }
     return render(request, "admin/diagnostico.html", _ctx(request, **context))

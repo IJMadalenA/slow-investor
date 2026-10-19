@@ -220,3 +220,43 @@ class TradeBlueprint(TimeStampedUUIDModel):
             f"{self.outcome.verdict.company.ticker} {self.shares}x{self.entry_price}"
             f" SL={self.sl_price} TP={self.tp_price} ({self.status})"
         )
+
+
+class TradeAutopsy(TimeStampedUUIDModel):
+    """Autopsia de un cierre (auditoría 2026-10-19): ¿por qué murió la póliza?
+
+    MAE/MFE desde la entrada y clasificación del SL con ventana contrafactual
+    de 10 y 20 sesiones tras el toque: ¿el precio rozó el stop y luego alcanzó
+    el TP o +10% (stop_estrecho), evitó una caída mayor (correcto), o nunca
+    recuperó (tesis_rota)? Doble ventana porque una sola puede invertir el
+    diagnóstico (el falseamiento invierte la fase de refinamiento).
+    """
+
+    class Classification(models.TextChoices):
+        STOP_ESTRECHO = "stop_estrecho"
+        TESIS_ROTA = "tesis_rota"
+        CORRECTO = "correcto"
+        TP = "tp"  # salida por TP: no hay qué autopsiar
+        SIN_BLUEPRINT = "sin_blueprint"
+        SIN_DATOS = "sin_datos"  # sin precios suficientes tras el toque
+
+    position = models.OneToOneField(
+        "portfolio.Position", on_delete=models.CASCADE, related_name="autopsy"
+    )
+    company = models.ForeignKey(
+        "filings.Company", on_delete=models.CASCADE, related_name="trade_autopsies"
+    )
+    exit_kind = models.CharField(max_length=8, blank=True)
+    exit_price = models.DecimalField(max_digits=10, decimal_places=4, null=True, blank=True)
+    mae_pct = models.FloatField(null=True, blank=True)
+    mfe_pct = models.FloatField(null=True, blank=True)
+    windows = models.JSONField(default=dict)  # {"10": {...}, "20": {...}}
+    classification = models.CharField(
+        max_length=16, choices=Classification.choices, default=Classification.SIN_BLUEPRINT
+    )
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self) -> str:
+        return f"{self.company.ticker} {self.classification} MAE {self.mae_pct}%"
