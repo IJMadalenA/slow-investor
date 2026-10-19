@@ -1,0 +1,25 @@
+# syntax=docker/dockerfile:1
+# Motor de inferencia Kronos (fundación OHLCV, shadow mode). GPU Blackwell
+# sm_120: exige torch CUDA >= 12.8 (mismo build que nlp_engine).
+# El repo Kronos se monta en /kronos (bind-mount) — no se copia: sus pesos
+# viven en el volumen HF y su código se actualiza sin rebuild.
+FROM python:3.12-slim-bookworm
+COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
+ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
+RUN useradd -m appuser && mkdir -p /models && chown appuser:appuser /models
+WORKDIR /app
+
+RUN --mount=type=cache,target=/root/.cache/uv uv venv /opt/kronos-venv
+RUN --mount=type=cache,target=/root/.cache/uv uv pip install --python /opt/kronos-venv/bin/python \
+    --index-url https://download.pytorch.org/whl/cu128 torch==2.9.1
+RUN --mount=type=cache,target=/root/.cache/uv uv pip install --python /opt/kronos-venv/bin/python \
+    fastapi "uvicorn[standard]" pandas numpy einops safetensors huggingface_hub
+
+COPY kronos_engine/ ./kronos_engine/
+
+ENV PATH="/opt/kronos-venv/bin:$PATH" PYTHONUNBUFFERED=1 \
+    HF_HOME=/models \
+    KRONOS_REPO=/kronos
+USER appuser
+EXPOSE 8003
+CMD ["uvicorn", "kronos_engine.main:app", "--host", "0.0.0.0", "--port", "8003"]

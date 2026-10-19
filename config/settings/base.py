@@ -36,6 +36,7 @@ class Env(BaseSettings):
     alpaca_key_id: str = ""
     alpaca_secret_key: str = ""
     nlp_engine_url: str = "http://nlp_engine:8001"
+    kronos_engine_url: str = "http://kronos:8003"
     telegram_bot_token: str = ""
     telegram_chat_id: str = ""
     # Fase 2 de observabilidad: autopsia de código vía GlitchTip. Vacío =
@@ -82,6 +83,16 @@ DECISION_CONFIDENCE_MIN = 0.85
 FMP_API_KEY = env.openbb_fmp_api_key
 TIINGO_TOKEN = env.openbb_tiingo_token
 NLP_ENGINE_URL = env.nlp_engine_url
+# Kronos (shadow mode): servicio stateless de inferencia GPU.
+KRONOS_ENGINE_URL = env.kronos_engine_url
+KRONOS_MODEL = "NeoQuasar/Kronos-base"
+KRONOS_TOKENIZER = "NeoQuasar/Kronos-Tokenizer-base"
+KRONOS_LOOKBACK = 400
+KRONOS_PRED_LEN = 20
+KRONOS_SAMPLE_COUNT = 3
+KRONOS_TEMPERATURE = 1.0
+KRONOS_TOP_P = 0.9
+KRONOS_SHADOW_CAP = 60
 TELEGRAM_BOT_TOKEN = env.telegram_bot_token
 TELEGRAM_CHAT_ID = env.telegram_chat_id
 ALPHA_VANTAGE_API_KEY = env.openbb_alpha_vantage_api_key

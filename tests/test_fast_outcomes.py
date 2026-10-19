@@ -221,6 +221,38 @@ def test_benchmark_takes_nearest_not_last() -> None:
 
 
 @pytest.mark.django_db
+def test_benchmark_ignores_stale_prices() -> None:
+    """Auditoría prod: empresas con el último precio ANTIGUO (solo se ingieren
+    al evaluarlas) aportaban 0% (base==final). El benchmark debe ignorarlas."""
+    today = timezone.now().date()
+    start = today - timedelta(days=30)
+    end = today - timedelta(days=15)
+    # fresca: precios justo en start y end
+    fresh = _company("BMKF")
+    for d, c in ((start, 100.0), (end, 110.0)):
+        DailyPrice.objects.create(
+            company=fresh, trade_date=d, open=c, high=c, low=c, close=c, volume=1000
+        )
+    # caduca: su último precio es de hace 60 días (no cubre start ni end)
+    stale = _company("BMKS")
+    old = today - timedelta(days=60)
+    DailyPrice.objects.create(
+        company=stale, trade_date=old, open=50.0, high=50.0, low=50.0, close=50.0, volume=1000
+    )
+
+    # solo queda 1 empresa fresca < MIN_BENCHMARK_TICKERS → None (no 0.0)
+    assert mod.benchmark_return(start, end) is None
+
+    # con 2 frescas, la mediana es su retorno real (+10%), no 0%
+    fresh2 = _company("BMKF2")
+    for d, c in ((start, 200.0), (end, 220.0)):
+        DailyPrice.objects.create(
+            company=fresh2, trade_date=d, open=c, high=c, low=c, close=c, volume=1000
+        )
+    assert mod.benchmark_return(start, end) == pytest.approx(0.10)
+
+
+@pytest.mark.django_db
 def test_fast_single_price_is_unmeasurable_not_zero() -> None:
     """Un único precio usable sirve de base Y final → retorno 0% ficticio.
     Debe grabar unmeasurable, no una fila basura MATURED para siempre."""

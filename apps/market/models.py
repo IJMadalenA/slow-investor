@@ -79,3 +79,39 @@ class SweepSurvivor(TimeStampedUUIDModel):
 
     def __str__(self) -> str:
         return f"{self.company.ticker} {self.swept_at} FCF={self.fcf_yield}"
+
+
+class KronosForecast(TimeStampedUUIDModel):
+    """Forecast de Kronos en shadow mode (auditoría 2026-10-19).
+
+    Telemetría pura: el modelo predice velas OHLCV futuras; el web persiste
+    la predicción y la auto-evalúa contra el precio real cuando madura.
+    JAMÁS emite órdenes — el pase a timing requiere precisión direccional
+    validada (>55% a 10d, >50% a 20d) sobre backtest + shadow.
+
+    paths: lista de trayectorias de close (una por muestra). p_up_h = fracción
+    de paths con close(h) > último close real. realized_h = retorno real
+    medido cuando el horizonte madura (evaluated_at marca la corrida).
+    """
+
+    company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name="kronos_forecasts")
+    model = models.CharField(max_length=64)
+    pred_len = models.PositiveSmallIntegerField(default=20)
+    lookback = models.PositiveSmallIntegerField(default=400)
+    generated_for = models.CharField(max_length=16)  # watchlist|position|resting
+    paths = models.JSONField(default=list)
+    p_up_5d = models.FloatField(null=True, blank=True)
+    p_up_10d = models.FloatField(null=True, blank=True)
+    p_up_20d = models.FloatField(null=True, blank=True)
+    expected_close_20d = models.FloatField(null=True, blank=True)
+    realized_5d = models.FloatField(null=True, blank=True)
+    realized_10d = models.FloatField(null=True, blank=True)
+    realized_20d = models.FloatField(null=True, blank=True)
+    evaluated_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [models.Index(fields=["company", "-created_at"])]
+
+    def __str__(self) -> str:
+        return f"{self.company.ticker} p_up10={self.p_up_10d} ({self.model})"

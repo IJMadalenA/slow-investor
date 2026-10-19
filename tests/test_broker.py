@@ -2725,6 +2725,49 @@ def test_trailing_without_price_is_patient(db, monkeypatch) -> None:
 
 
 @PAPER_ENV
+def test_trailing_ignores_stale_price(db, monkeypatch) -> None:
+    """Auditoría 2026-10-19: el close del 11-oct movía el escudo el 16-oct.
+    Precio caduco → no se ratcheta (mejor saltar que mover el escudo a ciegas)."""
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    from apps.broker.services.trailing import run_trailing
+    from apps.market.models import DailyPrice
+
+    bp = _blueprint_row()
+    fake = _inject_fake_client(monkeypatch)
+    call_command("emit_orders")
+    bp.refresh_from_db()
+    fake.orders[bp.broker_order_id] = SimpleNamespace(
+        id=bp.broker_order_id,
+        status=OrderStatus.FILLED,
+        filled_qty="14",
+        filled_avg_price="40.0000",
+    )
+    call_command("sync_alpaca")
+    old_sl = bp.sl_price
+    # precio que dispararía el trinquete, pero VIEJO (hace 20 días)
+    company = bp.outcome.verdict.company
+    DailyPrice.objects.create(
+        company=company,
+        trade_date=timezone.now().date() - timedelta(days=20),
+        open=60.0,
+        high=60.0,
+        low=60.0,
+        close=60.0,
+        volume=1000,
+    )
+
+    stats = run_trailing()
+
+    bp.refresh_from_db()
+    assert stats["trailing"] == 0
+    assert stats["skipped"] == 1
+    assert bp.sl_price == old_sl
+
+
+@PAPER_ENV
 def test_trailing_resubmit_failure_delates_and_retries(db, monkeypatch) -> None:
     """El re-submit del OCO falla: el escudo queda delatado (error dedup) y
     el run siguiente completa el trinquete (la póliza reintenta cualificada)."""

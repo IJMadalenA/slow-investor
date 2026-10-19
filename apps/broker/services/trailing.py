@@ -39,9 +39,29 @@ TRAIL_DISTANCE = Decimal("2.00")  # nuevo SL = precio - 2xATR
 _RETRY_SUBMIT = 2  # una re-tirada inmediata: el escudo jamás queda desnudo por un toque
 
 
+TRAIL_PRICE_MAX_AGE_DAYS = 5  # fines de semana/festivos; bloquea datos de días
+
+
 def _price(ticker: str) -> Decimal | None:
+    """Último close SOLO si es fresco (auditoría 2026-10-19).
+
+    Los precios solo se ingieren al evaluar una empresa: el 16-oct el trail
+    usaba el close del 11-oct (8 días). Un trinquete sobre precio caduco
+    mueve el escudo con información muerta — mejor saltar y avisar.
+    """
+    from django.utils import timezone
+
     close = DailyPrice.objects.filter(company__ticker=ticker).order_by("-trade_date").first()
     if close is None or not close.close or close.close <= 0:
+        return None
+    age_days = (timezone.now().date() - close.trade_date).days
+    if age_days > TRAIL_PRICE_MAX_AGE_DAYS:
+        logger.warning(
+            "trailing: %s sin precio fresco (%s, %d días) — sin trinquete",
+            ticker,
+            close.trade_date,
+            age_days,
+        )
         return None
     return Decimal(str(close.close))
 

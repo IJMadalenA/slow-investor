@@ -28,6 +28,8 @@ BASE_LOOKBACK_DAYS = 90
 # ponytail: piso bajo para permitir entornos pequeños; en producción el universo
 # aporta cientos de tickers por ventana y la mediana es estable de sobra.
 MIN_BENCHMARK_TICKERS = 2
+# Tolerancia de frescura de precio para el benchmark (días naturales).
+BENCHMARK_FRESH_DAYS = 7
 
 
 def add_months(d: Any, months: int) -> Any:
@@ -93,11 +95,21 @@ def benchmark_return(start: Any, end: Any) -> float | None:
         ends_by_company.setdefault(row["company_id"], []).append(
             (row["trade_date"], float(row["close"]))
         )
-    for company_id, (_base_date, base_price) in starts.items():
+    for company_id, (base_date, base_price) in starts.items():
         candidates = ends_by_company.get(company_id)
         if not candidates:
             continue
-        _end_date, end_price = min(candidates, key=lambda p: abs((p[0] - end).days))
+        end_date, end_price = min(candidates, key=lambda p: abs((p[0] - end).days))
+        # Frescura (auditoría 2026-10-19): una empresa con precios caducos (solo
+        # se ingieren cuando se evalúa) aportaba 0% al benchmark si su último
+        # precio servía de base Y final — 1.726/2.750 empresas en prod. Solo
+        # cuenta quien tiene precio a ≤ BENCHMARK_FRESH_DAYS de cada extremo.
+        if abs((base_date - start).days) > BENCHMARK_FRESH_DAYS:
+            continue
+        if abs((end_date - end).days) > BENCHMARK_FRESH_DAYS:
+            continue
+        if end_date <= base_date:
+            continue
         ret = (end_price - base_price) / base_price
         if -0.95 < ret < 10:  # sanity anti-basura (delistings, splits mal escalados)
             returns.append(ret)

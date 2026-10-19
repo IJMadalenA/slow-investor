@@ -55,6 +55,9 @@ services:
     networks:
       default:
         ipv4_address: 172.24.0.250
+    # Pin anti-sinkhole simétrico: web invoca a kronos por HTTP.
+    extra_hosts:
+      - "kronos:172.24.0.252"
     restart: always
     healthcheck:
       test:
@@ -193,6 +196,46 @@ services:
       start_period: 30s
 
 
+  kronos:
+    # Motor de inferencia Kronos (fundación OHLCV) — SHADOW MODE: no emite
+    # órdenes. Stateless: el web lee la DB y empuja el payload por HTTP.
+    build:
+      context: .
+      dockerfile: Dockerfile.kronos
+    environment:
+      HF_HOME: /models
+      KRONOS_REPO: /kronos
+      KRONOS_MODEL: "NeoQuasar/Kronos-base"
+      KRONOS_TOKENIZER: "NeoQuasar/Kronos-Tokenizer-base"
+    volumes:
+      - kronos_hf:/models
+      - /home/ijmadalena/ThirdPartyProjects/Kronos:/kronos:ro
+    ports:
+      - "127.0.0.1:8603:8003"
+    networks:
+      default:
+        ipv4_address: 172.24.0.252
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+    restart: always
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8003/health').status==200 else 1)",
+        ]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+
   # --- Fase 3: Stack PLG (Loki + Promtail + Grafana) ------------------------
   # Centralización de logs: Promtail raspa el stdout/stderr de TODOS los
   # contenedores compose vía docker.sock (solo lectura) y Loki los indexa.
@@ -268,6 +311,7 @@ volumes:
   n8n_data:
   searxng_cache:
   nlp_models:
+  kronos_hf:
   # Externos del proyecto observability (migración PLG): estado intacto.
   loki_data:
     external: true

@@ -210,6 +210,29 @@ def ingest_politicians_endpoint(request):
         raise _fail("ingesta de políticos", exc) from None
 
 
+@router.post("/kronos/forecast-batch")
+def kronos_forecast_batch(request):
+    """Shadow mode de Kronos (auditoría 2026-10-19): forecast batch del
+    universo vigilado → KronosForecast. NO toca órdenes. Idempotente por día.
+    Responde degradado si el engine GPU está caído (nunca 500 crudo)."""
+    from apps.market.services import kronos
+
+    try:
+        shadow = kronos.run_shadow_batch()
+        evaluated = kronos.evaluate_forecasts()
+        return {"shadow": shadow, "evaluated": evaluated}
+    except Exception as exc:
+        return {"shadow": {"error": str(exc)[:200]}, "evaluated": {"evaluated": 0}}
+
+
+@router.get("/kronos/accuracy")
+def kronos_accuracy(request):
+    """Precisión direccional del shadow (criterio de pase: >55% a 10d)."""
+    from apps.market.services import kronos
+
+    return kronos.kronos_accuracy_report()
+
+
 @router.post("/supply-chain/discovery-cycle")
 def discovery_cycle(request):
     """Ciclo maestro del descubrimiento (Fase W): EXPAND → FEED → SCAN → DRAIN.
