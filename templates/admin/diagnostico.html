@@ -96,6 +96,23 @@
         </div>
     </div>
 
+    <div class="diag-title">Kronos — precisión direccional del shadow (gate: >55% a 10d, >50% a 20d)</div>
+    <table class="diag-table">
+        <tr><th>Horizonte</th><th>N</th><th>Aciertos</th><th>Precisión</th><th>Veredicto</th></tr>
+        {% for h, b in kronos.items %}
+            <tr>
+                <td>{{ h }}d</td>
+                <td>{{ b.n }}</td>
+                <td>{{ b.hits }}</td>
+                <td class="{% if b.accuracy_pct != None and b.accuracy_pct > 55 %}pos{% elif b.accuracy_pct != None and b.accuracy_pct < 50 %}neg{% else %}dim{% endif %}">{{ b.accuracy_pct|default_if_none:"—" }}%</td>
+                <td class="dim">{% if b.accuracy_pct != None and b.accuracy_pct > 55 %}promociona{% elif b.accuracy_pct != None and b.accuracy_pct < 50 %}kill{% else %}observando{% endif %}</td>
+            </tr>
+        {% empty %}
+            <tr><td colspan="5" class="dim">Sin forecasts evaluados aún</td></tr>
+        {% endfor %}
+    </table>
+    <p class="dim" style="font-size:0.6rem">n forecasts evaluados: {{ kronos_n }}</p>
+
     {% if autopsies %}
         <div class="diag-title">Autopsia de cierres</div>
         <table class="diag-table">

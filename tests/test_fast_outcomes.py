@@ -367,3 +367,15 @@ def test_daily_scoring_runs_autopsy(monkeypatch) -> None:
 
     assert calls == ["autopsy"]
     assert "autopsy" in out
+
+
+@pytest.mark.django_db
+def test_diagnostico_shows_kronos_accuracy(admin_user) -> None:
+    """La vista de diagnóstico incluye la precisión del shadow de Kronos."""
+    from django.test import Client
+
+    client = Client()
+    client.force_login(admin_user)
+    response = client.get("/admin/diagnostico/")
+    assert response.status_code == 200
+    assert b"Kronos" in response.content
