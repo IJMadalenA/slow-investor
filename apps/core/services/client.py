@@ -25,10 +25,14 @@ class PayloadInvalidError(Exception):
 
 
 # ponytail: delays por minuto/plan del proveedor. El cap diario lo absorbe la cascada.
+# sec: fair-access de data.sec.gov (~10 req/s con UA válida) — el sweep con 5
+# workers lo tripó (849 fallos el 1-2 oct). Inference por prefijo de cache_key
+# en fetch_cached: openbb:sec:* (openbb provider) y sec:* (httpx directo).
 RATE_LIMIT_DELAYS: dict[str, float] = {
     "fmp": 1.5,
     "tiingo": 1.2,
     "alpha_vantage": 12.0,
+    "sec": 0.5,
 }
 
 # Fase B (B-1): un payload vacío [] se cachea con TTL de protección mínimo —
@@ -54,6 +58,18 @@ def with_delay[T](seconds: float, fetcher: Callable[[], T]) -> Callable[[], T]:
 FAILURE_CACHE_TTL = 86_400
 
 
+def _provider_delay(cache_key: str) -> float:
+    """Delay previo a la red inferido del prefijo de la cache_key.
+
+    Un solo guard en la función compartida: todo caller futuro de data.sec.gov
+    hereda el pacing sin recordar nada (openbb:sec:* vía openbb provider,
+    sec:* vía httpx directo).
+    """
+    if cache_key.startswith(("openbb:sec:", "sec:")):
+        return RATE_LIMIT_DELAYS["sec"]
+    return 0.0
+
+
 def fetch_cached[T](
     cache_key: str,
     fetcher: Callable[[], T],
@@ -68,6 +84,9 @@ def fetch_cached[T](
     cached = cache.get(cache_key)
     if cached is not None:
         return cached
+    delay = _provider_delay(cache_key)
+    if delay:
+        time.sleep(delay)
     last_exc: Exception | None = None
     for attempt in range(retries):
         try:

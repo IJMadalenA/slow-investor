@@ -29,7 +29,10 @@ from django.utils import timezone
 logger = logging.getLogger(__name__)
 
 SWEEP_RESERVE_USD = 2.0
-SWEEP_WORKERS = 5
+# 2 workers: 5 tripeó el fair-access de data.sec.gov (849 fallos el 1-2 oct
+# con openbb:sec:fetch failed en masa). Con el pacing SEC en fetch_cached,
+# 2 workers + 0.5s de gap quedan muy por debajo del límite.
+SWEEP_WORKERS = 2
 SWEEP_MAX_RUNTIME_S = 8 * 3600  # C4: el sweep #1 real tardó 7h44m — 4h truncaba
 SWEEP_MIN_TICKERS = 300  # C2: scrape parcial de Wikipedia = sweep silenciosamente inútil
 SWEEP_RECENT_DAYS = 7  # un veredicto de esta semana no se re-paga

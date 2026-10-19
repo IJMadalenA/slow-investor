@@ -9,7 +9,7 @@ del conftest mata cualquier leak en voz alta.
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, timedelta
+from datetime import timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
@@ -1092,8 +1092,14 @@ def _run_to_open_oco(monkeypatch) -> tuple[TradeBlueprint, FakeTradingClient]:
 
 
 def _sell_fill(oco_id: uuid.UUID, price: str, *, qty: str = "14") -> dict:
+    # Fecha RELATIVA: el sync filtra por ACTIVITIES_WINDOW_DAYS (30d). Una
+    # fecha hardcodeada (2026-09-14) salió de la ventana el 14-oct y el test
+    # se pudría con el calendario — mismo mecanismo del bug que reproduce.
+    from django.utils import timezone as dj_tz
+
+    recent = (dj_tz.now() - timedelta(days=1)).isoformat()
     return {
-        "id": f"20260914::fill-{oco_id}",
+        "id": f"fill-{oco_id}",
         "activity_type": "FILL",
         "symbol": "BRKR",
         "side": "sell",
@@ -1101,7 +1107,7 @@ def _sell_fill(oco_id: uuid.UUID, price: str, *, qty: str = "14") -> dict:
         "price": price,
         "cum_qty": qty,
         "order_id": str(oco_id),
-        "transaction_time": "2026-09-14T13:32:16.144098Z",
+        "transaction_time": recent,
         "order_status": "filled",
     }
 
@@ -3282,8 +3288,15 @@ def _activities_serve(monkeypatch, pages: list[list[dict]]) -> list[dict]:
 
 
 def _buy_activity(i: int) -> dict:
+    # Fecha relativa: ruido de página 1 DENTRO de la ventana de 30d del sync
+    # (fechas hardcodeadas salían de la ventana con el calendario).
+    from datetime import timedelta as _td
+
+    from django.utils import timezone as dj_tz
+
+    stamp = dj_tz.now() - _td(days=29 - i // 24, hours=23 - (i % 24))
     return {
-        "id": f"202609{i + 1:02d}::buy-{i}",
+        "id": f"buy-{i}",
         "activity_type": "FILL",
         "symbol": "ZZZZ",
         "side": "buy",
@@ -3291,7 +3304,7 @@ def _buy_activity(i: int) -> dict:
         "price": "40.00",
         "cum_qty": "1",
         "order_id": "00000000-0000-0000-0000-000000000001",
-        "transaction_time": f"2026-09-{1 + i // 24:02d}T{i % 24:02d}:30:00Z",
+        "transaction_time": stamp.isoformat(),
         "order_status": "filled",
     }
 
@@ -3301,8 +3314,14 @@ def test_get_trade_activities_paginates_without_next_page_token(monkeypatch) -> 
     """Hallazgo producción 2026-09-21: el endpoint de activities NO emite
     header de paginación — el fetch se congelaba en la primera página de 100
     y toda salida posterior era invisible para el Vigía (7 stop-outs sin
-    reconciliar, re-escudo 422 en loop). Pagina por cursor de timestamp."""
-    from datetime import datetime
+    reconciliar, re-escudo 422 en loop). Pagina por cursor de timestamp.
+
+    Fechas RELATIVAS (podredumbre temporal del 19-oct): los fixtures
+    hardcodeados (2026-08-22/2026-09-05) salieron de la ventana de 30d del
+    sync y el test dejó de reproducir el bug que documenta."""
+    from datetime import datetime, timedelta
+
+    from django.utils import timezone as dj_tz
 
     from apps.broker.alpaca_service import AlpacaService
 
@@ -3310,14 +3329,16 @@ def test_get_trade_activities_paginates_without_next_page_token(monkeypatch) -> 
     page2 = [_sell_fill(uuid.uuid4(), "37.80")]
     calls = _activities_serve(monkeypatch, [page1, page2])
 
-    out = AlpacaService.__new__(AlpacaService).get_trade_activities(
-        after=datetime(2026, 8, 22, tzinfo=UTC)
-    )
+    after = dj_tz.now() - timedelta(days=29)
+    out = AlpacaService.__new__(AlpacaService).get_trade_activities(after=after)
 
     assert len(out) == 101
     assert calls[0]["page_size"] == 100
     # el cursor de la 2a llamada = timestamp EXCLUSIVO del último de la 1a
-    assert calls[1]["after"] == "2026-09-05T03:30:00.000000Z"
+    expected_cursor = datetime.fromisoformat(page1[-1]["transaction_time"]).strftime(
+        "%Y-%m-%dT%H:%M:%S.%fZ"
+    )
+    assert calls[1]["after"] == expected_cursor
 
 
 @PAPER_ENV

@@ -134,6 +134,40 @@ def test_expand_graph_never_invents_identity() -> None:
     assert Company.objects.count() == 2  # solo los clientes: nada inventado
 
 
+@pytest.mark.django_db
+def test_expand_graph_memoizes_unresolvable(monkeypatch) -> None:
+    """Memo anti-insistencia: el 1er fallo memoiza 7d; el siguiente ciclo NO
+    reconsulta el resolver (cero gasto) aunque el nombre sigue en unresolved.
+    Expira el memo → vuelve a intentar la resolución."""
+    from django.core.cache import cache
+
+    a = _client_company("CLIA", "Cliente Alfa")
+    _mention(a, "Ambiguous Corp")
+    b = _client_company("CLIB", "Cliente Beta")
+    _mention(b, "Ambiguous Corp")
+    names = mod.unresolved_supplier_names()
+    assert names == ["ambiguous"]
+
+    calls: list[str] = []
+    monkeypatch.setattr(
+        mod, "resolve_ticker_by_name_default", lambda key: calls.append(key) or None
+    )
+
+    first = mod.expand_graph(names)
+    assert calls == ["ambiguous"]
+    assert first["unresolved"] == ["ambiguous"]
+    assert first["created"] == 0
+
+    second = mod.expand_graph(mod.unresolved_supplier_names())
+    assert calls == ["ambiguous"]  # el resolver NO se re-consulta
+    assert second["unresolved"] == ["ambiguous"]  # telemetría honesta
+    assert second["memoized"] == 1
+
+    cache.clear()  # memo expirado (o cambio del mapa SEC)
+    mod.expand_graph(mod.unresolved_supplier_names())
+    assert calls == ["ambiguous", "ambiguous"]  # reintenta
+
+
 # --- feed: cap semanal, anti-fan-out, deadline ----------------------------------
 
 

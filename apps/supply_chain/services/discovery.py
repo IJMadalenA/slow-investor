@@ -52,6 +52,13 @@ WEEKLY_TOP_N = 5
 DISCOVERY_FEED_CAP = 25
 DISCOVERY_CYCLE_DEADLINE_S = 3000
 
+# Memo de resolución fallida: un nombre ambiguo (ncr x3, cantor x6, marriott
+# x2...) se re-intentaba en CADA ciclo contra el mapa SEC — gasto de red y
+# telemetría congelada. Tras el primer fallo se memoiza 7 días (cache DB en
+# prod, sobrevive reboots); el mapa SEC se re-consulta semanalmente por si
+# cambia. Jamás se inventa identidad: solo se deja de insistir.
+UNRESOLVED_MEMO_TTL_S = 7 * 24 * 3600
+
 # Puntuación determinista (jerarquía, jamás veredicto): centralidad hasta 100,
 
 # Puntuación determinista (jerarquía, jamás veredicto): centralidad hasta 100,
@@ -424,9 +431,15 @@ def expand_graph(names: list[str], *, resolver: Any = None) -> dict[str, Any]:
 
     Resolución vía SEC company_tickers (nombre normalizado); sin match único
     el nombre queda 'unresolved' — jamás se inventa una empresa. La identidad
-    es solo elCompany row: la ingesta pesada ocurre perezosamente en el
+    es solo el Company row: la ingesta pesada ocurre perezosamente en el
     DRAIN vía evaluate_and_record (ensure_data interno).
+
+    Memo anti-insistencia: un nombre cuyo resolve falló se memoiza en cache
+    (TTL 7d) y los ciclos siguientes lo listan en 'unresolved' SIN repetir
+    la consulta al mapa SEC (sigue visible en telemetría, cero gasto).
     """
+    from django.core.cache import cache
+
     from apps.filings.models import Company
     from apps.filings.services.profile import enrich_company
 
@@ -435,9 +448,15 @@ def expand_graph(names: list[str], *, resolver: Any = None) -> dict[str, Any]:
     company_ids: list[int] = []
     tickers: list[str] = []
     unresolved: list[str] = []
+    memoized = 0
     existing_names = {normalize_name(c.name) for c in Company.objects.only("name", "id")}
     for key in names:
         if key in existing_names:
+            continue
+        memo_key = f"discovery:unresolved:{key}"
+        if cache.get(memo_key):
+            unresolved.append(key)
+            memoized += 1
             continue
         try:
             ticker = resolve(key)
@@ -445,6 +464,7 @@ def expand_graph(names: list[str], *, resolver: Any = None) -> dict[str, Any]:
             logger.warning("discovery: resolución SEC falló para %r", key, exc_info=True)
             ticker = None
         if not ticker:
+            cache.set(memo_key, True, UNRESOLVED_MEMO_TTL_S)
             unresolved.append(key)
             continue
         company, was_created = Company.objects.get_or_create(ticker=ticker.upper())
@@ -461,6 +481,7 @@ def expand_graph(names: list[str], *, resolver: Any = None) -> dict[str, Any]:
         "tickers": tickers,
         "company_ids": company_ids,
         "unresolved": unresolved,
+        "memoized": memoized,
     }
 
 
