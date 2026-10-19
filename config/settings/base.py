@@ -500,15 +500,29 @@ ALPACA_SECRET_KEY = env.alpaca_secret_key
 def _before_send(event: MutableMapping[str, Any], hint: Any) -> MutableMapping[str, Any] | None:
     """Fase Ruido: el ruido de guardas de datos se agrupa por familia (un
     barrido de 715 tickers colapsa a 1-2 issues en vez de uno por ticker);
-    las excepciones reales pasan intactas con su fingerprint por defecto."""
+    las excepciones reales pasan intactas con su fingerprint por defecto.
+
+    Ruido de proveedor (auditoría 2026-10-19): los logs ERROR internos de
+    yfinance (delisted, Failed download, Period inválido) disparaban cientos
+    de issues y una alerta de Telegram por minuto durante el backfill. El
+    ruido de un proveedor externo no es autopsia de código: se descarta
+    devolviendo None (el SDK no envía el evento)."""
     logentry = event.get("logentry") or {}
     formatted = str(logentry.get("formatted") or logentry.get("message") or "")
+    values = (event.get("exception") or {}).get("values") or []
+    first_type = str(values[0].get("type") or "") if values else ""
+    if str(event.get("logger") or "").startswith("yfinance") or first_type.startswith("YF"):
+        return None
+    if logentry and any(
+        patron in formatted
+        for patron in ("possibly delisted", "Failed download", "Period 'max' is invalid")
+    ):
+        return None
     if "DATA_SCALE" in formatted:
         event["fingerprint"] = ["data-scale"]
     elif "DATA_CORRUPTED" in formatted or "MKT_CAP_CORRUPTED" in formatted:
         event["fingerprint"] = ["data-corrupted"]
     else:
-        values = (event.get("exception") or {}).get("values") or []
         if values and values[0].get("type") == "UpstreamError":
             event["fingerprint"] = ["dei-upstream"]
     return event

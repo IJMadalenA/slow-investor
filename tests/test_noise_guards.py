@@ -49,6 +49,72 @@ class TestBeforeSend:
         assert "fingerprint" not in event
 
 
+# --- before_send: ruido de proveedores se DESCARTA (auditoría 2026-10-19) -----
+# El backfill dispara cientos de logs ERROR internos de yfinance por hora:
+# cada uno se volvía un issue de GlitchTip y una alerta a Telegram cada minuto.
+# El ruido de proveedor no es autopsia de código: se descarta en el SDK.
+
+
+class TestProviderNoiseDropped:
+    def test_yfinance_delisted_dropped(self) -> None:
+        from config.settings.base import _before_send
+
+        assert (
+            _before_send(_log_event("['CTNKY']: possibly delisted; no timezone found"), {}) is None
+        )
+        assert _before_send(_log_event("$CTNKY: possibly delisted; no timezone found"), {}) is None
+
+    def test_yfinance_failed_download_dropped(self) -> None:
+        from config.settings.base import _before_send
+
+        assert _before_send(_log_event("\n1 Failed download: ['EMISR']: 404"), {}) is None
+
+    def test_yfinance_invalid_period_dropped(self) -> None:
+        from config.settings.base import _before_send
+
+        assert (
+            _before_send(_log_event("CELG-RI: Period 'max' is invalid, must be one of: 1d, 5d"), {})
+            is None
+        )
+
+    def test_yfinance_logger_dropped(self) -> None:
+        from config.settings.base import _before_send
+
+        event = {"logger": "yfinance", "logentry": {"formatted": "cualquier cosa"}}
+        assert _before_send(event, {}) is None
+
+    def test_yfinance_exception_dropped(self) -> None:
+        from config.settings.base import _before_send
+
+        event = {
+            "exception": {
+                "values": [{"type": "YFPricesMissingError", "value": "possibly delisted"}]
+            }
+        }
+        assert _before_send(event, {}) is None
+
+    def test_own_guards_survive(self) -> None:
+        """Las guardas propias (DATA_SCALE/DATA_CORRUPTED/UpstreamError) no son
+        ruido de proveedor: su fingerprinting sigue vivo."""
+        from config.settings.base import _before_send
+
+        event = _log_event("V: DATA_SCALE: statement shares 4.7e8 vs mercado 1.7e9")
+        assert _before_send(event, {}) is event
+
+    def test_real_exception_with_noise_word_in_value_survives(self) -> None:
+        """Un ValueError nuestro que MENCIONE un patrón no se descarta por
+        accidente: el filtro solo aplica a logentry y a excepciones de
+        tipos desconocidos de proveedor, no a errores de la casa."""
+        from config.settings.base import _before_send
+
+        event = {
+            "exception": {
+                "values": [{"type": "ValueError", "value": "Failed download de precios: bug"}]
+            }
+        }
+        assert _before_send(event, {}) is event
+
+
 # --- fetch_cached: fallo en frío 24h -----------------------------------------
 
 
