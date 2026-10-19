@@ -10,7 +10,9 @@ import pytest
 from django.utils import timezone
 
 from apps.filings.models import Company
+from apps.market.models import DailyPrice
 from apps.supply_chain.models import TribunalVerdict, VerdictOutcome
+from apps.supply_chain.services import outcomes as mod
 
 
 def _company(ticker: str = "FSTK") -> Company:
@@ -36,9 +38,140 @@ def _verdict(company: Company, verdict: str = "BUY", days_ago: int = 40) -> Trib
     return v
 
 
+def _price_series(company: Company, days_back: int = 45, base: float = 100.0) -> None:
+    """Serie OHLC relativa: hoy-N ... hoy, +1%/sesión (fechas RELATIVAS)."""
+    today = timezone.now().date()
+    rows = []
+    for i in range(days_back, -1, -1):
+        d = today - timedelta(days=i)
+        close = round(base * (1 + 0.01 * (days_back - i)), 4)
+        rows.append(
+            DailyPrice(
+                company=company,
+                trade_date=d,
+                open=close,
+                high=close,
+                low=close,
+                close=close,
+                volume=1000,
+            )
+        )
+    DailyPrice.objects.bulk_create(rows)
+
+
+def _seed_market(n: int = 3, days_back: int = 45) -> list[Company]:
+    """n empresas con precios: benchmark_return exige MIN_BENCHMARK_TICKERS=2."""
+    companies = [_company(f"MKT{i}") for i in range(n)]
+    for i, c in enumerate(companies):
+        _price_series(c, days_back=days_back, base=100.0 + i * 10)
+    return companies
+
+
 @pytest.mark.django_db
 def test_outcome_fast_fields_default() -> None:
     outcome = VerdictOutcome.objects.create(verdict=_verdict(_company()))
     assert outcome.fast_status == VerdictOutcome.FastStatus.PENDING
     assert outcome.fast_results == {}
     assert set(VerdictOutcome.FastStatus.values) == {"PENDING", "MATURED", "UNMEASURABLE"}
+
+
+@pytest.mark.django_db
+def test_fast_measure_matures_15d_with_prices() -> None:
+    _seed_market()
+    company = _company("M15D")
+    _price_series(company)
+    outcome = VerdictOutcome.objects.create(verdict=_verdict(company, days_ago=20))
+    today = timezone.now().date()
+
+    status = mod.measure_fast_track(outcome, today)
+
+    assert status == VerdictOutcome.FastStatus.MATURED
+    r15 = outcome.fast_results["15"]
+    assert r15["alpha_pct"] is not None
+    assert r15["final_price"] > r15["base_price"]
+    # el horizonte 30 aún no está vencido (veredicto hace 20 días)
+    assert "30" not in outcome.fast_results
+
+
+@pytest.mark.django_db
+def test_fast_measure_matured_without_benchmark() -> None:
+    """Universo de 1 empresa: benchmark None (min 2 tickers) — el retorno del
+    ticker se mide igual y el outcome MADURA con alpha None."""
+    company = _company("SOLO")
+    _price_series(company)
+    outcome = VerdictOutcome.objects.create(verdict=_verdict(company, days_ago=20))
+    status = mod.measure_fast_track(outcome, timezone.now().date())
+    assert status == VerdictOutcome.FastStatus.MATURED
+    assert outcome.fast_results["15"]["alpha_pct"] is None
+    assert outcome.fast_results["15"]["ticker_return_pct"] is not None
+
+
+@pytest.mark.django_db
+def test_fast_measure_pending_without_prices() -> None:
+    outcome = VerdictOutcome.objects.create(verdict=_verdict(_company("NOPR"), days_ago=20))
+    status = mod.measure_fast_track(outcome, timezone.now().date())
+    assert status == VerdictOutcome.FastStatus.PENDING
+    assert outcome.fast_results == {}
+
+
+@pytest.mark.django_db
+def test_fast_measure_unmeasurable_when_window_passed() -> None:
+    outcome = VerdictOutcome.objects.create(verdict=_verdict(_company("OLD1"), days_ago=120))
+    status = mod.measure_fast_track(outcome, timezone.now().date())
+    assert status == VerdictOutcome.FastStatus.UNMEASURABLE
+    assert all(v.get("unmeasurable") for v in outcome.fast_results.values())
+
+
+@pytest.mark.django_db
+def test_fast_measure_idempotent() -> None:
+    _seed_market()
+    company = _company("IDEM")
+    _price_series(company)
+    outcome = VerdictOutcome.objects.create(verdict=_verdict(company, days_ago=40))
+    today = timezone.now().date()
+
+    first = mod.measure_fast_track(outcome, today)
+    snapshot = {k: dict(v) for k, v in outcome.fast_results.items()}
+    second = mod.measure_fast_track(outcome, today)
+
+    assert first == second == VerdictOutcome.FastStatus.MATURED
+    assert outcome.fast_results == snapshot  # nada reescrito
+
+
+@pytest.mark.django_db
+def test_fast_measure_benchmark_cache_shared() -> None:
+    """El cache de benchmark entre outcomes de una corrida devuelve lo mismo
+    para la misma pareja de fechas (menos queries, mismo valor)."""
+    _seed_market()
+    cache: dict[tuple, float | None] = {}
+    company = _company("BMKC")
+    _price_series(company)
+    outcome = VerdictOutcome.objects.create(verdict=_verdict(company, days_ago=40))
+    mod.measure_fast_track(outcome, timezone.now().date(), benchmark_cache=cache)
+    assert cache  # el cache se pobló
+
+
+@pytest.mark.django_db
+def test_retro_score_command_idempotent(capsys) -> None:
+    """El comando corre dos veces → la MEDICIÓN no se reescribe (idempotente);
+    la telemetría es append-only (una fila SystemEvent por corrida)."""
+    from django.core.management import call_command
+
+    from apps.core.models import SystemEvent
+
+    _seed_market()
+    company = _company("RCMD")
+    _price_series(company)
+    oc = VerdictOutcome.objects.create(verdict=_verdict(company, days_ago=40))
+    VerdictOutcome.objects.create(verdict=_verdict(_company("RCNP"), days_ago=5))
+
+    call_command("retro_score_outcomes", verbosity=0)
+    oc.refresh_from_db()
+    snapshot = {k: dict(v) for k, v in oc.fast_results.items()}
+    call_command("retro_score_outcomes", verbosity=0)
+
+    assert SystemEvent.objects.filter(message__startswith="retro-score").count() == 2
+    oc.refresh_from_db()
+    assert oc.fast_results == snapshot  # la medición no se reescribe
+    out = capsys.readouterr().out
+    assert "1 maduras" in out  # RCMD (15/30d); RCNP sigue pendiente

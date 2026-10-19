@@ -153,6 +153,104 @@ def _measure_pending(outcome: VerdictOutcome, horizon_months: int, today: Any) -
     return "matured"
 
 
+FAST_HORIZONS = (15, 30, 60, 90)
+
+
+def _benchmark_cached(
+    cache: dict[tuple[Any, Any], float | None], start: Any, end: Any
+) -> float | None:
+    """benchmark_return con memo por (start, end) dentro de una corrida.
+
+    El equal-weight local cuesta dos barridos de DailyPrice por llamada: el
+    backfill de 1.2k outcomes x 4 horizontes exige compartir el resultado de
+    la misma pareja de fechas (los veredictos del mismo día la comparten).
+    """
+    key = (start, end)
+    if key not in cache:
+        cache[key] = benchmark_return(start, end)
+    return cache[key]
+
+
+def _fast_window(
+    outcome: VerdictOutcome, horizon: int, today: Any, benchmark_cache: dict[Any, Any]
+) -> dict[str, Any] | None:
+    """Medición de UN horizonte fast: dict medible, {"unmeasurable": True} si la
+    ventana pasó sin precio utilizable, o None si aún no vence."""
+    verdict = outcome.verdict
+    vdate = verdict.created_at.date()
+    end_target = vdate + timedelta(days=horizon)
+    if today < end_target:
+        # Anti-lookahead: la ventana de gracia ±45d de _nearest_close dejaba
+        # medir horizontes NO vencidos usando el precio de HOY como "final"
+        # (horizonte 60d de un veredicto de hace 20 días → final=hoy, basura).
+        return None
+    base = _nearest_close(verdict.company_id, vdate, back=BASE_LOOKBACK_DAYS, forward=WINDOW_DAYS)
+    if base is None:
+        if today > vdate + timedelta(days=WINDOW_DAYS):
+            return {"unmeasurable": True}
+        return None
+    final = _nearest_close(verdict.company_id, end_target, back=WINDOW_DAYS, forward=WINDOW_DAYS)
+    if final is None:
+        if today > end_target + timedelta(days=WINDOW_DAYS):
+            return {"unmeasurable": True}
+        return None
+    base_date, base_price = base
+    final_date, final_price = final
+    market = _benchmark_cached(benchmark_cache, base_date, final_date)
+    ticker_ret = (final_price - base_price) / base_price
+    return {
+        "base_date": str(base_date),
+        "base_price": base_price,
+        "final_date": str(final_date),
+        "final_price": final_price,
+        "ticker_return_pct": ticker_ret * 100,
+        "market_return_pct": (market * 100) if market is not None else None,
+        "alpha_pct": ((ticker_ret - market) * 100) if market is not None else None,
+    }
+
+
+def measure_fast_track(
+    outcome: VerdictOutcome,
+    today: Any,
+    *,
+    benchmark_cache: dict[Any, Any] | None = None,
+) -> str:
+    """Rellena fast_results con los horizontes vencidos y aún sin medir.
+
+    Idempotente: las claves ya presentes no se re-miden (el backfill y el
+    scoring diario pueden solaparse sin reescribir historia). fast_status:
+    MATURED si algún horizonte dio alpha; UNMEASURABLE si todos los horizontes
+    intentados resultaron inmedibles; PENDING mientras queden por vencer.
+    """
+    if benchmark_cache is None:
+        benchmark_cache = {}
+    results = dict(outcome.fast_results or {})
+    changed = False
+    for horizon in FAST_HORIZONS:
+        key = str(horizon)
+        if key in results:
+            continue
+        measured = _fast_window(outcome, horizon, today, benchmark_cache)
+        if measured is None:
+            continue
+        results[key] = measured
+        changed = True
+    if not changed:
+        return outcome.fast_status or VerdictOutcome.FastStatus.PENDING
+    outcome.fast_results = results
+    # MATURED con precio final medido — alpha puede ser None si el benchmark
+    # no tiene tickers suficientes (universo pequeño): el retorno del TICKER
+    # existe aunque el market no sea computable.
+    if any("final_price" in v for v in results.values()):
+        outcome.fast_status = VerdictOutcome.FastStatus.MATURED
+    elif all(v.get("unmeasurable") for v in results.values()):
+        outcome.fast_status = VerdictOutcome.FastStatus.UNMEASURABLE
+    else:
+        outcome.fast_status = VerdictOutcome.FastStatus.PENDING
+    outcome.save(update_fields=["fast_results", "fast_status", "updated_at"])
+    return outcome.fast_status
+
+
 def ensure_outcomes(horizon_months: int = DEFAULT_HORIZON_MONTHS) -> dict[str, Any]:
     """Crea outcomes faltantes y mide los vencidos. Nunca lanza por datos sucios.
 
@@ -181,12 +279,31 @@ def ensure_outcomes(horizon_months: int = DEFAULT_HORIZON_MONTHS) -> dict[str, A
             unmeasurable += 1
         else:
             still_pending += 1
+    # Fast-track (auditoría 2026-10-19): horizontes 15/30/60/90d medibles con
+    # el precio ya en DB. Retroactivo e idempotente; el cache de benchmark se
+    # comparte dentro de la corrida (los veredictos del mismo día comparten
+    # pareja de fechas).
+    fast_cache: dict[Any, Any] = {}
+    fast_matured = fast_unmeasurable = fast_pending = 0
+    for outcome in VerdictOutcome.objects.select_related("verdict", "verdict__company"):
+        st = measure_fast_track(outcome, today, benchmark_cache=fast_cache)
+        if st == VerdictOutcome.FastStatus.MATURED:
+            fast_matured += 1
+        elif st == VerdictOutcome.FastStatus.UNMEASURABLE:
+            fast_unmeasurable += 1
+        else:
+            fast_pending += 1
     return {
         "created": created,
         "measured": measured,
         "unmeasurable": unmeasurable,
         "pending": still_pending,
         "events": events,
+        "fast": {
+            "matured": fast_matured,
+            "unmeasurable": fast_unmeasurable,
+            "pending": fast_pending,
+        },
     }
 
 
