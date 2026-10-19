@@ -11,6 +11,7 @@ Idempotente por unique(verdict): re-corridas nunca duplican ni re-miden.
 
 from __future__ import annotations
 
+import logging
 import statistics
 from datetime import date, timedelta
 from typing import Any
@@ -21,6 +22,8 @@ from django.utils import timezone
 from apps.market.models import DailyPrice
 from apps.supply_chain.models import TribunalVerdict, VerdictOutcome
 from apps.supply_chain.services.tribunal import BUY_LEVELS, SELL_LEVELS
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_HORIZON_MONTHS = 6
 WINDOW_DAYS = 45
@@ -400,6 +403,15 @@ def run_daily_scoring(horizon_months: int = DEFAULT_HORIZON_MONTHS) -> dict[str,
     from apps.supply_chain.services.causal import causal_text, run_causal_backtest
 
     causal = run_causal_backtest()
+    # Autopsia diaria (auditoría 2026-10-19): re-clasifica cierres cuyas
+    # ventanas contrafactuales maduraron (SIN_DATOS → clase real). Best-effort.
+    autopsy: dict[str, Any] = {}
+    try:
+        from apps.tactics.services.autopsy import run_autopsies
+
+        autopsy = run_autopsies()
+    except Exception:
+        logger.exception("autopsia diaria falló (corrida preservada)")
     message = miss_alert_text(events) if events else ""
     causal_block = causal_text(causal)
     if causal_block:
@@ -409,6 +421,7 @@ def run_daily_scoring(horizon_months: int = DEFAULT_HORIZON_MONTHS) -> dict[str,
         "stats": stats,
         "events": events,
         "causal": causal,
+        "autopsy": autopsy,
         "message": message,
         "alerted": alerted,
     }

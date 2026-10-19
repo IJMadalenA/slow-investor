@@ -347,3 +347,23 @@ def test_benchmark_ignores_prices_beyond_freshness_even_inside_window() -> None:
     ret = mod.benchmark_return(start, end)
 
     assert ret == pytest.approx(0.15)  # mediana de 10% y 20%; la lejana fuera
+
+
+@pytest.mark.django_db
+def test_daily_scoring_runs_autopsy(monkeypatch) -> None:
+    """El cron diario re-clasifica autopsias (SIN_DATOS → clase al madurar)."""
+    calls: list[str] = []
+    monkeypatch.setattr(
+        "apps.tactics.services.autopsy.run_autopsies",
+        lambda: calls.append("autopsy") or {"autopsiadas": 0, "por_clase": {}},
+    )
+    monkeypatch.setattr(
+        "apps.supply_chain.services.causal.run_causal_backtest",
+        lambda: {"evaluated": 0},
+    )
+    monkeypatch.setattr("apps.core.services.alerts.send_telegram_alert", lambda text: True)
+
+    out = mod.run_daily_scoring()
+
+    assert calls == ["autopsy"]
+    assert "autopsy" in out
