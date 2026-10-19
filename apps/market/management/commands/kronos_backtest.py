@@ -83,12 +83,14 @@ class Command(BaseCommand):
                 if not future:
                     continue
                 last_close = float(bars_rows[-1].close)
+                # OHLC nulo en histórico: imputar a close (documentado) para
+                # no romper el contrato del engine (422 en 10 tickers).
                 bars = [
                     {
                         "timestamps": str(r.trade_date),
-                        "open": r.open,
-                        "high": r.high,
-                        "low": r.low,
+                        "open": r.open if r.open is not None else r.close,
+                        "high": r.high if r.high is not None else r.close,
+                        "low": r.low if r.low is not None else r.close,
                         "close": r.close,
                         "volume": r.volume or 0,
                     }
