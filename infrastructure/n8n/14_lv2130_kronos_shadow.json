@@ -1,0 +1,48 @@
+{
+  "name": "14 · L-V 21:30 · Kronos Shadow",
+  "nodes": [
+    {
+      "id": "171af83f-4c5a-44c2-826c-197063dd6d27",
+      "name": "Cron 21:30 L-V",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "triggerAtDay": [1, 2, 3, 4, 5],
+              "triggerAtHour": 21,
+              "triggerAtMinute": 30
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "31c1ecd5-f4a4-448b-80f9-1b8e4e8b0df0",
+      "name": "1 · Kronos shadow batch",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [224, 0],
+      "parameters": {
+        "method": "POST",
+        "url": "http://web:8000/api/v1/kronos/forecast-batch",
+        "options": { "timeout": 600000 }
+      },
+      "retryOnFail": true,
+      "maxTries": 4,
+      "waitBetweenTries": 5000
+    }
+  ],
+  "connections": {
+    "Cron 21:30 L-V": {
+      "main": [[{ "node": "1 · Kronos shadow batch", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "4akp3N42xDOWxbS2"
+  }
+}
