@@ -22,6 +22,10 @@ services:
     # stacks genéricos 8000/8080/8081): web 8600 · nlp 8601 · mcp 8602 ·
     # n8n 5681 (preexistente, fijo por OAuth). Los puertos
     # INTERNOS de container no cambian: n8n/workflows siguen en http://web:8000.
+    # IP estática en la red interna: tras un reboot del host, el DNS embebido
+    # de Docker respondió 127.0.53.53 (colisión ICANN) a las 2 primeras
+    # ventanas de cron. Con IP fija + extra_hosts en n8n, la resolución de
+    # "web" ya no depende del DNS embebido.
     build: .
     env_file:
       - path: .env
@@ -48,6 +52,9 @@ services:
     depends_on:
       db:
         condition: service_healthy
+    networks:
+      default:
+        ipv4_address: 172.24.0.250
     restart: always
     healthcheck:
       test:
@@ -161,6 +168,14 @@ services:
       N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
     ports:
       - "127.0.0.1:5681:5678"
+    # Pin anti-sinkhole: /etc/hosts gana al DNS embebido — tras reboot del
+    # host, "web" resolvía 127.0.53.53 (colisión ICANN) y los 2 primeros
+    # crons fallaban. Complementa depends_on (orden) con resolución estable.
+    extra_hosts:
+      - "web:172.24.0.250"
+    networks:
+      default:
+        ipv4_address: 172.24.0.251
     restart: always
     # D: no programar crons hasta que el backend esté realmente listo
     # (incidente 2026-09-28: n8n arrancó 4h antes que web → ECONNREFUSED).
@@ -231,6 +246,10 @@ services:
         condition: service_healthy
     # Grafana EMITE los webhooks de alerta hacia n8n (contact point n8n-relay):
     # misma red por defecto que n8n — sin esta red, "bad address".
+    # Pin anti-sinkhole simétrico al de n8n: el relay de alertas tampoco
+    # depende del DNS embebido tras un reboot.
+    extra_hosts:
+      - "n8n:172.24.0.251"
     restart: always
 
   searxng:
@@ -256,3 +275,12 @@ volumes:
   grafana_data:
     external: true
     name: slow-investor-observability_grafana_data
+
+# Subred explícita: permite fijar las IPs de web/n8n (anti-sinkhole DNS
+# tras reboot del host). Debe coincidir con la subred ya existente del
+# default de compose para que la red NO se recree.
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.24.0.0/16
