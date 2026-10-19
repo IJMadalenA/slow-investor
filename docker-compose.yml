@@ -9,7 +9,7 @@ services:
       - db_data:/var/lib/postgresql/data
     # 5433: host 5432 ocupado; solo para pytest/migrate host-side
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
     restart: always
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U slow_investor -d slow_investor"]
@@ -37,7 +37,7 @@ services:
       OPENBB_TIINGO_TOKEN: "${OPENBB_TIINGO_TOKEN:-}"
       OPENBB_ALPHA_VANTAGE_API_KEY: "${OPENBB_ALPHA_VANTAGE_API_KEY:-}"
     ports:
-      - "8600:8000"
+      - "127.0.0.1:8600:8000"
     volumes:
       - ./config:/app/config
       - ./apps:/app/apps
@@ -74,7 +74,7 @@ services:
       OPENBB_TIINGO_TOKEN: "${OPENBB_TIINGO_TOKEN:-}"
       OPENBB_ALPHA_VANTAGE_API_KEY: "${OPENBB_ALPHA_VANTAGE_API_KEY:-}"
     ports:
-      - "8602:8002"
+      - "127.0.0.1:8602:8002"
     restart: always
     volumes:
       - ./config:/app/config
@@ -95,7 +95,7 @@ services:
     volumes:
       - nlp_models:/models
     ports:
-      - "8601:8001"
+      - "127.0.0.1:8601:8001"
     deploy:
       resources:
         reservations:
@@ -160,8 +160,14 @@ services:
       # Permite expresiones $env (X-API-Key del POST Radar en workflow 05)
       N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
     ports:
-      - "5681:5678"
+      - "127.0.0.1:5681:5678"
     restart: always
+    # D: no programar crons hasta que el backend esté realmente listo
+    # (incidente 2026-09-28: n8n arrancó 4h antes que web → ECONNREFUSED).
+    # web trae healthcheck contra /health (que ahora valida la DB).
+    depends_on:
+      web:
+        condition: service_healthy
     volumes:
       - n8n_data:/home/node/.n8n
     healthcheck:
@@ -213,7 +219,7 @@ services:
       GF_SECURITY_ADMIN_PASSWORD: admin
       GF_USERS_ALLOW_SIGN_UP: "false"
     ports:
-      - "3002:3000"
+      - "127.0.0.1:3002:3000"
     volumes:
       - grafana_data:/var/lib/grafana
       - ./infrastructure/observability/grafana-datasources.yml:/etc/grafana/provisioning/datasources/datasources.yml:ro

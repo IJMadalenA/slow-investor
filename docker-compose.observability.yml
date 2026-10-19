@@ -12,7 +12,7 @@ services:
     container_name: uptime-kuma
     restart: unless-stopped
     ports:
-      - "3001:3001"
+      - "127.0.0.1:3001:3001"
     volumes:
       - uptime-kuma-data:/app/data
     networks:
@@ -69,7 +69,7 @@ services:
       # host no puede alcanzar authorize/token.
       GLITCHTIP_DOMAIN: "http://localhost:8604"
     ports:
-      - "8604:8000"
+      - "127.0.0.1:8604:8000"
     restart: unless-stopped
     depends_on:
       glitchtip-db:
@@ -102,68 +102,11 @@ services:
 
   # --- Fase 3: Stack PLG (Loki + Promtail + Grafana) ------------------------
   # MIGRADO al docker-compose.yml principal (2026-09-02): un solo
-  # `docker compose up -d` levanta todo el sistema. NO levantar estos
-  # servicios aquí — conflicto de puerto 3002 con el proyecto principal.
-  # Volúmenes compartidos como external (slow-investor-observability_*).
-  loki:
-    image: grafana/loki:3.4
-    command: -config.file=/etc/loki/loki-config.yml
-    volumes:
-      - ./infrastructure/observability/loki-config.yml:/etc/loki/loki-config.yml:ro
-      - loki_data:/loki
-    restart: unless-stopped
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:3100/ready >/dev/null 2>&1 || exit 1"]
-      interval: 15s
-      timeout: 5s
-      retries: 10
-      start_period: 20s
-    networks:
-      - observability_network
-
-  promtail:
-    image: grafana/promtail:latest
-    command: -config.file=/etc/promtail/promtail-config.yml
-    volumes:
-      - ./infrastructure/observability/promtail-config.yml:/etc/promtail/promtail-config.yml:ro
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-      - /var/lib/docker/containers:/var/lib/docker/containers:ro
-    restart: unless-stopped
-    depends_on:
-      loki:
-        condition: service_healthy
-    # Grafana EMITE los webhooks de alerta hacia n8n (contact point n8n-relay):
-    # sin esta red, "bad address" y el Telegram nunca sale.
-    networks:
-      - observability_network
-      - slow_investor_default
-
-  grafana:
-    # Pin exacto: el provisioning (dashboards + alerting) se valida contra
-    # esta versión — evitar sorpresas con :latest.
-    image: grafana/grafana:13.2.0
-    environment:
-      GF_SECURITY_ADMIN_USER: admin
-      # First login: Grafana obliga a cambiarla (admin/admin por defecto)
-      GF_SECURITY_ADMIN_PASSWORD: admin
-      GF_USERS_ALLOW_SIGN_UP: "false"
-    ports:
-      - "3002:3000"
-    volumes:
-      - grafana_data:/var/lib/grafana
-      - ./infrastructure/observability/grafana-datasources.yml:/etc/grafana/provisioning/datasources/datasources.yml:ro
-      - ./infrastructure/observability/grafana-dashboards-provider.yml:/etc/grafana/provisioning/dashboards/provider.yml:ro
-      - ./infrastructure/observability/dashboards:/etc/grafana/provisioning/dashboards/dashboards:ro
-      - ./infrastructure/observability/grafana-alerting.yml:/etc/grafana/provisioning/alerting/alerting.yml:ro
-    restart: unless-stopped
-    depends_on:
-      loki:
-        condition: service_healthy
-    # Grafana EMITE los webhooks de alerta hacia n8n (contact point n8n-relay):
-    # sin esta red, "bad address" y el Telegram nunca sale.
-    networks:
-      - observability_network
-      - slow_investor_default
+  # `docker compose up -d` levanta todo el sistema. Las secciones muertas se
+  # borraron (2026-09-08): quedar aquí hacía que `up -d` las levantara
+  # duplicadas y el grafana chocab por 3002 con el proyecto principal.
+  # Volúmenes compartidos como external (slow-investor-observability_*) —
+  # declarados abajo, los servicios viven en el compose principal.
 
 networks:
   # Red real generada por docker-compose.yml (proyecto slow_investor).
