@@ -20,7 +20,13 @@ class DailyPrice(TimeStampedUUIDModel):
                 fields=["company", "trade_date"], name="uniq_price_company_date"
             )
         ]
-        indexes = [models.Index(fields=["company", "trade_date"])]
+        indexes = [
+            models.Index(fields=["company", "trade_date"]),
+            # benchmark_return equal-weight filtra por fecha SIN company: sin
+            # este índice cada pareja (base, final) es un seq scan de ~1M filas
+            # (auditoría 2026-10-19: el backfill tardaba 10-60 min).
+            models.Index(fields=["trade_date"]),
+        ]
 
     def __str__(self) -> str:
         return f"{self.company.ticker} {self.trade_date}"

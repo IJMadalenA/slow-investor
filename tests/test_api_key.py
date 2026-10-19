@@ -2,7 +2,7 @@ from django.test import override_settings
 
 
 @override_settings(API_KEY="secret-key")
-def test_requires_api_key_for_protected_paths(client):
+def test_requires_api_key_for_protected_paths(client, db):
     assert client.get("/health").status_code == 200
     assert client.get("/other").status_code == 401
 

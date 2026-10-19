@@ -42,15 +42,15 @@
 
     <div class="diag-kpis">
         <div class="diag-kpi">
-            <div class="v">{{ fast.hit_rate_pct|default:"—" }}%</div>
-            <div class="k">Fast hit-rate (15/30d)</div>
+            <div class="v">{{ fast.hit_rate_pct|default_if_none:"—" }}%</div>
+            <div class="k">Fast hit-rate (horizonte más corto medido)</div>
         </div>
         <div class="diag-kpi">
             <div class="v">{{ fast.n }}</div>
             <div class="k">Veredictos medidos fast</div>
         </div>
         <div class="diag-kpi">
-            <div class="v">{{ fast.median_alpha_pct|default:"—" }}%</div>
+            <div class="v">{{ fast.median_alpha_pct|default_if_none:"—" }}%</div>
             <div class="k">Alpha mediano fast</div>
         </div>
         <div class="diag-kpi">
@@ -69,8 +69,8 @@
                         <td>{{ nivel }}</td>
                         <td>{{ b.n }}</td>
                         <td>{{ b.hits }}</td>
-                        <td class="{% if b.hit_rate_pct and b.hit_rate_pct >= 50 %}pos{% elif b.hit_rate_pct %}neg{% else %}dim{% endif %}">{{ b.hit_rate_pct|default:"—" }}%</td>
-                        <td class="{% if b.median_alpha_pct and b.median_alpha_pct > 0 %}pos{% elif b.median_alpha_pct %}neg{% else %}dim{% endif %}">{{ b.median_alpha_pct|default:"—" }}%</td>
+                        <td class="{% if b.hit_rate_pct != None and b.hit_rate_pct >= 50 %}pos{% elif b.hit_rate_pct != None %}neg{% else %}dim{% endif %}">{{ b.hit_rate_pct|default:"—" }}%</td>
+                        <td class="{% if b.median_alpha_pct != None and b.median_alpha_pct > 0 %}pos{% elif b.median_alpha_pct != None %}neg{% else %}dim{% endif %}">{{ b.median_alpha_pct|default:"—" }}%</td>
                     </tr>
                 {% empty %}
                     <tr><td colspan="5" class="dim">Sin outcomes fast medidos — corre retro_score_outcomes</td></tr>
@@ -86,8 +86,8 @@
                         <td>{{ src }}</td>
                         <td>{{ b.n }}</td>
                         <td>{{ b.hits }}</td>
-                        <td class="{% if b.hit_rate_pct and b.hit_rate_pct >= 50 %}pos{% elif b.hit_rate_pct %}neg{% else %}dim{% endif %}">{{ b.hit_rate_pct|default:"—" }}%</td>
-                        <td class="{% if b.median_alpha_pct and b.median_alpha_pct > 0 %}pos{% elif b.median_alpha_pct %}neg{% else %}dim{% endif %}">{{ b.median_alpha_pct|default:"—" }}%</td>
+                        <td class="{% if b.hit_rate_pct != None and b.hit_rate_pct >= 50 %}pos{% elif b.hit_rate_pct != None %}neg{% else %}dim{% endif %}">{{ b.hit_rate_pct|default:"—" }}%</td>
+                        <td class="{% if b.median_alpha_pct != None and b.median_alpha_pct > 0 %}pos{% elif b.median_alpha_pct != None %}neg{% else %}dim{% endif %}">{{ b.median_alpha_pct|default:"—" }}%</td>
                     </tr>
                 {% empty %}
                     <tr><td colspan="5" class="dim">Sin datos</td></tr>
@@ -104,8 +104,8 @@
                 <tr>
                     <td>{{ a.ticker }}</td>
                     <td>{{ a.exit_kind }}</td>
-                    <td class="neg">{{ a.mae_pct }}%</td>
-                    <td class="pos">+{{ a.mfe_pct }}%</td>
+                    <td class="neg">{{ a.mae_pct }}</td>
+                    <td>{{ a.mfe_pct }}</td>
                     <td>{{ a.class10 }}</td>
                     <td>{{ a.class20 }}</td>
                 </tr>

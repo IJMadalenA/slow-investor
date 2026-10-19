@@ -69,11 +69,15 @@ def classify_autopsy(position: Any) -> TradeAutopsy:
     exit_date = (
         bp.oco_resolved_at.date() if bp and bp.oco_resolved_at else position.updated_at.date()
     )
-    travelled = DailyPrice.objects.filter(
-        company=company,
-        trade_date__range=(position.entry_date, exit_date),
-        close__isnull=False,
-    ).order_by("trade_date")
+    travelled = (
+        DailyPrice.objects.filter(
+            company=company,
+            trade_date__range=(position.entry_date, exit_date),
+            close__isnull=False,
+        ).order_by("trade_date")
+        if bp is not None
+        else DailyPrice.objects.none()
+    )
     mae = mfe = None
     lows: list[float] = []
     highs: list[float] = []
@@ -95,16 +99,27 @@ def classify_autopsy(position: Any) -> TradeAutopsy:
             .exclude(close=None)
             .order_by("trade_date")[: max(WINDOWS)]
         )
-        for w in WINDOWS:
-            windows[str(w)] = _classify_after_touch(
-                after[:w], entry, float(bp.tp_price), stop_pct, sl_price
-            )
-        first = windows.get("10", {}).get("class")
-        if first and first != TradeAutopsy.Classification.SIN_DATOS:
-            classification = first
+        # Guard anti-freeze (auditoría): con menos sesiones que la ventana mayor
+        # la clasificación sería PREMATURA y get_or_create la congelaría para
+        # siempre. SIN_DATOS hasta que madure; run_autopsies re-procesa.
+        if len(after) < max(WINDOWS):
+            classification = TradeAutopsy.Classification.SIN_DATOS
         else:
-            classification = windows.get("20", {}).get("class", classification)
-    autopsy, _created = TradeAutopsy.objects.get_or_create(
+            for w in WINDOWS:
+                windows[str(w)] = _classify_after_touch(
+                    after[:w], entry, float(bp.tp_price), stop_pct, sl_price
+                )
+            # Jerarquía entre ventanas (auditoría): el hit de CUALQUIER ventana
+            # es definitivo (stop_estrecho); el "correcto" sólo es visible en
+            # la ventana LARGA (la caída 2x tarda); tesis_rota es el resto.
+            classes = [windows[str(w)].get("class") for w in WINDOWS]
+            if TradeAutopsy.Classification.STOP_ESTRECHO in classes:
+                classification = TradeAutopsy.Classification.STOP_ESTRECHO
+            elif TradeAutopsy.Classification.CORRECTO in classes:
+                classification = TradeAutopsy.Classification.CORRECTO
+            else:
+                classification = TradeAutopsy.Classification.TESIS_ROTA
+    autopsy, _created = TradeAutopsy.objects.update_or_create(
         position=position,
         defaults={
             "company": company,
@@ -121,13 +136,18 @@ def classify_autopsy(position: Any) -> TradeAutopsy:
 
 def run_autopsies() -> dict[str, Any]:
     """Autopsia de todos los CLOSED sin autopsia (idempotente)."""
+    from django.db.models import Q
+
     from apps.portfolio.models import Position
 
     counts: dict[str, int] = {}
     closed = Position.objects.filter(status=Position.Status.CLOSED).select_related("company")
-    for position in closed:
-        if TradeAutopsy.objects.filter(position=position).exists():
-            continue
+    # SIN_DATOS se re-procesa: la ventana contrafactual madura con el tiempo
+    # (auditoría: el freeze prematuro congelaba un diagnóstico incompleto).
+    pending = closed.filter(
+        Q(autopsy__isnull=True) | Q(autopsy__classification=TradeAutopsy.Classification.SIN_DATOS)
+    )
+    for position in pending:
         autopsy = classify_autopsy(position)
         counts[autopsy.classification] = counts.get(autopsy.classification, 0) + 1
     return {"autopsiadas": sum(counts.values()), "por_clase": counts}
@@ -142,8 +162,8 @@ def autopsy_rows_for_admin() -> list[dict[str, Any]]:
             {
                 "ticker": a.company.ticker,
                 "exit_kind": a.exit_kind or "—",
-                "mae_pct": round(a.mae_pct, 1) if a.mae_pct is not None else "—",
-                "mfe_pct": round(a.mfe_pct, 1) if a.mfe_pct is not None else "—",
+                "mae_pct": (f"{a.mae_pct:+.1f}") if a.mae_pct is not None else "—",
+                "mfe_pct": (f"{a.mfe_pct:+.1f}") if a.mfe_pct is not None else "—",
                 "class10": windows.get("10", {}).get("class", "—"),
                 "class20": windows.get("20", {}).get("class", "—"),
             }

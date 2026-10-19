@@ -74,8 +74,13 @@ def benchmark_return(start: Any, end: Any) -> float | None:
         .values("company_id", "trade_date", "close")
         .order_by("company_id", "trade_date")
     )
-    for row in qs:  # ordenado por fecha: el último visto por empresa es el más cercano a start
-        starts[row["company_id"]] = (row["trade_date"], float(row["close"]))
+    for row in qs:
+        # El MÁS CERCANO a start (bug hallado por auditoría: la sobrescritura
+        # dejaba el ÚLTIMO precio de la ventana — en horizontes cortos el
+        # benchmark quedaba invertido y el alpha, corrupto).
+        cur = starts.get(row["company_id"])
+        if cur is None or abs((row["trade_date"] - start).days) < abs((cur[0] - start).days):
+            starts[row["company_id"]] = (row["trade_date"], float(row["close"]))
     lo2, hi2 = end - timedelta(days=WINDOW_DAYS), end + timedelta(days=WINDOW_DAYS)
     ends_by_company: dict[int, list[tuple[Any, float]]] = {}
     qs2 = (
@@ -172,30 +177,40 @@ def _benchmark_cached(
 
 
 def _fast_window(
-    outcome: VerdictOutcome, horizon: int, today: Any, benchmark_cache: dict[Any, Any]
+    outcome: VerdictOutcome,
+    horizon: int,
+    today: Any,
+    benchmark_cache: dict[Any, Any],
+    base: tuple[Any, float] | None,
 ) -> dict[str, Any] | None:
     """Medición de UN horizonte fast: dict medible, {"unmeasurable": True} si la
-    ventana pasó sin precio utilizable, o None si aún no vence."""
+    ventana pasó sin precio utilizable, o None si aún no vence.
+
+    base se resuelve UNA vez por outcome fuera del loop de horizontes (el
+    backfill ahorra 3 queries repetidas por outcome). La tolerancia del final
+    es proporcional al horizonte: ±45d en uno de 15d medía basura."""
     verdict = outcome.verdict
     vdate = verdict.created_at.date()
     end_target = vdate + timedelta(days=horizon)
     if today < end_target:
-        # Anti-lookahead: la ventana de gracia ±45d de _nearest_close dejaba
-        # medir horizontes NO vencidos usando el precio de HOY como "final"
-        # (horizonte 60d de un veredicto de hace 20 días → final=hoy, basura).
+        # Anti-lookahead: la ventana de gracia de _nearest_close dejaba medir
+        # horizontes NO vencidos usando el precio de HOY como "final".
         return None
-    base = _nearest_close(verdict.company_id, vdate, back=BASE_LOOKBACK_DAYS, forward=WINDOW_DAYS)
     if base is None:
         if today > vdate + timedelta(days=WINDOW_DAYS):
             return {"unmeasurable": True}
         return None
-    final = _nearest_close(verdict.company_id, end_target, back=WINDOW_DAYS, forward=WINDOW_DAYS)
+    tol_days = max(5, horizon // 3)
+    final = _nearest_close(verdict.company_id, end_target, back=tol_days, forward=tol_days)
     if final is None:
-        if today > end_target + timedelta(days=WINDOW_DAYS):
+        if today > end_target + timedelta(days=tol_days):
             return {"unmeasurable": True}
         return None
     base_date, base_price = base
     final_date, final_price = final
+    if final_date <= base_date:
+        # Un único precio sirviendo de base y final → retorno 0 ficticio.
+        return {"unmeasurable": True}
     market = _benchmark_cached(benchmark_cache, base_date, final_date)
     ticker_ret = (final_price - base_price) / base_price
     return {
@@ -226,11 +241,14 @@ def measure_fast_track(
         benchmark_cache = {}
     results = dict(outcome.fast_results or {})
     changed = False
+    verdict = outcome.verdict
+    vdate = verdict.created_at.date()
+    base = _nearest_close(verdict.company_id, vdate, back=BASE_LOOKBACK_DAYS, forward=WINDOW_DAYS)
     for horizon in FAST_HORIZONS:
         key = str(horizon)
         if key in results:
             continue
-        measured = _fast_window(outcome, horizon, today, benchmark_cache)
+        measured = _fast_window(outcome, horizon, today, benchmark_cache, base)
         if measured is None:
             continue
         results[key] = measured
@@ -240,10 +258,11 @@ def measure_fast_track(
     outcome.fast_results = results
     # MATURED con precio final medido — alpha puede ser None si el benchmark
     # no tiene tickers suficientes (universo pequeño): el retorno del TICKER
-    # existe aunque el market no sea computable.
-    if any("final_price" in v for v in results.values()):
+    # existe aunque el market no sea computable. Guard contra JSON basura
+    # (un valor no-dict no debe tumbar la corrida entera).
+    if any(isinstance(v, dict) and "final_price" in v for v in results.values()):
         outcome.fast_status = VerdictOutcome.FastStatus.MATURED
-    elif all(v.get("unmeasurable") for v in results.values()):
+    elif all(isinstance(v, dict) and v.get("unmeasurable") for v in results.values()):
         outcome.fast_status = VerdictOutcome.FastStatus.UNMEASURABLE
     else:
         outcome.fast_status = VerdictOutcome.FastStatus.PENDING
@@ -459,10 +478,15 @@ def _fast_scorecard() -> dict[str, Any]:
 
 
 def _fast_alpha(outcome: VerdictOutcome) -> float | None:
-    """Alpha del horizonte fast más corto medido (15 antes que 30, etc.)."""
+    """Alpha del horizonte fast más corto medido (15 antes que 30, etc.).
+
+    Tolerante a JSON basura: una clave no-dict se salta, no tumba."""
     results = outcome.fast_results or {}
-    for horizon in sorted(results, key=lambda k: int(k)):
-        alpha = results[horizon].get("alpha_pct")
+    for horizon in sorted((k for k in results if str(k).isdigit()), key=lambda k: int(k)):
+        entry = results[horizon]
+        if not isinstance(entry, dict):
+            continue
+        alpha = entry.get("alpha_pct")
         if alpha is not None:
             return float(alpha)
     return None

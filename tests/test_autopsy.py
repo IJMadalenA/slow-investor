@@ -101,7 +101,29 @@ def test_autopsy_stop_estrecho() -> None:
     _series(company, [98.0, 95.0], start_days_ago=21)  # incluye el día del toque (hace 20d)
     _series(
         company,
-        [94.0, 105.0, 112.0, 113.0, 114.0, 115.0, 116.0, 117.0, 118.0, 119.0, 120.0],
+        [
+            94.0,
+            105.0,
+            112.0,
+            113.0,
+            114.0,
+            115.0,
+            116.0,
+            117.0,
+            118.0,
+            119.0,
+            120.0,
+            121.0,
+            122.0,
+            123.0,
+            124.0,
+            125.0,
+            126.0,
+            127.0,
+            128.0,
+            129.0,
+            130.0,
+        ],
         start_days_ago=19,
     )
     pos = _closed_position(company, days_ago=30)
@@ -124,7 +146,29 @@ def test_autopsy_correcto_evito_peor() -> None:
     # tras el toque: cae hasta 84 (< SL 95 x 0.90 = 85.5 → 2x stop distance)
     _series(
         company,
-        [94.0, 90.0, 86.0, 84.0, 83.0, 82.0, 81.0, 80.0, 79.0, 78.0, 77.0],
+        [
+            94.0,
+            90.0,
+            86.0,
+            84.0,
+            83.0,
+            82.0,
+            81.0,
+            80.0,
+            79.0,
+            78.0,
+            77.0,
+            76.0,
+            75.0,
+            74.0,
+            73.0,
+            72.0,
+            71.0,
+            70.0,
+            69.0,
+            68.0,
+            67.0,
+        ],
         start_days_ago=19,
     )
     pos = _closed_position(company, days_ago=30)
@@ -142,7 +186,29 @@ def test_autopsy_tesis_rota() -> None:
     _series(company, [98.0, 95.0], start_days_ago=21)
     _series(
         company,
-        [94.0, 93.0, 92.5, 92.0, 91.5, 91.0, 90.8, 90.6, 90.4, 90.2, 90.0],
+        [
+            94.0,
+            93.0,
+            92.5,
+            92.0,
+            91.5,
+            91.0,
+            90.8,
+            90.6,
+            90.4,
+            90.2,
+            90.0,
+            89.9,
+            89.8,
+            89.7,
+            89.6,
+            89.5,
+            89.4,
+            89.3,
+            89.2,
+            89.1,
+            89.0,
+        ],
         start_days_ago=19,
     )
     pos = _closed_position(company, days_ago=30)
@@ -176,12 +242,97 @@ def test_autopsy_without_blueprint() -> None:
 
 
 @pytest.mark.django_db
+def test_autopsy_partial_window_frozen_then_reclassified() -> None:
+    """Auditoría: un SL cerrado hace 2 días tiene <20 sesiones post-toque —
+    la clasificación sería prematura y el freeze la congelaría. Debe quedar
+    SIN_DATOS y RE-CLASIFICARSE cuando la ventana madure."""
+    company = _company("AUP1")
+    _series(company, [98.0, 95.0], start_days_ago=21)
+    _series(company, [94.0, 93.0], start_days_ago=19)  # solo 2 sesiones tras el toque
+    pos = _closed_position(company, days_ago=30)
+    _sl_blueprint(pos)
+
+    first = mod.classify_autopsy(pos)
+    assert first.classification == TradeAutopsy.Classification.SIN_DATOS
+    assert first.windows == {}
+
+    # madura la ventana: llegan las 20 sesiones (precio que cae → correcto)
+    _series(
+        company,
+        [
+            92.5,
+            92.0,
+            91.5,
+            91.0,
+            90.8,
+            90.6,
+            90.4,
+            90.2,
+            90.0,
+            89.5,
+            89.0,
+            88.5,
+            88.0,
+            87.5,
+            87.0,
+            86.5,
+            86.0,
+            85.0,
+        ],
+        start_days_ago=17,
+    )
+    stats = mod.run_autopsies()  # re-procesa SIN_DATOS
+
+    first.refresh_from_db()
+    assert first.classification == TradeAutopsy.Classification.CORRECTO
+    assert stats["autopsiadas"] == 1
+
+
+@pytest.mark.django_db
+def test_autopsy_without_blueprint_keeps_mae_null() -> None:
+    """Auditoría: Position inyectada manualmente — updated_at NO es la fecha de
+    cierre; calcular MAE/MFE sobre esa ventana inventa números. SIN_BLUEPRINT
+    deja mae/mfe en NULL."""
+    company = _company("AUP2")
+    _series(company, [98.0, 95.0, 94.0], start_days_ago=30)
+    pos = _closed_position(company, days_ago=30)
+
+    autopsy = mod.classify_autopsy(pos)
+
+    assert autopsy.classification == TradeAutopsy.Classification.SIN_BLUEPRINT
+    assert autopsy.mae_pct is None
+    assert autopsy.mfe_pct is None
+
+
+@pytest.mark.django_db
 def test_autopsy_idempotent() -> None:
     company = _company("AUT5")
     _series(company, [98.0, 95.0], start_days_ago=21)
     _series(
         company,
-        [94.0, 93.0, 92.5, 92.0, 91.5, 91.0, 90.8, 90.6, 90.4, 90.2, 90.0],
+        [
+            94.0,
+            93.0,
+            92.5,
+            92.0,
+            91.5,
+            91.0,
+            90.8,
+            90.6,
+            90.4,
+            90.2,
+            90.0,
+            89.9,
+            89.8,
+            89.7,
+            89.6,
+            89.5,
+            89.4,
+            89.3,
+            89.2,
+            89.1,
+            89.0,
+        ],
         start_days_ago=19,
     )
     pos = _closed_position(company, days_ago=30)
@@ -203,7 +354,29 @@ def test_autopsy_command_idempotent(capsys) -> None:
     _series(company, [98.0, 95.0], start_days_ago=21)
     _series(
         company,
-        [94.0, 93.0, 92.5, 92.0, 91.5, 91.0, 90.8, 90.6, 90.4, 90.2, 90.0],
+        [
+            94.0,
+            93.0,
+            92.5,
+            92.0,
+            91.5,
+            91.0,
+            90.8,
+            90.6,
+            90.4,
+            90.2,
+            90.0,
+            89.9,
+            89.8,
+            89.7,
+            89.6,
+            89.5,
+            89.4,
+            89.3,
+            89.2,
+            89.1,
+            89.0,
+        ],
         start_days_ago=19,
     )
     pos = _closed_position(company, days_ago=30)

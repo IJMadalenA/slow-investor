@@ -186,6 +186,78 @@ def test_diagnostico_view_renders(admin_user) -> None:
 
 
 @pytest.mark.django_db
+def test_benchmark_takes_nearest_not_last() -> None:
+    """Auditoría: benchmark_return elegía el ÚLTIMO precio de la ventana (el
+    más cercano a start+45), no el más cercano a start — el alpha quedaba
+    invertido en horizontes cortos."""
+    # empresa A: precio 100 cinco días ANTES de start y 200 cinco días DESPUÉS
+    a = _company("BMKA")
+    today = timezone.now().date()
+    rows = []
+    for offset, close in ((-5, 100.0), (5, 200.0)):
+        d = today + timedelta(days=offset)
+        rows.append(
+            DailyPrice(
+                company=a, trade_date=d, open=close, high=close, low=close, close=close, volume=1000
+            )
+        )
+    # empresa B: precio constante 100 en ambos extremos
+    b = _company("BMKB")
+    for offset in (-5, 5):
+        d = today + timedelta(days=offset)
+        rows.append(
+            DailyPrice(
+                company=b, trade_date=d, open=100.0, high=100.0, low=100.0, close=100.0, volume=1000
+            )
+        )
+    DailyPrice.objects.bulk_create(rows)
+
+    ret = mod.benchmark_return(today, today + timedelta(days=1))
+
+    assert ret is not None
+    # con el precio CERCANO (100 y 200 para A): mediana {+100%, 0%} = +50%.
+    # con el bug (último precio): A mediría 200→100 = -50% → mediana -25%.
+    assert ret > 0.25
+
+
+@pytest.mark.django_db
+def test_fast_single_price_is_unmeasurable_not_zero() -> None:
+    """Un único precio usable sirve de base Y final → retorno 0% ficticio.
+    Debe grabar unmeasurable, no una fila basura MATURED para siempre."""
+    """Escenario real del guard: veredicto 30d atrás, único precio en -15d —
+    base lo alcanza (back 90d) y el final del horizonte 15d cae en la MISMA
+    fila → retorno 0% ficticio. Debe grabar unmeasurable."""
+    company = _company("ONEP")
+    today = timezone.now().date()
+    d = today - timedelta(days=15)
+    DailyPrice.objects.create(
+        company=company, trade_date=d, open=100.0, high=100.0, low=100.0, close=100.0, volume=1000
+    )
+    outcome = VerdictOutcome.objects.create(verdict=_verdict(company, days_ago=30))
+
+    status = mod.measure_fast_track(outcome, today)
+
+    assert outcome.fast_results["15"].get("unmeasurable") is True
+    assert status in (VerdictOutcome.FastStatus.PENDING, VerdictOutcome.FastStatus.UNMEASURABLE)
+
+
+@pytest.mark.django_db
+def test_fast_survives_garbage_json() -> None:
+    """fast_results con un valor no-dict no tumba la corrida (backfill a mitad)."""
+    company = _company("GARB")
+    _seed_market()
+    _price_series(company)
+    outcome = VerdictOutcome.objects.create(verdict=_verdict(company, days_ago=40))
+    VerdictOutcome.objects.filter(id=outcome.id).update(fast_results={"15": "basura"})
+    outcome.refresh_from_db()
+
+    status = mod.measure_fast_track(outcome, timezone.now().date())
+
+    assert status == VerdictOutcome.FastStatus.MATURED  # los demás horizontes miden
+    assert mod._fast_alpha(outcome) is not None
+
+
+@pytest.mark.django_db
 def test_retro_score_command_idempotent(capsys) -> None:
     """El comando corre dos veces → la MEDICIÓN no se reescribe (idempotente);
     la telemetría es append-only (una fila SystemEvent por corrida)."""
