@@ -68,7 +68,8 @@ class Command(BaseCommand):
             if len(valid) < pred_len + 1:
                 skipped += 1
                 continue
-            lo_idx = valid[0]
+            # primera ancla con contexto mínimo válido (evita 422)
+            lo_idx = max(valid[0], MIN_KRONOS_BARS - 1)
             hi_idx = len(rows) - pred_len - 1
             span = max(0, hi_idx - lo_idx)
             raw = (
