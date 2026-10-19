@@ -22,19 +22,28 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser: Any) -> None:
         parser.add_argument("--years", type=int, default=3)
-        parser.add_argument("--cap", type=int, default=300, help="máximo de empresas")
+        parser.add_argument("--cap", type=int, default=3000, help="máximo de empresas")
+        parser.add_argument("--min-bars", type=int, default=400)
 
     def handle(self, *args: Any, **options: Any) -> None:
+        from django.db.models import Count
+
         years = max(1, int(options["years"]))
         cap = max(1, int(options["cap"]))
+        min_bars = max(1, int(options["min_bars"]))
         start = date.today() - timedelta(days=365 * years + 5)
+        # TARGETING por déficit (auditoría): las empresas con historia corta son
+        # las que el sweep evaluó una vez y jamás refrescó — ordenar por
+        # updated_at las ignoraba para siempre.
         companies = (
             Company.objects.exclude(ticker="")
-            .order_by("-updated_at")
-            .values_list("ticker", flat=True)[:cap]
+            .annotate(bars=Count("daily_prices"))
+            .filter(bars__lt=min_bars)
+            .order_by("-bars")[:cap]
         )
+        tickers = [t for t in companies.values_list("ticker", flat=True) if t]
         done = failed = 0
-        for ticker in companies:
+        for ticker in tickers:
             try:
                 ingest_prices(ticker, start_date=start)
                 done += 1

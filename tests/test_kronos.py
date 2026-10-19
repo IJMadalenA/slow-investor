@@ -258,14 +258,25 @@ class _FakeQ(list):
 
 
 class _FakeCompanies:
+    """Stub del queryset con annotate (targeting por déficit de barras)."""
+
     def __init__(self, tickers):
         self._tickers = tickers
 
     def exclude(self, *a, **kw):
         return self
 
+    def annotate(self, *a, **kw):
+        return self
+
+    def filter(self, *a, **kw):
+        return self
+
     def order_by(self, *a, **kw):
         return self
 
     def values_list(self, *a, **kw):
-        return _FakeQ(self._tickers)[: kw.get("_", 10)]
+        return _FakeQ(self._tickers)
+
+    def __getitem__(self, item):
+        return self  # el stub ignora el slicing: values_list sigue disponible
