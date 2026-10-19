@@ -1,4 +1,5 @@
 from django.db import models
+from django.utils import timezone
 
 from apps.core.models import TimeStampedUUIDModel
 from apps.filings.models import Company
@@ -95,7 +96,14 @@ class KronosForecast(TimeStampedUUIDModel):
     """
 
     company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name="kronos_forecasts")
+    schema_version = models.PositiveSmallIntegerField(default=2)
     model = models.CharField(max_length=64)
+    # Columna vertebral de la evaluación (auditoría 2026-10-19): la fecha y el
+    # close REALES con los que se calculó p_up. Evaluar contra created_at.date()
+    # - 1 fallaba en lunes/festivos y mezclaba bases distintas a las usadas.
+    forecast_date = models.DateField(db_index=True, default=timezone.localdate)
+    base_date = models.DateField(null=True, blank=True)
+    base_close = models.FloatField(null=True, blank=True)
     pred_len = models.PositiveSmallIntegerField(default=20)
     lookback = models.PositiveSmallIntegerField(default=400)
     generated_for = models.CharField(max_length=16)  # watchlist|position|resting
@@ -112,6 +120,12 @@ class KronosForecast(TimeStampedUUIDModel):
     class Meta:
         ordering = ["-created_at"]
         indexes = [models.Index(fields=["company", "-created_at"])]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["company", "forecast_date", "model"],
+                name="uniq_kronos_company_day_model",
+            )
+        ]
 
     def __str__(self) -> str:
         return f"{self.company.ticker} p_up10={self.p_up_10d} ({self.model})"

@@ -93,6 +93,11 @@ KRONOS_SAMPLE_COUNT = 3
 KRONOS_TEMPERATURE = 1.0
 KRONOS_TOP_P = 0.9
 KRONOS_SHADOW_CAP = 60
+# Frescura máxima del último close para anclar un forecast (días).
+KRONOS_MAX_PRICE_AGE_DAYS = 7
+# Cutoff out-of-sample: Kronos se publicó 2025-08; las anclas
+# anteriores son in-sample y no sirven para el gate.
+KRONOS_BACKTEST_CUTOFF = "2025-08-17"
 TELEGRAM_BOT_TOKEN = env.telegram_bot_token
 TELEGRAM_CHAT_ID = env.telegram_chat_id
 ALPHA_VANTAGE_API_KEY = env.openbb_alpha_vantage_api_key

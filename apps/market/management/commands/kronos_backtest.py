@@ -10,6 +10,7 @@ Criterio de pase del shadow (spec): >55% a 10d y >50% a 20d.
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Any
 
 from django.conf import settings
@@ -37,6 +38,7 @@ class Command(BaseCommand):
         windows = max(1, int(options["windows"]))
         cap = max(1, int(options["cap"]))
         pred_len = max(20, int(options["pred_len"]))
+        cutoff = date.fromisoformat(settings.KRONOS_BACKTEST_CUTOFF)
         tickers = sorted(active_universe().get("tickers", []))[:cap]
         companies = {c.ticker: c for c in Company.objects.filter(ticker__in=tickers)}
         hits = dict.fromkeys(HORIZONS, 0)
@@ -52,20 +54,29 @@ class Command(BaseCommand):
                 .exclude(close=0)
                 .order_by("trade_date")
             )
-            need = settings.KRONOS_LOOKBACK + pred_len + 1
+            # El predictor trunca el contexto a lo disponible (igual que el
+            # servicio en producción): mínimo útil + pred_len, no lookback fijo.
+            from apps.market.services.kronos import MIN_KRONOS_BARS
+
+            need = MIN_KRONOS_BARS + pred_len + 1
             if len(rows) < need:
                 skipped += 1
                 continue
-            # anclas espaciadas: deja sitio para lookback antes y pred_len después
-            span = len(rows) - need
-            anchors = (
-                [
-                    len(rows) - pred_len - 1 - int(span * i / max(1, windows - 1))
-                    for i in range(windows)
-                ]
+            # OUT-OF-SAMPLE (auditoría): Kronos se publicó 2025-08; anclas
+            # anteriores usan datos de entrenamiento y no valen para el gate.
+            valid = [i for i, r in enumerate(rows) if r.trade_date >= cutoff]
+            if len(valid) < pred_len + 1:
+                skipped += 1
+                continue
+            lo_idx = valid[0]
+            hi_idx = len(rows) - pred_len - 1
+            span = max(0, hi_idx - lo_idx)
+            raw = (
+                [lo_idx + int(span * i / max(1, windows - 1)) for i in range(windows)]
                 if windows > 1
-                else [len(rows) - pred_len - 1]
+                else [hi_idx]
             )
+            anchors = sorted(set(raw))  # sin duplicados: un forecast cuenta una vez
             for idx in anchors:
                 bars_rows = rows[max(0, idx - settings.KRONOS_LOOKBACK) : idx + 1]
                 future = rows[idx + 1 : idx + 1 + pred_len]
@@ -89,14 +100,14 @@ class Command(BaseCommand):
                         bars,
                         lookback=settings.KRONOS_LOOKBACK,
                         pred_len=pred_len,
-                        temperature=0.1,
-                        top_p=0.9,
-                        sample_count=1,
+                        temperature=settings.KRONOS_TEMPERATURE,
+                        top_p=settings.KRONOS_TOP_P,
+                        sample_count=settings.KRONOS_SAMPLE_COUNT,
                     )
                 except KronosEngineError:
                     failed += 1
                     continue
-                preds = paths[0]
+                preds = [sum(p[i] for p in paths) / len(paths) for i in range(len(paths[0]))]
                 evaluated += 1
                 for h in HORIZONS:
                     if len(future) < h:
@@ -114,9 +125,14 @@ class Command(BaseCommand):
             }
             for h in HORIZONS
         }
-        passed = (report["10"]["accuracy_pct"] or 0) > 55 and (
-            report["20"]["accuracy_pct"] or 0
-        ) > 50
+        # Gate con mínimo de muestra: 1/1 no es evidencia (auditoría).
+        min_n = 30
+        passed = (
+            int(report["10"]["n"] or 0) >= min_n
+            and int(report["20"]["n"] or 0) >= min_n
+            and (report["10"]["accuracy_pct"] or 0) > 55
+            and (report["20"]["accuracy_pct"] or 0) > 50
+        )
         summary = (
             f"kronos backtest walk-forward: {evaluated} forecasts · "
             + " · ".join(f"{h}d {report[str(h)]['accuracy_pct']}%" for h in HORIZONS)
@@ -131,6 +147,9 @@ class Command(BaseCommand):
                 "skipped": skipped,
                 "failed": failed,
                 "passed": passed,
+                "min_n": min_n,
+                "cutoff": str(cutoff),
+                "in_sample_excluded": True,
                 "windows": windows,
                 "cap": cap,
                 "at": timezone.now().isoformat(),

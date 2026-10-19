@@ -39,7 +39,7 @@ TRAIL_DISTANCE = Decimal("2.00")  # nuevo SL = precio - 2xATR
 _RETRY_SUBMIT = 2  # una re-tirada inmediata: el escudo jamás queda desnudo por un toque
 
 
-TRAIL_PRICE_MAX_AGE_DAYS = 5  # fines de semana/festivos; bloquea datos de días
+TRAIL_PRICE_MAX_AGE_DAYS = 7  # cierres largos/festivos; bloquea datos de días
 
 
 def _price(ticker: str) -> Decimal | None:

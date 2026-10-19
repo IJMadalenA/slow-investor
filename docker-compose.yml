@@ -209,7 +209,7 @@ services:
       KRONOS_TOKENIZER: "NeoQuasar/Kronos-Tokenizer-base"
     volumes:
       - kronos_hf:/models
-      - /home/ijmadalena/ThirdPartyProjects/Kronos:/kronos:ro
+      - ${KRONOS_REPO_PATH:-/home/ijmadalena/ThirdPartyProjects/Kronos}:/kronos:ro
     ports:
       - "127.0.0.1:8603:8003"
     networks:

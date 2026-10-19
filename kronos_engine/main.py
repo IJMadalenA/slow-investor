@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import sys
+import threading
 from typing import Any
 
 import pandas as pd
@@ -25,18 +26,24 @@ DEVICE = os.environ.get("KRONOS_DEVICE") or None  # None = autodetecta
 
 app = FastAPI(title="kronos_engine")
 _state: dict[str, Any] = {"predictor": None}
+_load_lock = threading.Lock()  # una sola carga aunque lleguen requests en paralelo
 
 
 def _load_predictor() -> Any:
-    """Carga perezosa del predictor (GPU si hay, CPU si no)."""
-    if _state["predictor"] is None:
-        if KRONOS_REPO not in sys.path:
-            sys.path.insert(0, KRONOS_REPO)
-        from model import Kronos, KronosPredictor, KronosTokenizer  # ty: ignore
+    """Carga perezosa SINGLE-FLIGHT: un cold start (HF + GPU) puede tardar más
+    que el timeout del cliente; sin lock, el siguiente request lanzaba OTRA
+    carga en paralelo (VRAM x2)."""
+    if _state["predictor"] is not None:
+        return _state["predictor"]
+    with _load_lock:
+        if _state["predictor"] is None:
+            if KRONOS_REPO not in sys.path:
+                sys.path.insert(0, KRONOS_REPO)
+            from model import Kronos, KronosPredictor, KronosTokenizer  # ty: ignore
 
-        tokenizer = KronosTokenizer.from_pretrained(TOKENIZER_NAME)
-        model = Kronos.from_pretrained(MODEL_NAME)
-        _state["predictor"] = KronosPredictor(model, tokenizer, device=DEVICE, max_context=512)
+            tokenizer = KronosTokenizer.from_pretrained(TOKENIZER_NAME)
+            model = Kronos.from_pretrained(MODEL_NAME)
+            _state["predictor"] = KronosPredictor(model, tokenizer, device=DEVICE, max_context=512)
     return _state["predictor"]
 
 
@@ -61,7 +68,16 @@ class PredictRequest(BaseModel):
 
 @app.get("/health")
 def health() -> dict[str, Any]:
+    """Liveness: el proceso vive (no depende de HF/GPU)."""
     return {"status": "ok", "model_loaded": _state["predictor"] is not None}
+
+
+@app.get("/ready")
+def ready() -> dict[str, Any]:
+    """Readiness: modelo cargado (tras el cold start)."""
+    if _state["predictor"] is None:
+        raise HTTPException(status_code=503, detail="modelo aún no cargado")
+    return {"status": "ready"}
 
 
 @app.post("/predict")
@@ -76,7 +92,8 @@ def predict(req: PredictRequest) -> dict[str, Any]:
     last_day = df["timestamps"].iloc[-1]
     # calc_time_stamps usa el accessor .dt → exige Series, no DatetimeIndex.
     future = pd.Series(
-        pd.date_range(last_day + pd.Timedelta(days=1), periods=req.pred_len, freq="D")
+        # freq="B": pasos = sesiones, alineado con evaluación/backtest
+        pd.date_range(last_day + pd.Timedelta(days=1), periods=req.pred_len, freq="B")
     )
     paths: list[list[float]] = []
     try:

@@ -215,14 +215,30 @@ def kronos_forecast_batch(request):
     """Shadow mode de Kronos (auditoría 2026-10-19): forecast batch del
     universo vigilado → KronosForecast. NO toca órdenes. Idempotente por día.
     Responde degradado si el engine GPU está caído (nunca 500 crudo)."""
+    import logging
+
+    from apps.core.models import SystemEvent
     from apps.market.services import kronos
 
+    log = logging.getLogger(__name__)
     try:
         shadow = kronos.run_shadow_batch()
         evaluated = kronos.evaluate_forecasts()
-        return {"shadow": shadow, "evaluated": evaluated}
     except Exception as exc:
-        return {"shadow": {"error": str(exc)[:200]}, "evaluated": {"evaluated": 0}}
+        log.exception("kronos: batch shadow falló")
+        SystemEvent.objects.create(
+            kind=SystemEvent.Kind.ERROR,
+            message=f"kronos shadow: {str(exc)[:180]}",
+        )
+        raise _fail("batch shadow de kronos", exc) from None
+    # Fallo TOTAL (ni un forecast): 5xx para que n8n reintente y alerta.
+    if shadow["done"] == 0 and shadow["failed"] > 0:
+        SystemEvent.objects.create(
+            kind=SystemEvent.Kind.ERROR,
+            message=f"kronos shadow sin forecasts: {shadow['errors'][:1]}",
+        )
+        raise _fail("batch shadow de kronos (engine caído)", RuntimeError(shadow["errors"][:1]))
+    return {"shadow": shadow, "evaluated": evaluated}
 
 
 @router.get("/kronos/accuracy")

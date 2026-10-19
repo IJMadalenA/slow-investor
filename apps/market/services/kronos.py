@@ -8,11 +8,12 @@ portátil se apaga por la noche, la corrida del día siguiente completa.
 from __future__ import annotations
 
 import logging
-from datetime import timedelta
+from datetime import date
 from typing import Any
 
 import httpx
 from django.conf import settings
+from django.db import models
 from django.utils import timezone
 
 from apps.market.models import DailyPrice, KronosForecast
@@ -57,22 +58,32 @@ def kronos_predict(
     paths = body.get("paths")
     if not isinstance(paths, list) or not paths:
         raise KronosEngineError(f"kronos_engine sin paths para {ticker}")
-    return [[float(c) for c in path] for path in paths]
+    clean = [[float(c) for c in path] for path in paths]
+    if any(len(path) < pred_len for path in clean):
+        raise KronosEngineError(f"kronos_engine devolvió path corto para {ticker}")
+    return clean
 
 
 MIN_KRONOS_BARS = 60  # 3 meses de velas diarias: mínimo para contexto útil
 
 
 def _bars_for(company_id: int, lookback: int) -> list[dict[str, Any]] | None:
-    rows = (
-        DailyPrice.objects.filter(company_id=company_id, close__isnull=False)
+    """Velas OHLC completas para el payload. Filtra NULLs de OHLC (el contrato
+    del engine exige floats) y exige mínimo de historia."""
+    rows = list(
+        DailyPrice.objects.filter(
+            company_id=company_id,
+            close__isnull=False,
+            open__isnull=False,
+            high__isnull=False,
+            low__isnull=False,
+        )
         .exclude(close=0)
         .order_by("trade_date")
     )
-    count = rows.count()
-    if count < MIN_KRONOS_BARS:
+    if len(rows) < MIN_KRONOS_BARS:
         return None  # historia insuficiente: el modelo pide contexto
-    rows = list(rows[count - lookback :]) if count > lookback else list(rows)
+    rows = rows[-lookback:] if len(rows) > lookback else rows
     return [
         {
             "timestamps": str(r.trade_date),
@@ -87,10 +98,11 @@ def _bars_for(company_id: int, lookback: int) -> list[dict[str, Any]] | None:
 
 
 def _p_up(paths: list[list[float]], last_close: float, horizon: int) -> float | None:
-    ups = [1 for path in paths if len(path) >= horizon and path[horizon - 1] > last_close]
-    if not paths:
+    complete = [path for path in paths if len(path) >= horizon]
+    if not complete:
         return None
-    return len(ups) / len(paths)
+    ups = sum(1 for path in complete if path[horizon - 1] > last_close)
+    return ups / len(complete)
 
 
 def build_shadow_universe() -> list[str]:
@@ -120,7 +132,9 @@ def run_shadow_batch(*, today: Any = None) -> dict[str, Any]:
     duplica filas ni re-paga GPU."""
     from apps.filings.models import Company
 
-    today = today or timezone.now().date()
+    today = today or timezone.localtime().date()
+    if settings.KRONOS_PRED_LEN < 20:
+        raise KronosEngineError("KRONOS_PRED_LEN debe ser >= 20 (horizontes 5/10/20)")
     universe = build_shadow_universe()
     companies = {c.ticker: c for c in Company.objects.filter(ticker__in=universe)}
     done = failed = skipped = 0
@@ -132,7 +146,7 @@ def run_shadow_batch(*, today: Any = None) -> dict[str, Any]:
             continue
         already = KronosForecast.objects.filter(
             company=company,
-            created_at__date=today,
+            forecast_date=today,
             model=settings.KRONOS_MODEL,
         ).exists()
         if already:
@@ -142,7 +156,14 @@ def run_shadow_batch(*, today: Any = None) -> dict[str, Any]:
         if bars is None:
             skipped += 1
             continue
+        base_date = bars[-1]["timestamps"]
         last_close = float(bars[-1]["close"])
+        # Frescura (auditoría): un forecast anclado en un close de hace días
+        # corrompe p_up/accuracy — mejor saltar y que el operador lo vea.
+        age_days = (today - date.fromisoformat(base_date)).days
+        if age_days > settings.KRONOS_MAX_PRICE_AGE_DAYS:
+            skipped += 1
+            continue
         try:
             paths = kronos_predict(
                 ticker,
@@ -162,65 +183,62 @@ def run_shadow_batch(*, today: Any = None) -> dict[str, Any]:
             if paths
             else None
         )
-        KronosForecast.objects.create(
+        KronosForecast.objects.get_or_create(
             company=company,
+            forecast_date=today,
             model=settings.KRONOS_MODEL,
-            pred_len=settings.KRONOS_PRED_LEN,
-            lookback=settings.KRONOS_LOOKBACK,
-            generated_for="shadow",
-            paths=paths,
-            p_up_5d=_p_up(paths, last_close, min(5, settings.KRONOS_PRED_LEN)),
-            p_up_10d=_p_up(paths, last_close, min(10, settings.KRONOS_PRED_LEN)),
-            p_up_20d=_p_up(paths, last_close, min(20, settings.KRONOS_PRED_LEN)),
-            expected_close_20d=expected_20,
+            defaults={
+                "pred_len": settings.KRONOS_PRED_LEN,
+                "lookback": settings.KRONOS_LOOKBACK,
+                "generated_for": "shadow",
+                "paths": paths,
+                "base_date": date.fromisoformat(base_date),
+                "base_close": last_close,
+                "p_up_5d": _p_up(paths, last_close, 5),
+                "p_up_10d": _p_up(paths, last_close, 10),
+                "p_up_20d": _p_up(paths, last_close, 20),
+                "expected_close_20d": expected_20,
+            },
         )
         done += 1
     return {"done": done, "failed": failed, "skipped": skipped, "errors": errors[:5]}
 
 
 def evaluate_forecasts() -> dict[str, Any]:
-    """Auto-evaluación: para cada forecast con ≥h días, retorno real del
-    close(h) desde el último close previo al forecast. Idempotente."""
+    """Auto-evaluación en SESIONES (auditoría): el h-ésimo close posterior a
+    la fecha base, no h días naturales. Usa la base REAL persistida con el
+    forecast (created_at-1 fallaba en lunes/festivos). Idempotente."""
     evaluated = 0
-    today = timezone.now().date()
-    for fc in KronosForecast.objects.select_related("company").iterator(chunk_size=100):
-        base_date = fc.created_at.date() - timedelta(days=1)
-        try:
-            base = (
-                DailyPrice.objects.filter(company=fc.company, trade_date=base_date)
-                .exclude(close=None)
-                .first()
+    pending = (
+        KronosForecast.objects.filter(
+            base_close__isnull=False,
+            base_date__isnull=False,
+        )
+        .filter(
+            models.Q(realized_5d__isnull=True)
+            | models.Q(realized_10d__isnull=True)
+            | models.Q(realized_20d__isnull=True)
+        )
+        .select_related("company")
+    )
+    for fc in pending.iterator(chunk_size=100):
+        base_close = float(fc.base_close)
+        future = list(
+            DailyPrice.objects.filter(
+                company=fc.company,
+                trade_date__gt=fc.base_date,
+                close__isnull=False,
             )
-        except Exception:
-            base = None
-        if base is None or not base.close:
-            continue
-        base_close = float(base.close)
+            .exclude(close=0)
+            .order_by("trade_date")
+            .values_list("close", flat=True)[:20]
+        )
         changed = False
-        for h, field_realized in ((5, "realized_5d"), (10, "realized_10d"), (20, "realized_20d")):
-            if getattr(fc, field_realized) is not None:
+        for h, field in ((5, "realized_5d"), (10, "realized_10d"), (20, "realized_20d")):
+            if getattr(fc, field) is not None or len(future) < h:
                 continue
-            target = fc.created_at.date() + timedelta(days=h)
-            if today < target:
-                continue
-            row = (
-                DailyPrice.objects.filter(company=fc.company, trade_date=target)
-                .exclude(close=None)
-                .first()
-            )
-            if row is None:
-                # días naturales vs sesiones: busca el close más cercano ±7d
-                row = (
-                    DailyPrice.objects.filter(
-                        company=fc.company,
-                        trade_date__range=(target - timedelta(days=7), target + timedelta(days=7)),
-                    )
-                    .exclude(close=None)
-                    .first()
-                )
-            if row is not None and row.close:
-                setattr(fc, field_realized, (float(row.close) - base_close) / base_close * 100)
-                changed = True
+            setattr(fc, field, (float(future[h - 1]) - base_close) / base_close * 100)
+            changed = True
         if changed:
             fc.evaluated_at = timezone.now()
             fc.save(
@@ -250,6 +268,9 @@ def kronos_accuracy_report() -> dict[str, Any]:
             p = getattr(fc, p_field)
             r = getattr(fc, r_field)
             if p is None or r is None:
+                continue
+            # Empates (p=0.5 o retorno 0) no son aciertos ni fallos: fuera.
+            if p == 0.5 or r == 0:
                 continue
             total += 1
             if (p > 0.5) == (r > 0):

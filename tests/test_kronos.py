@@ -103,19 +103,23 @@ def test_shadow_skips_insufficient_history(monkeypatch) -> None:
 def test_evaluate_forecasts_measures_realized() -> None:
     company = _company("KREV")
     _bars(company, days=40)
+    today = timezone.localtime().date()
+    base_day = today - timedelta(days=12)
+    base = DailyPrice.objects.filter(company=company, trade_date=base_day).first()
     fc = KronosForecast.objects.create(
         company=company,
         model="test",
         pred_len=20,
         lookback=400,
         generated_for="shadow",
+        forecast_date=base_day,
         paths=[],
+        base_date=base_day,
+        base_close=float(base.close) if base else 100.0,
         p_up_5d=0.7,
         p_up_10d=0.7,
         p_up_20d=0.7,
     )
-    # el forecast se generó hace 12 días (fechas relativas)
-    KronosForecast.objects.filter(id=fc.id).update(created_at=timezone.now() - timedelta(days=12))
 
     stats = mod.evaluate_forecasts()
 
@@ -131,9 +135,11 @@ def test_evaluate_forecasts_measures_realized() -> None:
 def test_accuracy_report(monkeypatch) -> None:
     company = _company("KRAC")
     _bars(company, days=40)
+    today = timezone.localtime().date()
     KronosForecast.objects.create(
         company=company,
         model="test",
+        forecast_date=today - timedelta(days=2),
         generated_for="shadow",
         p_up_10d=0.9,
         realized_10d=2.5,  # predijo arriba y subió → hit
@@ -142,6 +148,7 @@ def test_accuracy_report(monkeypatch) -> None:
     KronosForecast.objects.create(
         company=company,
         model="test",
+        forecast_date=today - timedelta(days=1),
         generated_for="shadow",
         p_up_10d=0.1,
         realized_10d=3.0,  # predijo abajo y subió → miss

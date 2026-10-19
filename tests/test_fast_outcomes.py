@@ -313,3 +313,37 @@ def test_retro_score_command_idempotent(capsys) -> None:
     assert oc.fast_results == snapshot  # la medición no se reescribe
     out = capsys.readouterr().out
     assert "1 maduras" in out  # RCMD (15/30d); RCNP sigue pendiente
+
+
+@pytest.mark.django_db
+def test_benchmark_ignores_prices_beyond_freshness_even_inside_window() -> None:
+    """Auditoría: el check de frescura debía cubrir precios DENTRO de ±45d
+    pero lejos del extremo (start+20) — si no, mide otro intervalo."""
+    today = timezone.now().date()
+    start = today - timedelta(days=40)
+    end = today - timedelta(days=10)
+    # empresa "lejana": precios a +20d de cada extremo (dentro de ±45, >7)
+    far = _company("FAR1")
+    for d, c in ((start + timedelta(days=20), 100.0), (end + timedelta(days=20), 150.0)):
+        DailyPrice.objects.create(
+            company=far, trade_date=d, open=c, high=c, low=c, close=c, volume=1000
+        )
+    # dos frescas exactas
+    for tick, m in (("FRS1", 1.10), ("FRS2", 1.20)):
+        c = _company(tick)
+        DailyPrice.objects.create(
+            company=c, trade_date=start, open=100.0, high=100.0, low=100.0, close=100.0, volume=1000
+        )
+        DailyPrice.objects.create(
+            company=c,
+            trade_date=end,
+            open=100.0 * m,
+            high=100.0 * m,
+            low=100.0 * m,
+            close=100.0 * m,
+            volume=1000,
+        )
+
+    ret = mod.benchmark_return(start, end)
+
+    assert ret == pytest.approx(0.15)  # mediana de 10% y 20%; la lejana fuera

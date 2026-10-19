@@ -60,6 +60,7 @@ def test_committed_workflows(workflows) -> None:
         "10_247_relay_glitchtip.json",
         "11_247_relay_grafana.json",
         "99_error_handler.json",
+        "14_lv2130_kronos_shadow.json",
     }
 
 
