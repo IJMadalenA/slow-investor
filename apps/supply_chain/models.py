@@ -142,6 +142,15 @@ class VerdictOutcome(TimeStampedUUIDModel):
         VENCIDA = "VENCIDA"
         INVALIDADA = "INVALIDADA"
 
+    class FastStatus(models.TextChoices):
+        """Estado del fast-track (auditoría 2026-10-19): horizontes cortos
+        (15/30/60/90d) medibles HOY con el precio ya en DB, en paralelo al
+        horizonte canónico de 6m — sin tocarlo."""
+
+        PENDING = "PENDING"
+        MATURED = "MATURED"
+        UNMEASURABLE = "UNMEASURABLE"
+
     verdict = models.OneToOneField(
         TribunalVerdict, on_delete=models.CASCADE, related_name="outcome"
     )
@@ -157,6 +166,13 @@ class VerdictOutcome(TimeStampedUUIDModel):
     ticker_return_pct = models.FloatField(null=True, blank=True)
     market_return_pct = models.FloatField(null=True, blank=True)
     alpha_pct = models.FloatField(null=True, blank=True)
+    # Fast-track (auditoría 2026-10-19): medición retroactiva a horizontes
+    # cortos. fast_results: {"15": {base_date, base_price, final_date,
+    # final_price, ticker_return_pct, market_return_pct, alpha_pct}, "30": ...}.
+    fast_status = models.CharField(
+        max_length=16, choices=FastStatus.choices, default=FastStatus.PENDING
+    )
+    fast_results = models.JSONField(default=dict)
 
     def __str__(self) -> str:
         return f"{self.verdict.company.ticker} {self.verdict.verdict} alpha={self.alpha_pct}"
