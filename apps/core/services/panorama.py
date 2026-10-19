@@ -21,10 +21,23 @@ SPARKLINE_DAYS = 7
 
 
 def _event_feed() -> list[dict[str, Any]]:
-    """Últimos SystemEvent — el equivalente honesto del event log."""
+    """Últimos SystemEvent — el equivalente honesto del event log.
+
+    Excluye los ciclos EN VUELO o abandonados (mensajes marcadores): el
+    evento es la finalización, no el arranque (auditoría 2026-10-19)."""
     from apps.core.models import SystemEvent
 
-    rows = SystemEvent.objects.select_related("company").order_by("-created_at")[:EVENT_FEED_LIMIT]
+    rows = (
+        SystemEvent.objects.select_related("company")
+        .exclude(
+            kind=SystemEvent.Kind.DISCOVERY_CYCLE,
+            message__in=[
+                "ciclo de descubrimiento iniciado",
+                "ciclo de descubrimiento abandonado (proceso reiniciado)",
+            ],
+        )
+        .order_by("-created_at")[:EVENT_FEED_LIMIT]
+    )
     return [
         {
             "kind": row.kind,

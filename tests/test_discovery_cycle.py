@@ -424,6 +424,115 @@ def test_cycle_single_flight_reentrant() -> None:
         assert SINGLE_FLIGHT_DISCOVERY == 58000002  # clave estable firmada
 
 
+# --- telemetría de ciclo iniciado (auditoría 2026-10-19) -------------------------
+
+
+@pytest.fixture
+def _clean_cycle_rows(db):
+    """Los threads async commitean FUERA de la transacción del test: sus filas
+    sobreviven al rollback y contaminan el test siguiente. Purga al inicio."""
+    SystemEvent.objects.filter(kind=SystemEvent.Kind.DISCOVERY_CYCLE).delete()
+
+
+def _phase_stubs(monkeypatch, *, block_evt=None, release=None):
+    """Fases del ciclo como stubs de forma válida (no se toca run_discovery_cycle)."""
+
+    shapes = {
+        "scan": {
+            "central_groups": 0,
+            "resolved": 0,
+            "unresolvable": 0,
+            "rejected": [],
+            "already_queued": 0,
+            "enqueued": [],
+        },
+        "expansion": {"created": 0, "tickers": [], "company_ids": [], "unresolved": []},
+        "feed": {
+            "analyzed": 0,
+            "failed": 0,
+            "companies": [],
+            "weekly_extractions": 0,
+            "skipped_cap": False,
+            "deadline_hit": False,
+        },
+        "drain": {
+            "evaluated": [],
+            "rejected": [],
+            "requeued": [],
+            "deadline_hit": False,
+            "message": "",
+            "alerted": False,
+        },
+    }
+
+    def scanner(**kw):
+        if block_evt:
+            block_evt.set()
+            release.wait(timeout=5)  # ty: ignore — release no es None aquí
+        return shapes["scan"]
+
+    monkeypatch.setattr(mod, "run_discovery_scanner", scanner)
+    monkeypatch.setattr(mod, "expand_graph", lambda names, **kw: shapes["expansion"])
+    monkeypatch.setattr(mod, "feed_graph", lambda **kw: shapes["feed"])
+    monkeypatch.setattr(mod, "process_discovery_queue", lambda **kw: shapes["drain"])
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("_clean_cycle_rows")
+def test_cycle_telemetry_row_exists_while_running(monkeypatch) -> None:
+    """La fila SystemEvent nace al INICIAR (running=True) y el finally la
+    ACTUALIZA — un deploy que mate el hilo deja rastro visible."""
+    import threading
+
+    started_evt = threading.Event()
+    release = threading.Event()
+    assert release is not None
+    _phase_stubs(monkeypatch, block_evt=started_evt, release=release)
+    with mod._cycle_state_lock:
+        mod._cycle_state["running"] = False
+
+    out = mod.start_discovery_cycle()
+    assert out["started"] is True
+    assert started_evt.wait(timeout=5)
+
+    row = SystemEvent.objects.get(message="ciclo de descubrimiento iniciado")
+    assert row.payload["started_at"] is not None
+
+    release.set()
+    for _ in range(100):
+        row.refresh_from_db()
+        if row.payload.get("running") is False:
+            break
+        import time
+
+        time.sleep(0.05)
+    # el payload final es el REPORT y el mensaje ya no es el marcador
+    assert row.message != "ciclo de descubrimiento iniciado"
+    assert "ciclo de descubrimiento" in row.message
+
+    with mod._cycle_state_lock:
+        mod._cycle_state["running"] = False
+
+
+@pytest.mark.django_db
+@pytest.mark.usefixtures("_clean_cycle_rows")
+def test_new_cycle_marks_abandoned_previous(monkeypatch) -> None:
+    """Un ciclo que murió por restart (running=True para siempre) queda
+    marcado 'abandonado' cuando arranca el siguiente."""
+    SystemEvent.objects.create(
+        kind=SystemEvent.Kind.DISCOVERY_CYCLE,
+        message="ciclo de descubrimiento iniciado",
+    )
+    _phase_stubs(monkeypatch)
+
+    mod.run_discovery_cycle()
+
+    rows = SystemEvent.objects.filter(kind=SystemEvent.Kind.DISCOVERY_CYCLE).order_by("created_at")
+    assert rows.count() == 2
+    assert rows[0].message == "ciclo de descubrimiento abandonado (proceso reiniciado)"
+    assert "iniciado" not in rows[rows.count() - 1].message
+
+
 # --- deadline global + lanzamiento asíncrono (auditoría 2026-09-25) --------------
 
 
@@ -459,6 +568,7 @@ def test_drain_deadline_leaves_candidates_pending(monkeypatch) -> None:
 
 
 @pytest.mark.django_db
+@pytest.mark.usefixtures("_clean_cycle_rows")
 def test_cycle_global_deadline_hits_and_records_telemetry(monkeypatch) -> None:
     """Deadline GLOBAL: la vara una sola vara cubre SCAN+EXPAND+FEED+DRAIN.
     Fase simulada lenta → deadline_hit en stats + SystemEvent escrito (finally)."""
@@ -488,6 +598,7 @@ def test_cycle_global_deadline_hits_and_records_telemetry(monkeypatch) -> None:
 
 
 @pytest.mark.django_db
+@pytest.mark.usefixtures("_clean_cycle_rows")
 def test_start_cycle_async_returns_immediately(monkeypatch) -> None:
     """POST async: start_discovery_cycle devuelve al instante con started=True
     y run_discovery_cycle corre en thread."""
@@ -520,6 +631,7 @@ def test_start_cycle_async_returns_immediately(monkeypatch) -> None:
     release.set()
 
 
+@pytest.mark.usefixtures("_clean_cycle_rows")
 def test_start_cycle_single_flight_no_second_thread(monkeypatch) -> None:
     """2º POST con ciclo en curso → started=False + reason, sin 2º hilo."""
     import threading

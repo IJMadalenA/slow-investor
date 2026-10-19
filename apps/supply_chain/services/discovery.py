@@ -583,6 +583,21 @@ def run_discovery_cycle(
     deadline = time_mod.monotonic() + deadline_seconds
     stats: dict[str, Any] | None = None
     error: str | None = None
+    # Telemetría de ciclo iniciado (auditoría 2026-10-19): la fila nace al
+    # entrar con mensaje marcador y el finally la ACTUALIZA con el reporte.
+    # Un deploy que mate el hilo deja rastro en DB; el siguiente arranque
+    # marca la huérfana como abandonada. Marcadores por MENSAJE: el filtro
+    # JSONField payload__running=True capturaba también payloads {} (quirk).
+    running_msg = "ciclo de descubrimiento iniciado"
+    abandoned_msg = "ciclo de descubrimiento abandonado (proceso reiniciado)"
+    SystemEvent.objects.filter(kind=SystemEvent.Kind.DISCOVERY_CYCLE, message=running_msg).update(
+        message=abandoned_msg
+    )
+    row = SystemEvent.objects.create(
+        kind=SystemEvent.Kind.DISCOVERY_CYCLE,
+        message=running_msg,
+        payload={"started_at": started.isoformat()},
+    )
     try:
         with single_flight(SINGLE_FLIGHT_DISCOVERY):
             phase = time_mod.monotonic()
@@ -647,13 +662,14 @@ def run_discovery_cycle(
                     "error": error,
                     "duration_s": round((timezone.now() - started).total_seconds(), 1),
                 }
-            SystemEvent.objects.create(
-                kind=SystemEvent.Kind.DISCOVERY_CYCLE,
-                message=message,
-                payload=payload,
-            )
+            row.message = message
+            row.payload = payload
+            row.save(update_fields=["message", "payload", "updated_at"])
         except Exception:
             logger.exception("telemetría del ciclo falló (corrida preservada)")
+            row.message = "telemetría del ciclo falló (corrida preservada)"
+            row.payload = {"running": False, "error": "telemetry_failed"}
+            row.save(update_fields=["message", "payload", "updated_at"])
 
 
 # --- Lanzamiento en background (patrón sweep.py) -------------------------------

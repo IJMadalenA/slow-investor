@@ -20,6 +20,13 @@ def _event(kind: str = "discovery_cycle", message: str = "ciclo ok") -> SystemEv
     return SystemEvent.objects.create(kind=kind, message=message)
 
 
+@pytest.fixture(autouse=True)
+def _purge_cycle_rows(db):
+    """Los threads async de test_discovery_cycle commitean fuera de la tx:
+    sus filas sobreviven al rollback y ensucian el feed. Purga preventiva."""
+    SystemEvent.objects.filter(kind=SystemEvent.Kind.DISCOVERY_CYCLE).delete()
+
+
 def test_panorama_keys() -> None:
     payload = build_panorama()
     assert set(payload) == {"report", "calendar", "events", "anchors", "runs_7d", "blocks"}
