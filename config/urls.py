@@ -1,4 +1,5 @@
 from django.contrib import admin
+from django.db import connection
 from django.http import HttpRequest, JsonResponse
 from django.urls import path
 from django.views.generic import RedirectView
@@ -7,6 +8,7 @@ from config.admin_views import (
     calendar_view,
     company_detail,
     dashboard,
+    diagnostico_overview,
     evaluate_view,
     monitor_view,
     performance_view,
@@ -22,7 +24,13 @@ from config.api import api
 
 
 def health(_request: HttpRequest) -> JsonResponse:
-    return JsonResponse({"status": "ok"})
+    # Readiness real: el healthcheck de compose y el gate de arranque de n8n
+    # dependen de esto. Si la DB no responde, 503 (el proceso vivo no basta).
+    try:
+        connection.ensure_connection()
+    except Exception:
+        return JsonResponse({"status": "error", "db": "down"}, status=503)
+    return JsonResponse({"status": "ok", "db": "up"})
 
 
 urlpatterns = [
@@ -30,6 +38,9 @@ urlpatterns = [
     path("admin/radar/", admin.site.admin_view(radar_view), name="admin_radar"),
     path("admin/calendar/", admin.site.admin_view(calendar_view), name="admin_calendar"),
     path("admin/whales/", admin.site.admin_view(whales_overview), name="admin_whales"),
+    path(
+        "admin/diagnostico/", admin.site.admin_view(diagnostico_overview), name="admin_diagnostico"
+    ),
     path("admin/evaluate/", admin.site.admin_view(evaluate_view), name="admin_evaluate"),
     path("admin/monitor/", admin.site.admin_view(monitor_view), name="admin_monitor"),
     path("admin/performance/", admin.site.admin_view(performance_view), name="admin_performance"),

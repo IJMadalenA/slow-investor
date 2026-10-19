@@ -427,18 +427,18 @@ def _fast_scorecard() -> dict[str, Any]:
     cortos ya medidos en fast_results. El 6m canónico sigue mandando en el
     bucket principal; esto da feedback en semanas, no en meses."""
     rows = [
-        o
+        (o, _fast_alpha(o))
         for o in VerdictOutcome.objects.filter(
             fast_status=VerdictOutcome.FastStatus.MATURED
         ).select_related("verdict")
-        if _fast_alpha(o) is not None
     ]
+    rows = [(o, a) for o, a in rows if a is not None]
 
-    def bucket(subset: list[VerdictOutcome]) -> dict[str, Any]:
+    def bucket(subset: list[tuple[VerdictOutcome, float]]) -> dict[str, Any]:
         if not subset:
             return {"n": 0, "hits": 0, "hit_rate_pct": None, "median_alpha_pct": None}
-        hits = sum(1 for o in subset if is_hit(o.verdict.verdict, _fast_alpha(o)))
-        alphas = [_fast_alpha(o) for o in subset]
+        hits = sum(1 for o, a in subset if is_hit(o.verdict.verdict, a))
+        alphas = [a for _, a in subset]
         return {
             "n": len(subset),
             "hits": hits,
@@ -447,10 +447,10 @@ def _fast_scorecard() -> dict[str, Any]:
         }
 
     def group(field: str) -> dict[str, dict[str, Any]]:
-        values: dict[str, list[VerdictOutcome]] = {}
-        for o in rows:
+        values: dict[str, list[tuple[VerdictOutcome, float]]] = {}
+        for o, a in rows:
             key = str(getattr(o.verdict, field)) or "(sin modelo)"
-            values.setdefault(key, []).append(o)
+            values.setdefault(key, []).append((o, a))
         return {key: bucket(subset) for key, subset in sorted(values.items())}
 
     out = bucket(rows)

@@ -1,0 +1,115 @@
+{% extends "admin/base_site.html" %}
+
+{% load i18n static %}
+
+{% block extrastyle %}
+    {{ block.super }}
+    <style>
+        .diag-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; align-items: start; }
+        @media (max-width: 1280px) { .diag-grid { grid-template-columns: 1fr; } }
+
+        .diag-table { width: 100%; border-collapse: collapse; font-family: var(--font-mono); font-size: 0.64rem; }
+        .diag-table th {
+            text-align: left;
+            font-size: 0.54rem;
+            letter-spacing: 0.12em;
+            text-transform: uppercase;
+            color: var(--nerv-orange);
+            border-bottom: 1px solid var(--nerv-orange-dim, #C87020);
+            padding: 0.35rem 0.5rem;
+            white-space: nowrap;
+        }
+        .diag-table td {
+            padding: 0.35rem 0.5rem;
+            border-bottom: 1px solid rgba(200, 200, 192, 0.08);
+            color: var(--steel, #D8D8D0);
+            font-variant-numeric: tabular-nums;
+            white-space: nowrap;
+        }
+        .diag-table .pos { color: var(--data-green, #50FF50); }
+        .diag-table .neg { color: var(--alert-red, #FF3030); }
+        .diag-table .dim { color: var(--nerv-mid-gray); }
+        .diag-kpis { display: flex; gap: 1.5rem; flex-wrap: wrap; margin: 0.6rem 0 1rem; }
+        .diag-kpi { border: 1px solid rgba(200, 200, 192, 0.15); padding: 0.6rem 1rem; min-width: 8rem; }
+        .diag-kpi .v { font-family: var(--font-mono); font-size: 1.2rem; color: var(--nerv-orange); }
+        .diag-kpi .k { font-size: 0.55rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--nerv-mid-gray); }
+        .diag-title { font-size: 0.7rem; letter-spacing: 0.2em; text-transform: uppercase; color: var(--nerv-orange); margin: 1.2rem 0 0.4rem; }
+    </style>
+{% endblock %}
+
+{% block content %}
+    <h1 style="font-size: 1rem; letter-spacing: 0.15em;">DIAGNÓSTICO DEL SISTEMA</h1>
+
+    <div class="diag-kpis">
+        <div class="diag-kpi">
+            <div class="v">{{ fast.hit_rate_pct|default:"—" }}%</div>
+            <div class="k">Fast hit-rate (15/30d)</div>
+        </div>
+        <div class="diag-kpi">
+            <div class="v">{{ fast.n }}</div>
+            <div class="k">Veredictos medidos fast</div>
+        </div>
+        <div class="diag-kpi">
+            <div class="v">{{ fast.median_alpha_pct|default:"—" }}%</div>
+            <div class="k">Alpha mediano fast</div>
+        </div>
+        <div class="diag-kpi">
+            <div class="v">{{ canonical.n }}</div>
+            <div class="k">Canónico 6m maduros</div>
+        </div>
+    </div>
+
+    <div class="diag-grid">
+        <div>
+            <div class="diag-title">Fast-track por veredicto</div>
+            <table class="diag-table">
+                <tr><th>Veredicto</th><th>N</th><th>Hits</th><th>Hit-rate</th><th>Alpha med.</th></tr>
+                {% for nivel, b in fast_by_verdict.items %}
+                    <tr>
+                        <td>{{ nivel }}</td>
+                        <td>{{ b.n }}</td>
+                        <td>{{ b.hits }}</td>
+                        <td class="{% if b.hit_rate_pct and b.hit_rate_pct >= 50 %}pos{% elif b.hit_rate_pct %}neg{% else %}dim{% endif %}">{{ b.hit_rate_pct|default:"—" }}%</td>
+                        <td class="{% if b.median_alpha_pct and b.median_alpha_pct > 0 %}pos{% elif b.median_alpha_pct %}neg{% else %}dim{% endif %}">{{ b.median_alpha_pct|default:"—" }}%</td>
+                    </tr>
+                {% empty %}
+                    <tr><td colspan="5" class="dim">Sin outcomes fast medidos — corre retro_score_outcomes</td></tr>
+                {% endfor %}
+            </table>
+        </div>
+        <div>
+            <div class="diag-title">Fast-track por fuente</div>
+            <table class="diag-table">
+                <tr><th>Fuente</th><th>N</th><th>Hits</th><th>Hit-rate</th><th>Alpha med.</th></tr>
+                {% for src, b in fast_by_source.items %}
+                    <tr>
+                        <td>{{ src }}</td>
+                        <td>{{ b.n }}</td>
+                        <td>{{ b.hits }}</td>
+                        <td class="{% if b.hit_rate_pct and b.hit_rate_pct >= 50 %}pos{% elif b.hit_rate_pct %}neg{% else %}dim{% endif %}">{{ b.hit_rate_pct|default:"—" }}%</td>
+                        <td class="{% if b.median_alpha_pct and b.median_alpha_pct > 0 %}pos{% elif b.median_alpha_pct %}neg{% else %}dim{% endif %}">{{ b.median_alpha_pct|default:"—" }}%</td>
+                    </tr>
+                {% empty %}
+                    <tr><td colspan="5" class="dim">Sin datos</td></tr>
+                {% endfor %}
+            </table>
+        </div>
+    </div>
+
+    {% if autopsies %}
+        <div class="diag-title">Autopsia de cierres</div>
+        <table class="diag-table">
+            <tr><th>Ticker</th><th>Salida</th><th>MAE</th><th>MFE</th><th>Clase (10d)</th><th>Clase (20d)</th></tr>
+            {% for a in autopsies %}
+                <tr>
+                    <td>{{ a.ticker }}</td>
+                    <td>{{ a.exit_kind }}</td>
+                    <td class="neg">{{ a.mae_pct }}%</td>
+                    <td class="pos">+{{ a.mfe_pct }}%</td>
+                    <td>{{ a.class10 }}</td>
+                    <td>{{ a.class20 }}</td>
+                </tr>
+            {% endfor %}
+        </table>
+    {% endif %}
+{% endblock %}
