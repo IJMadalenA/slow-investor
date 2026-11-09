@@ -1,3 +1,5 @@
+name: slow_investor # mantiene red/volúmenes al ejecutar desde otra ruta
+
 services:
   db:
     image: postgres:16-alpine
