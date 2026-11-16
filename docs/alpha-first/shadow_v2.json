@@ -1,19 +1,19 @@
 {
-  "created": 1,
+  "created": 53,
   "updated": 0,
   "report": {
-    "total": 1,
-    "open": 0,
+    "total": 53,
+    "open": 4,
     "by_mode": {
       "RETRO": {
-        "n": 1,
-        "mean": 5.31,
-        "median": 5.31,
-        "ci_low": 5.31,
-        "ci_high": 5.31,
-        "closed": 1,
-        "hit_rate_pct": 100.0,
-        "profit_factor": null
+        "n": 49,
+        "mean": 1.82,
+        "median": -2.31,
+        "ci_low": -4.52,
+        "ci_high": 3.33,
+        "closed": 49,
+        "hit_rate_pct": 46.9,
+        "profit_factor": 1.16
       },
       "LIVE": {
         "n": 0,
@@ -28,25 +28,25 @@
     },
     "by_signal_version": {
       "v1": {
-        "n": 1,
-        "mean": 5.31,
-        "median": 5.31,
-        "ci_low": 5.31,
-        "ci_high": 5.31,
-        "closed": 1,
-        "hit_rate_pct": 100.0,
-        "profit_factor": null
+        "n": 49,
+        "mean": 1.82,
+        "median": -2.31,
+        "ci_low": -4.52,
+        "ci_high": 3.33,
+        "closed": 49,
+        "hit_rate_pct": 46.9,
+        "profit_factor": 1.16
       }
     }
   },
   "audit": {
     "signals": 482,
-    "approved": 1,
-    "rejected": 481,
+    "approved": 66,
+    "rejected": 416,
     "reasons": {
-      "score": 469,
       "price>=fair_value": 283,
-      "earnings_blackout": 80,
+      "score": 279,
+      "earnings_blackout": 81,
       "mcap<2000000000": 42,
       "sin_datos": 4,
       "price<5.0": 2,
