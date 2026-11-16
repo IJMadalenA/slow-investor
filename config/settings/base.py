@@ -15,6 +15,8 @@ BASE_DIR = Path(__file__).resolve().parent.parent.parent
 class Env(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
     tactical_nominal_equity: int = 0
+    # Alpha First (2026-11-16): congelar compras nuevas durante la remediación.
+    tactical_buy_paused: bool = False
 
     secret_key: str = "insecure-dev-only-secret-key"
     debug: bool = False
@@ -485,6 +487,7 @@ LOGGING = {
 # Fase 73: equity operable REAL de la cuenta (posiciones + cash, Alpaca paper).
 # Manda sobre la cartera registrada, que solo refleja posiciones.
 TACTICAL_NOMINAL_EQUITY = env.tactical_nominal_equity
+TACTICAL_BUY_PAUSED = env.tactical_buy_paused
 
 # --- Fase A.1: brazo de ejecución Alpaca (adapter aislado en apps/broker) ---
 # Solo paper-api: la ruta live NO existe en el código de esta fase.

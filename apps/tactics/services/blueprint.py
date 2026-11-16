@@ -378,6 +378,8 @@ def generate_blueprint(outcome: VerdictOutcome) -> TradeBlueprint | None:
     Devuelve el TradeBlueprint creado (o el existente si otro proceso lo
     ganó), o None con su SystemEvent de aborto.
     """
+    if settings.TACTICAL_BUY_PAUSED:
+        return None
     company: Company = outcome.verdict.company
     ticker = company.ticker
     parts: dict[str, Any] = {"ticker": ticker}

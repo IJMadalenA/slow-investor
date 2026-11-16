@@ -13,6 +13,7 @@ from decimal import Decimal
 
 from alpaca.common.exceptions import APIError
 from alpaca.trading.models import Order
+from django.conf import settings
 from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone as dj_timezone
@@ -223,6 +224,9 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args: str, **options: str) -> None:
+        if settings.TACTICAL_BUY_PAUSED:
+            self.stdout.write("compras congeladas: emit_orders no emite")
+            return
         service = AlpacaService()
         stats = {
             "emitted": 0,
