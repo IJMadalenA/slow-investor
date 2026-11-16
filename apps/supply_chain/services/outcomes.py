@@ -29,7 +29,9 @@ logger = logging.getLogger(__name__)
 
 DEFAULT_HORIZON_MONTHS = 6
 WINDOW_DAYS = 45
-BASE_LOOKBACK_DAYS = 90
+# La base debe ser contemporánea a la señal: un precio de hace 80 días no es
+# el precio que el comité conocía. 7 días cubren fines de semana/festivos.
+BASE_TOLERANCE_DAYS = 7
 # ponytail: piso bajo para permitir entornos pequeños; en producción el universo
 # aporta cientos de tickers por ventana y la mediana es estable de sobra.
 MIN_BENCHMARK_TICKERS = 2
@@ -149,7 +151,7 @@ def _measure_pending(outcome: VerdictOutcome, horizon_months: int, today: Any) -
     """Intenta medir un outcome PENDING. Devuelve su nuevo estado."""
     verdict = outcome.verdict
     vdate = signal_session(verdict.created_at)
-    base = _nearest_close(verdict.company_id, vdate, back=BASE_LOOKBACK_DAYS, forward=0)
+    base = _nearest_close(verdict.company_id, vdate, back=BASE_TOLERANCE_DAYS, forward=0)
     if base is None:
         # Sin precio base aún: gracia breve por si la ingesta de precios llega tarde;
         # pasado el margen, el veredicto es estructuralmente inmedible.
@@ -159,6 +161,10 @@ def _measure_pending(outcome: VerdictOutcome, horizon_months: int, today: Any) -
             return "unmeasurable"
         return "pending"
     end_target = add_months(vdate, horizon_months)
+    if today < end_target:
+        # Anti-lookahead: sin esta guarda, _nearest_close usaba el precio de hoy
+        # como "final" de un horizonte que aún no había vencido.
+        return "pending"
     final = _nearest_close(verdict.company_id, end_target, back=WINDOW_DAYS, forward=WINDOW_DAYS)
     if final is None:
         if today > end_target + timedelta(days=WINDOW_DAYS):
@@ -181,6 +187,26 @@ def _measure_pending(outcome: VerdictOutcome, horizon_months: int, today: Any) -
 
 
 FAST_HORIZONS = (15, 30, 60, 63, 90)
+
+
+def fast_result_valid(entry: Any, vdate: date) -> bool:
+    """True si una medición fast fue construida con una base point-in-time.
+
+    Los resultados viejos podían usar un precio futuro o de 80 días atrás como
+    base. Se re-miden en vez de confiar en ellos.
+    """
+    if not isinstance(entry, dict):
+        return False
+    if entry.get("unmeasurable"):
+        return True
+    try:
+        base_date = date.fromisoformat(str(entry["base_date"]))
+        final_date = date.fromisoformat(str(entry["final_date"]))
+    except (KeyError, TypeError, ValueError):
+        return False
+    if base_date > vdate or base_date < vdate - timedelta(days=BASE_TOLERANCE_DAYS):
+        return False
+    return final_date > base_date
 
 
 def _benchmark_cached(
@@ -270,11 +296,14 @@ def measure_fast_track(
     changed = False
     verdict = outcome.verdict
     vdate = signal_session(verdict.created_at)
-    base = _nearest_close(verdict.company_id, vdate, back=BASE_LOOKBACK_DAYS, forward=0)
+    base = _nearest_close(verdict.company_id, vdate, back=BASE_TOLERANCE_DAYS, forward=0)
     for horizon in FAST_HORIZONS:
         key = str(horizon)
         if key in results:
-            continue
+            if fast_result_valid(results[key], vdate):
+                continue
+            results.pop(key, None)
+            changed = True
         measured = _fast_window(outcome, horizon, today, benchmark_cache, base)
         if measured is None:
             continue

@@ -70,6 +70,21 @@ def test_is_hit_asymmetric() -> None:
 
 
 @pytest.mark.django_db
+def test_pending_horizon_not_matured_early() -> None:
+    company = _company("SLOW")
+    verdict = _verdict(company, days_ago=150)
+    vdate = dj_timezone.now().date() - timedelta(days=150)
+    DailyPrice.objects.create(company=company, trade_date=vdate, close=100.0)
+    DailyPrice.objects.create(company=company, trade_date=dj_timezone.now().date(), close=110.0)
+
+    ensure_outcomes(6)
+
+    outcome = VerdictOutcome.objects.get(verdict=verdict)
+    assert outcome.status == VerdictOutcome.Status.PENDING
+    assert outcome.alpha_pct is None
+
+
+@pytest.mark.django_db
 def test_benchmark_return_median_of_universe() -> None:
     a = _company("AAA")
     b = _company("BBB")

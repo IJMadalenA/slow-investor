@@ -8,7 +8,7 @@
 
 ## 1 · Resumen
 
-La auditoría independiente dictó **NO SHIP** sobre la medición inicial. Los diez must-fix se corrigieron antes de cerrar:
+La auditoría independiente dictó **NO SHIP** sobre la medición inicial. Los diez must-fix iniciales y los cuatro de la verificación final se corrigieron antes de cerrar:
 
 - fechas de señal y base point-in-time;
 - mezcla de `close` y `adj_close`;
@@ -21,7 +21,7 @@ La auditoría independiente dictó **NO SHIP** sobre la medición inicial. Los d
 - dividendo aplicado en el día equivocado;
 - `filed_date` en ingesta y aislamiento de experimentos.
 
-La suite queda en **1.698 tests**, `ruff` y `ty` limpios. Los artefactos de backtest, baseline y diagnóstico se regeneraron; algunos números cambiaron y están actualizados en sus documentos.
+La suite queda en **1.702 tests**, `ruff` y `ty` limpios. Los artefactos de backtest, baseline y diagnóstico se regeneraron; algunos números cambiaron y están actualizados en sus documentos.
 
 ---
 
@@ -39,6 +39,10 @@ La suite queda en **1.698 tests**, `ruff` y `ty` limpios. Los artefactos de back
 | 8 | Shadow dejaba entry/shares/stop/tp obsoletos tras recalcular | `_decorate` persiste todos los campos del resultado | `tests/test_shadow_ledger.py` |
 | 9 | Ingesta parcial borraba `adj_close`/OHLCV previos | `defaults` omite `None`; no pisa datos existentes | `tests/test_market_adj_close.py` |
 | 10 | Dividendo aplicado en el ex-date, no al cierre previo; `filed_date` solo por backfill; `experiment:` podía generar blueprints | `bisect_left - 1`; `_filed_date` en ingesta; filtros en blueprint | `tests/test_adjust.py`, `test_statements_hardening.py` |
+| 11 | `_measure_pending` medía un horizonte no vencido usando el precio de hoy | Guarda `today < end_target → PENDING` | `tests/test_outcomes.py` |
+| 12 | `_fast_window` aceptaba una base de hasta 90 días antes; los `fast_results` viejos no se invalidaban | Base a 7 días; `fast_result_valid` re-mide bases futuras/lejanas; `retro_score_outcomes` limpió 700 filas contaminadas | `tests/test_fast_outcomes.py` |
+| 13 | `_sector_returns` omitía un mes si el día 1 caía en fin de semana | `first_session_on_or_after`; `end` calculado desde la primera sesión | `tests/test_sessions.py`, `diagnostico.json` con 0 `alpha_sector` nulos |
+| 14 | Los shadow RETRO cerrados conservaban la simulación vieja | Se borraron y recrearon 53 RETRO; 49 cerrados, PF 1,16 | `shadow_v2.json` regenerado |
 
 También se corrigió:
 
@@ -88,11 +92,11 @@ Por nivel a 30 sesiones: BUY n=168, -2,97; SPECULATIVE_BUY n=103, -3,13; STRONG_
 
 Re-ejecutado:
 
-- 1.190 señales, 332 BUY.
-- Alpha mediano vs SPY: **-2,08 pp**.
-- Equal-weight: +1,17 pp.
-- Sector-neutral: **+0,57 pp** (n=308, media +1,54).
-- Artefacto sector-neutral vs SPY: **+2,65 pp**.
+- 1.204 señales, 346 BUY.
+- Alpha mediano vs SPY: **-2,35 pp**.
+- Equal-weight: +0,73 pp.
+- Sector-neutral: **+0,88 pp** (n=346, media +1,92; 0 nulos).
+- Artefacto equal-weight vs SPY: **+3,08 pp**; sector-neutral vs SPY: **+3,23 pp**.
 
 El sesgo de benchmark sigue siendo la primera causa de la diferencia entre el scorecard interno y SPY.
 
@@ -103,13 +107,15 @@ El sesgo de benchmark sigue siendo la primera causa de la diferencia entre el sc
 - 53 total, 49 cerrados, 4 abiertos actualizados.
 - Media +1,82 pp, mediana -2,31 pp, IC 95% [-4,52; +3,33].
 - Hit 46,9%, PF 1,16.
-- Sin cambio material tras el fix de campos absolutos.
+- Los 53 RETRO se borraron y recrearon con el simulador corregido; los 49
+  cerrados ya no conservan fair value/benchmark de la versión vieja. El
+  agregado no cambia materialmente, pero las filas individuales sí.
 
 ---
 
 ## 4 · Verificación
 
-- `uv run pytest -q --no-cov`: **1.698 passed**, 64 warnings.
+- `uv run pytest -q --no-cov`: **1.702 passed**, 64 warnings.
 - `uv run ruff check .`: limpio.
 - `uv run ty check`: limpio.
 - Sin migraciones nuevas en esta auditoría.

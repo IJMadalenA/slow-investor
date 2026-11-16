@@ -27,8 +27,9 @@ from django.utils import timezone
 
 from apps.fundamentals.services.point_in_time import factor_snapshot_as_of
 from apps.market.models import DailyPrice
-from apps.market.services.sessions import signal_session
+from apps.market.services.sessions import first_session_on_or_after, signal_session
 from apps.supply_chain.models import TribunalVerdict
+from apps.supply_chain.services.outcomes import fast_result_valid
 from apps.supply_chain.services.alpha import (
     price_on,
     price_on_date,
@@ -123,9 +124,11 @@ def _sector_returns(months: list[str], horizon: int) -> dict[tuple[str, str], fl
     cache: dict[tuple[str, str], float] = {}
     for month in months:
         year, mon = (int(part) for part in month.split("-"))
-        start = sessions_after(date(year, mon, 1), 0)
-        end = sessions_after(date(year, mon, 1), horizon)
-        if start is None or end is None:
+        start = first_session_on_or_after(date(year, mon, 1))
+        if start is None:
+            continue
+        end = sessions_after(start, horizon)
+        if end is None:
             continue
         rows = DailyPrice.objects.filter(trade_date__in=(start, end), close__gt=0).values(
             "company_id", "trade_date", "adj_close", "close", "company__sector"
@@ -166,7 +169,11 @@ def _signal_rows(horizon: int) -> list[dict]:
         outcome = getattr(verdict, "outcome", None)
         if outcome is not None:
             candidate = (outcome.fast_results or {}).get(str(horizon))
-            if candidate and not candidate.get("unmeasurable"):
+            if (
+                candidate
+                and not candidate.get("unmeasurable")
+                and fast_result_valid(candidate, vdate)
+            ):
                 fast = candidate
         if fast is not None:
             base_date = date.fromisoformat(fast["base_date"])

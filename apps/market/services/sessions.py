@@ -22,6 +22,16 @@ def last_session_on_or_before(day: date) -> date | None:
     )
 
 
+def first_session_on_or_after(day: date) -> date | None:
+    """Primera sesión SPY en `day` o después."""
+    return (
+        DailyPrice.objects.filter(company__ticker=SPY_TICKER, trade_date__gte=day)
+        .order_by("trade_date")
+        .values_list("trade_date", flat=True)
+        .first()
+    )
+
+
 def signal_session(created_at: Any) -> date:
     """Sesión cuyo cierre ya se conocía cuando se emitió el veredicto.
 

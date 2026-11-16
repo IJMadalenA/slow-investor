@@ -253,6 +253,64 @@ def test_benchmark_ignores_stale_prices() -> None:
 
 
 @pytest.mark.django_db
+def test_fast_invalidates_distant_or_future_base() -> None:
+    """Una base de hace 80d o del futuro no puede sostener una medición."""
+    company = _company("DIST")
+    verdict = _verdict(company, days_ago=60)
+    vdate = timezone.now().date() - timedelta(days=60)
+    DailyPrice.objects.create(
+        company=company,
+        trade_date=vdate - timedelta(days=80),
+        open=100.0,
+        high=100.0,
+        low=100.0,
+        close=100.0,
+        volume=1000,
+    )
+    DailyPrice.objects.create(
+        company=company,
+        trade_date=vdate + timedelta(days=15),
+        open=110.0,
+        high=110.0,
+        low=110.0,
+        close=110.0,
+        volume=1000,
+    )
+    outcome = VerdictOutcome.objects.create(verdict=verdict)
+
+    status = mod.measure_fast_track(outcome, timezone.now().date())
+
+    assert outcome.fast_results["15"].get("unmeasurable") is True
+    assert status == VerdictOutcome.FastStatus.UNMEASURABLE
+
+
+@pytest.mark.django_db
+def test_fast_result_valid_rejects_future_base() -> None:
+    vdate = timezone.now().date()
+    assert not mod.fast_result_valid(
+        {
+            "base_date": str(vdate + timedelta(days=1)),
+            "final_date": str(vdate + timedelta(days=15)),
+        },
+        vdate,
+    )
+    assert not mod.fast_result_valid(
+        {
+            "base_date": str(vdate - timedelta(days=80)),
+            "final_date": str(vdate + timedelta(days=15)),
+        },
+        vdate,
+    )
+    assert mod.fast_result_valid(
+        {
+            "base_date": str(vdate - timedelta(days=2)),
+            "final_date": str(vdate + timedelta(days=15)),
+        },
+        vdate,
+    )
+
+
+@pytest.mark.django_db
 def test_fast_single_price_is_unmeasurable_not_zero() -> None:
     """Un único precio anterior a la señal no puede servir de base Y final."""
     company = _company("ONEP")
@@ -265,8 +323,9 @@ def test_fast_single_price_is_unmeasurable_not_zero() -> None:
 
     status = mod.measure_fast_track(outcome, today)
 
-    assert outcome.fast_results["15"].get("unmeasurable") is True
-    assert status == VerdictOutcome.FastStatus.UNMEASURABLE
+    # El precio está fuera de la ventana de base (7d): no se inventa un 0%.
+    assert "15" not in outcome.fast_results
+    assert status == VerdictOutcome.FastStatus.PENDING
 
 
 @pytest.mark.django_db
