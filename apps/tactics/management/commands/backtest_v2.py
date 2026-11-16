@@ -8,7 +8,9 @@ from pathlib import Path
 
 from django.conf import settings
 from django.core.management.base import BaseCommand
+from django.db.models import Count
 
+from apps.market.models import DailyPrice
 from apps.tactics.services.backtest_v2 import build_panel, monthly_dates, run_period
 
 
@@ -60,8 +62,14 @@ class Command(BaseCommand):
             end,
             chosen,
         )
+        coverage = DailyPrice.objects.filter(trade_date__range=(start, end)).aggregate(
+            total=Count("id"), adj=Count("adj_close")
+        )
         payload = {
             "strategy_version": "v2",
+            "adj_close_coverage_pct": (
+                round(coverage["adj"] / coverage["total"] * 100, 1) if coverage["total"] else None
+            ),
             "data_window": {"start": str(start), "end": str(end)},
             "panel_dates": len(dates),
             "chosen_threshold": chosen,
@@ -70,6 +78,7 @@ class Command(BaseCommand):
             "test": test,
             "limitations": [
                 "2023 solo tiene precios amplios desde octubre",
+                "adj_close vacio: medicion price-return; close ajustado por splits",
                 "sector vacio: cap sectorial del 25% no implementado en el motor",
                 "earnings blackout es proxy con Filing, no calendario real",
                 "sesgo de supervivencia: universo = empresas con precios en DB",

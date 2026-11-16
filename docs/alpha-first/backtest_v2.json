@@ -1091,11 +1091,13 @@
   },
   "limitations": [
     "2023 solo tiene precios amplios desde octubre",
+    "adj_close vacio: backtest y shadow son price-return; close ya viene ajustado por splits",
     "sector vacio: cap sectorial del 25% no implementado en el motor",
     "earnings blackout es proxy con Filing, no calendario real",
     "sesgo de supervivencia: universo = empresas con precios en DB",
     "cierre forzado al final de cada periodo (exit_kind=TIME)",
     "el backtest usa factores cuantitativos, no señales LLM",
     "entrada simulada al open; el generador vivo usa LIMIT 0.5xATR"
-  ]
+  ],
+  "adj_close_coverage_pct": 0.0
 }

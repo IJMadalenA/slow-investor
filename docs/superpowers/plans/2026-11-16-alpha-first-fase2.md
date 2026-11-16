@@ -41,7 +41,7 @@
 - Create: `apps/tactics/migrations/0009_shadowtrade_blueprint_strategy_version.py`
 - Test: `tests/test_shadow_ledger.py`
 
-- [ ] **Step 1: Escribir el test que falla**
+- [x] **Step 1: Escribir el test que falla**
 
 ```python
 """ShadowTrade persiste una señal v2 sin tocar el broker."""
@@ -83,12 +83,12 @@ def test_shadow_trade_is_unique_per_verdict_and_version() -> None:
         ShadowTrade.objects.create(**kwargs)
 ```
 
-- [ ] **Step 2: Ejecutar el test y verlo fallar**
+- [x] **Step 2: Ejecutar el test y verlo fallar**
 
 Run: `uv run pytest tests/test_shadow_ledger.py -q --no-cov`
 Expected: FAIL con `ImportError: cannot import name 'ShadowTrade'`.
 
-- [ ] **Step 3: Implementar el modelo**
+- [x] **Step 3: Implementar el modelo**
 
 En `apps/tactics/models.py`, añadir `strategy_version = models.CharField(max_length=16, default="v1")` a `TradeBlueprint` y:
 
@@ -163,12 +163,12 @@ uv run python manage.py makemigrations tactics --name shadowtrade_blueprint_stra
 uv run python manage.py migrate tactics
 ```
 
-- [ ] **Step 4: Ejecutar el test y verlo pasar**
+- [x] **Step 4: Ejecutar el test y verlo pasar**
 
 Run: `uv run pytest tests/test_shadow_ledger.py -q --no-cov`
 Expected: 1 passed.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/tactics/models.py apps/tactics/migrations/0009_shadowtrade_blueprint_strategy_version.py tests/test_shadow_ledger.py
@@ -183,7 +183,7 @@ git commit -m "feat(tactics): shadow ledger v2 y version en blueprints"
 - Create: `apps/tactics/services/strategy_v2.py`
 - Test: `tests/test_strategy_v2.py`
 
-- [ ] **Step 1: Escribir el test que falla**
+- [x] **Step 1: Escribir el test que falla**
 
 ```python
 """Score v2, gate y simulación de salidas sin lookahead."""
@@ -234,12 +234,12 @@ def test_simulate_trade_prefers_stop_when_both_touched() -> None:
     assert out["entry_date"] == date(2026, 9, 2)
 ```
 
-- [ ] **Step 2: Ejecutar el test y verlo fallar**
+- [x] **Step 2: Ejecutar el test y verlo fallar**
 
 Run: `uv run pytest tests/test_strategy_v2.py -q --no-cov`
 Expected: FAIL con `ModuleNotFoundError`.
 
-- [ ] **Step 3: Implementar `strategy_v2.py`**
+- [x] **Step 3: Implementar `strategy_v2.py`**
 
 Constantes:
 
@@ -308,12 +308,12 @@ def score_rows(rows: list[dict]) -> list[dict]:
 
 `simulate_trade`: entrada en el open de la primera vela con `date > signal_date`, slippage adverso; stop = entry - `V2_ATR_MULTIPLE*atr`; TP = entry + `V2_RR*(entry-stop)`; `trail_after = entry + (entry-stop)`. Recorre velas: si `open <= stop` salida open; si `low <= stop` salida stop; si `high >= tp` salida tp; si ambos, SL primero. Tras `high >= trail_after`, `stop = max(stop, entry, high - V2_ATR_MULTIPLE*atr)`. Time stop al cierre de la vela 20. Calcula shares = floor(min(risk_budget/stop_distance, max_position/entry, ...)); para el shadow, notional fijo $10.000 si `equity` es None. Devuelve `entry_date`, `entry_price`, `exit_date`, `exit_price`, `exit_kind`, `pnl_pct`, `mfe_pct`, `mae_pct`, `days_held`.
 
-- [ ] **Step 4: Ejecutar el test y verlo pasar**
+- [x] **Step 4: Ejecutar el test y verlo pasar**
 
 Run: `uv run pytest tests/test_strategy_v2.py -q --no-cov`
 Expected: 2 passed.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/tactics/services/strategy_v2.py tests/test_strategy_v2.py
@@ -329,7 +329,7 @@ git commit -m "feat(tactics): score y gate v2 con salidas ATR"
 - Create: `apps/tactics/management/commands/backtest_v2.py`
 - Test: `tests/test_backtest_v2.py`
 
-- [ ] **Step 1: Escribir el test que falla**
+- [x] **Step 1: Escribir el test que falla**
 
 ```python
 """El backtest produce métricas y no usa datos futuros."""
@@ -362,12 +362,12 @@ def test_metrics_empty_is_zero() -> None:
     assert out["total_return_pct"] == 0.0
 ```
 
-- [ ] **Step 2: Ejecutar el test y verlo fallar**
+- [x] **Step 2: Ejecutar el test y verlo fallar**
 
 Run: `uv run pytest tests/test_backtest_v2.py -q --no-cov`
 Expected: FAIL con `ModuleNotFoundError`.
 
-- [ ] **Step 3: Implementar**
+- [x] **Step 3: Implementar**
 
 `monthly_dates(start, end)`: fechas SPY ordenadas; primera sesión de cada mes dentro del rango.
 
@@ -390,12 +390,12 @@ Comando `backtest_v2`:
 - Escribe JSON con `threshold`, `train`, `validation`, `test`, `trades` (solo resumen) y `data_window`.
 - Imprime tabla resumida.
 
-- [ ] **Step 4: Ejecutar el test y verlo pasar**
+- [x] **Step 4: Ejecutar el test y verlo pasar**
 
 Run: `uv run pytest tests/test_backtest_v2.py -q --no-cov`
 Expected: 2 passed.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/tactics/services/backtest_v2.py apps/tactics/management/commands/backtest_v2.py tests/test_backtest_v2.py
@@ -411,7 +411,7 @@ git commit -m "feat(tactics): backtest walk-forward v2"
 - Create: `apps/tactics/management/commands/shadow_ledger.py`
 - Modify: `tests/test_shadow_ledger.py`
 
-- [ ] **Step 1: Escribir el test que falla**
+- [x] **Step 1: Escribir el test que falla**
 
 ```python
 @pytest.mark.django_db
@@ -435,12 +435,12 @@ def test_create_retro_shadow_uses_next_open() -> None:
     assert shadow.entry_price >= 10
 ```
 
-- [ ] **Step 2: Ejecutar el test y verlo fallar**
+- [x] **Step 2: Ejecutar el test y verlo fallar**
 
 Run: `uv run pytest tests/test_shadow_ledger.py -q --no-cov`
 Expected: FAIL con `ModuleNotFoundError`.
 
-- [ ] **Step 3: Implementar**
+- [x] **Step 3: Implementar**
 
 `create_retro_shadows(start, end, gate=True, limit=None)`:
 - Itera `TribunalVerdict` BUY_LEVELS con `created_at.date()` en rango y sin shadow `(verdict, "v2", RETRO)`.
@@ -461,12 +461,12 @@ Comando `shadow_ledger`:
 - `--create-retro`, `--update`, `--report`, `--start`, `--end`, `--output`.
 - Sin flags: `--update --report`.
 
-- [ ] **Step 4: Ejecutar el test y verlo pasar**
+- [x] **Step 4: Ejecutar el test y verlo pasar**
 
 Run: `uv run pytest tests/test_shadow_ledger.py -q --no-cov`
 Expected: 2 passed.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/tactics/services/shadow.py apps/tactics/management/commands/shadow_ledger.py tests/test_shadow_ledger.py
@@ -482,7 +482,7 @@ git commit -m "feat(tactics): shadow ledger retro y actualizacion diaria"
 - Modify: `apps/tactics/services/blueprint.py:375`
 - Test: `tests/test_strategy_v2.py`
 
-- [ ] **Step 1: Escribir el test que falla**
+- [x] **Step 1: Escribir el test que falla**
 
 ```python
 @pytest.mark.django_db
@@ -494,12 +494,12 @@ def test_v2_gate_blocks_unqualified_signal(monkeypatch) -> None:
     assert bp.generate_blueprint(_outcome()) is None
 ```
 
-- [ ] **Step 2: Ejecutar el test y verlo fallar**
+- [x] **Step 2: Ejecutar el test y verlo fallar**
 
 Run: `uv run pytest tests/test_strategy_v2.py::test_v2_gate_blocks_unqualified_signal -q --no-cov`
 Expected: FAIL porque el flag no existe.
 
-- [ ] **Step 3: Implementar**
+- [x] **Step 3: Implementar**
 
 En `Env`: `tactical_strategy_version: str = "v1"`; en settings: `TACTICAL_STRATEGY_VERSION = env.tactical_strategy_version`.
 
@@ -517,12 +517,12 @@ En `blueprint.py`, tras el guard de congelación:
 
 `evaluate_entry_v2(company, as_of)` devuelve `{"passed", "score", "reasons", "snapshot"}`; usa `universe_as_of` y la fila de la empresa.
 
-- [ ] **Step 4: Ejecutar el test y verlo pasar**
+- [x] **Step 4: Ejecutar el test y verlo pasar**
 
 Run: `uv run pytest tests/test_strategy_v2.py -q --no-cov`
 Expected: 3 passed.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add config/settings/base.py apps/tactics/services/blueprint.py tests/test_strategy_v2.py
@@ -537,12 +537,12 @@ git commit -m "feat(tactics): hook de gate v2 detras de flag"
 - Create: `docs/alpha-first/backtest_v2.json`, `docs/alpha-first/backtest_v2.md`
 - Create: `docs/alpha-first/shadow_v2.json`, `docs/alpha-first/shadow_v2.md`
 
-- [ ] **Step 1: Tests rápidos**
+- [x] **Step 1: Tests rápidos**
 
 Run: `uv run pytest tests/test_strategy_v2.py tests/test_backtest_v2.py tests/test_shadow_ledger.py -q --no-cov`
 Expected: all passed.
 
-- [ ] **Step 2: Backtest**
+- [x] **Step 2: Backtest**
 
 Run:
 
@@ -554,7 +554,7 @@ uv run python manage.py backtest_v2 \
 
 Expected: JSON con `threshold`, `train`, `validation`, `test`; sin excepción. Si tarda >10 min, reducir `--limit 200` y documentarlo.
 
-- [ ] **Step 3: Shadow retro**
+- [x] **Step 3: Shadow retro**
 
 Run:
 
@@ -566,12 +566,12 @@ uv run python manage.py shadow_ledger \
 
 Expected: `created > 0`; trades cerrados con `alpha_pct` y benchmark SPY.
 
-- [ ] **Step 4: Escribir los dos informes**
+- [x] **Step 4: Escribir los dos informes**
 
 `backtest_v2.md`: ventana, umbral elegido, métricas train/valid/test, drawdown, profit factor, n trades, limitaciones (2023 parcial, sector vacío, earnings proxy, sin LLM en el backtest).
 `shadow_v2.md`: n señales, aprobadas/rechazadas por motivo, alpha vs SPY, hit rate, profit factor, comparación con baseline v1, límites.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add docs/alpha-first/backtest_v2.json docs/alpha-first/backtest_v2.md docs/alpha-first/shadow_v2.json docs/alpha-first/shadow_v2.md
@@ -585,7 +585,7 @@ git commit -m "docs(alpha-first): backtest y shadow v2"
 **Files:**
 - Create: `docs/alpha-first/fase2-auditoria.md`
 
-- [ ] **Step 1: Gates de calidad**
+- [x] **Step 1: Gates de calidad**
 
 Run:
 
@@ -597,7 +597,7 @@ uv run ty check
 
 Expected: suite verde; ruff y ty limpios.
 
-- [ ] **Step 2: Verificar no-lookahead y no-órdenes**
+- [x] **Step 2: Verificar no-lookahead y no-órdenes**
 
 Comprobar en código y datos:
 
@@ -607,7 +607,7 @@ Comprobar en código y datos:
 - `ShadowTrade` no tiene ruta a `AlpacaService`.
 - `TACTICAL_BUY_PAUSED` sigue `true`; no hay órdenes de compra vivas.
 
-- [ ] **Step 3: Revisión independiente**
+- [x] **Step 3: Revisión independiente**
 
 Invocar el subagente `reviewer` con el diff de Fase 2 y pedir:
 - bugs de lógica,
@@ -616,11 +616,11 @@ Invocar el subagente `reviewer` con el diff de Fase 2 y pedir:
 - riesgos de datos,
 - tests ausentes.
 
-- [ ] **Step 4: Escribir `fase2-auditoria.md`**
+- [x] **Step 4: Escribir `fase2-auditoria.md`**
 
 Incluir: alcance, commits, gates, hallazgos del reviewer, limitaciones estadísticas, decisión sobre el gate (no descongelar aún), y próximos pasos.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add docs/alpha-first/fase2-auditoria.md

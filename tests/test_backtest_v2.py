@@ -53,7 +53,7 @@ def test_run_period_enters_after_signal_and_closes() -> None:
             high=10.5,
             low=9.5,
             close=10,
-            adj_close=10,
+            adj_close=5,
             volume=1_000_000,
         )
     panel = {
@@ -69,4 +69,5 @@ def test_run_period_enters_after_signal_and_closes() -> None:
     out = run_period(panel, start, date(2026, 3, 31), 80, initial=100_000)
     assert out["metrics"]["n_trades"] == 1
     assert out["trades"][0]["entry_date"] > str(start)
+    assert out["trades"][0]["entry_price"] == pytest.approx(5.0025, rel=1e-4)
     assert out["trades"][0]["exit_kind"] in {"SL", "TP", "TIME"}

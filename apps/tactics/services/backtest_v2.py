@@ -164,7 +164,10 @@ def run_period(
                 if atr_value is None:
                     continue
                 stop = entry - V2_ATR_MULTIPLE * atr_value
-                gross = sum(p["shares"] * p["entry_price"] for p in positions.values())
+                gross = sum(
+                    p["shares"] * last_close.get(cid, p["entry_price"])
+                    for cid, p in positions.items()
+                )
                 shares = size_v2(
                     equity=cash
                     + sum(
@@ -268,7 +271,7 @@ def run_period(
     last_day = sessions[-1]
     for cid, pos in list(positions.items()):
         bar = bars.get(cid, {}).get(last_day)
-        close = float((bar or {}).get("close") or pos["entry_price"])
+        close = float((bar or {}).get("close") or pos["entry_price"]) * (1 - V2_SLIPPAGE)
         cash += pos["shares"] * close
         bench = spy_return(pos["entry_date"], last_day)
         pnl = (close / pos["entry_price"] - 1) * 100

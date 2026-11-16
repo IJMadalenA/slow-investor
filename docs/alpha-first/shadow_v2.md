@@ -5,9 +5,10 @@ Ventana: 2026-08-23 a 2026-11-13. Señales: veredictos BUY del Tribunal
 si pasa, se simula entrada al open siguiente con 5 pb de slippage, stop 2,75
 ATR, TP 2R, trailing tras +1R y time stop 20 sesiones. Sin órdenes reales.
 
-La simulación usa OHLC ajustado (`adj_close/close`) y la señal se fecha en la
-última sesión cerrada antes del timestamp del veredicto, no en el cierre del
-mismo día. La entrada exige una sesión posterior al veredicto.
+La simulación usa OHLC del proveedor (`close` ajustado por splits, sin
+dividendos; `adj_close` vacío en la DB) y la señal se fecha en la última sesión
+cerrada antes del timestamp del veredicto, no en el cierre del mismo día. La
+entrada exige una sesión posterior al veredicto.
 
 ## Gate
 
@@ -31,6 +32,7 @@ el gate.
 
 Agregado: n=1. No hay intervalo de confianza ni profit factor útiles. El único
 trade es un trailing stop con ganancia; no demuestra nada sobre la estrategia.
+La cifra es price-return (sin dividendos) porque `adj_close` no está poblado.
 
 ## Comparación con v1
 

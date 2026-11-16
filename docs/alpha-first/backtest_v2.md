@@ -4,8 +4,9 @@ Ventana: 2023-10-01 a 2026-10-31. Panel mensual: 37 fechas; universo de 300
 empresas por ADV20. Estrategia long-only, máximo 10 posiciones, riesgo 0,5%
 por trade, stop 2,75 ATR, TP 2R, trailing tras +1R y time stop 20 sesiones.
 Entrada al open de la sesión siguiente a la señal; 5 pb de slippage por lado.
-Datos: OHLC ajustado por `adj_close/close` para la simulación, `adj_close` para
-SPY y `filed_date` para fundamentales point-in-time.
+Datos: OHLC del proveedor (`close` ya ajustado por splits, sin dividendos) y
+`filed_date` para fundamentales point-in-time. `adj_close` está vacío en la DB
+(0% de cobertura): la medición es **price-return**, no total return.
 
 ## Resultado
 
@@ -37,6 +38,9 @@ grid 50/60 dio +23,49% train, -13,67 pp vs SPY, PF 3,71, 102 trades y mediana
 ## Limitaciones
 
 - 2023 solo tiene precios amplios desde octubre; el train real empieza ahí.
+- `adj_close` no está poblado (0% de filas). El `close` del proveedor está
+  ajustado por splits, pero no por dividendos; las cifras son price-return.
+  Un backfill total-return puede mover algunos pp, no el signo esperado.
 - `Company.sector` está vacío en la mayoría del universo. El cap sectorial del
   25% **no está implementado** en el motor; solo se conserva el campo. No se
   puede afirmar que el cap haya filtrado nada.

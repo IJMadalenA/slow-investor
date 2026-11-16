@@ -96,4 +96,31 @@ def test_v2_gate_blocks_unqualified_signal(monkeypatch) -> None:
         "evaluate_entry_v2",
         lambda *a, **k: {"passed": False, "reasons": ["score"]},
     )
+    monkeypatch.setattr(
+        bp, "latest_price", lambda *a, **k: (_ for _ in ()).throw(AssertionError("gate no cortó"))
+    )
     assert bp.generate_blueprint(outcome) is None
+
+
+@pytest.mark.django_db
+def test_evaluate_entry_v2_does_not_mutate_cached_universe() -> None:
+    from apps.tactics.services.strategy_v2 import evaluate_entry_v2
+
+    company = Company.objects.create(ticker="CACHE")
+    rows = [
+        {
+            "company_id": company.id,
+            "score": 90.0,
+            "passed": True,
+            "reasons": [],
+            "price": 10.0,
+            "adv20": 3_000_000.0,
+            "market_cap": 3_000_000_000.0,
+            "valuation_margin": 0.1,
+        }
+    ]
+    first = evaluate_entry_v2(company, date(2026, 9, 1), rows=rows)
+    second = evaluate_entry_v2(company, date(2026, 9, 1), rows=rows)
+    assert first["passed"] is True
+    assert second["passed"] is True
+    assert rows[0]["reasons"] == []
