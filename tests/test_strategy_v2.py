@@ -12,6 +12,7 @@ from apps.supply_chain.models import TribunalVerdict, VerdictOutcome
 from apps.tactics.services.strategy_v2 import (
     V2_ATR_MULTIPLE,
     V2_SCORE_MIN,
+    adjusted_bar,
     score_rows,
     simulate_trade,
 )
@@ -43,6 +44,22 @@ def test_score_rewards_positive_factors() -> None:
     assert scored[0]["score"] == 100.0
     assert V2_SCORE_MIN > 0
     assert V2_ATR_MULTIPLE == 2.75
+
+
+def test_adjusted_bar_scales_ohlc_by_adj_close_ratio() -> None:
+    row = {
+        "trade_date": date(2026, 9, 2),
+        "open": 100,
+        "high": 110,
+        "low": 90,
+        "close": 100,
+        "adj_close": 50,
+    }
+    out = adjusted_bar(row)
+    assert out["open"] == 50
+    assert out["high"] == 55
+    assert out["low"] == 45
+    assert out["close"] == 50
 
 
 def test_simulate_trade_prefers_stop_when_both_touched() -> None:

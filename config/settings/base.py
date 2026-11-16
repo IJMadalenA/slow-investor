@@ -16,7 +16,7 @@ class Env(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
     tactical_nominal_equity: int = 0
     # Alpha First (2026-11-16): congelar compras nuevas durante la remediación.
-    tactical_buy_paused: bool = False
+    tactical_buy_paused: bool = True
     tactical_strategy_version: str = "v1"
 
     secret_key: str = "insecure-dev-only-secret-key"

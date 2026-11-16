@@ -6,6 +6,7 @@ import json
 from datetime import date
 from pathlib import Path
 
+from django.conf import settings
 from django.core.management.base import BaseCommand
 
 from apps.tactics.services.backtest_v2 import build_panel, monthly_dates, run_period
@@ -38,9 +39,7 @@ class Command(BaseCommand):
         best: tuple[float, dict] | None = None
         train_results: dict[str, dict] = {}
         for threshold in thresholds:
-            result = run_period(
-                {d: panel[d] for d in train_dates}, start, train_end, threshold, limit=limit
-            )
+            result = run_period({d: panel[d] for d in train_dates}, start, train_end, threshold)
             train_results[str(threshold)] = result["metrics"]
             m = result["metrics"]
             median = m["median_trade_alpha_pct"] or -999
@@ -54,14 +53,12 @@ class Command(BaseCommand):
             date(2025, 1, 1),
             val_end,
             chosen,
-            limit=limit,
         )
         test = run_period(
             {d: panel[d] for d in test_dates},
             date(2026, 1, 1),
             end,
             chosen,
-            limit=limit,
         )
         payload = {
             "strategy_version": "v2",
@@ -73,12 +70,17 @@ class Command(BaseCommand):
             "test": test,
             "limitations": [
                 "2023 solo tiene precios amplios desde octubre",
-                "sector vacio en la mayoria de empresas: cap sectorial no efectivo",
+                "sector vacio: cap sectorial del 25% no implementado en el motor",
                 "earnings blackout es proxy con Filing, no calendario real",
+                "sesgo de supervivencia: universo = empresas con precios en DB",
+                "cierre forzado al final de cada periodo (exit_kind=TIME)",
                 "el backtest usa factores cuantitativos, no señales LLM",
+                "entrada simulada al open; el generador vivo usa LIMIT 0.5xATR",
             ],
         }
         output = Path(options["output"])
+        if not output.is_absolute():
+            output = Path(settings.BASE_DIR) / output
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
         self.stdout.write(

@@ -26,11 +26,30 @@ V2_MAX_POSITIONS = 10
 V2_MIN_PRICE = 5.0
 V2_MIN_ADV = 2_000_000.0
 V2_MIN_MCAP = 2_000_000_000.0
-V2_SCORE_MIN = 60.0
+V2_SCORE_MIN = 80.0
 V2_SLIPPAGE = 0.0005
 V2_TIME_STOP = 20
 V2_NOTIONAL = 10_000.0
 SCORE_FACTORS = ("altman", "momentum_6m", "gross_margin", "fcf_margin", "size_log", "adv20")
+
+
+def adjusted_bar(row: dict[str, Any]) -> dict[str, Any]:
+    """OHLC ajustado por split/dividendo usando adj_close/close del mismo día.
+
+    El motor simula retornos totales; `close` crudo solo sirve para liquidez y
+    market cap. Si falta adj_close, se usa el bruto (sin inventar factor).
+    """
+    close = row.get("close")
+    adj = row.get("adj_close")
+    if close and adj and float(close) > 0:
+        ratio = float(adj) / float(close)
+        out = dict(row)
+        for key in ("open", "high", "low"):
+            value = row.get(key)
+            out[key] = float(value) * ratio if value is not None else None
+        out["close"] = float(adj)
+        return out
+    return dict(row)
 
 
 def adv20(company_id: int, as_of: date) -> float | None:
@@ -147,6 +166,10 @@ def universe_as_of(as_of: date, limit: int = 300) -> list[dict[str, Any]]:
     score_rows(rows)
     for row in rows:
         gate_row(row, regime)
+        company = companies.get(row["company_id"])
+        if company is not None and earnings_blackout(company, as_of):
+            row["passed"] = False
+            row["reasons"] = [*row["reasons"], "earnings_blackout"]
     return rows
 
 
@@ -154,7 +177,7 @@ def evaluate_entry_v2(
     company: Company, as_of: date, rows: list[dict[str, Any]] | None = None
 ) -> dict[str, Any]:
     """Evalúa una empresa contra el universo del día (para el hook vivo)."""
-    rows = list(rows) if rows is not None else universe_as_of(as_of)
+    rows = [dict(item) for item in rows] if rows is not None else universe_as_of(as_of)
     row = next((item for item in rows if item["company_id"] == company.id), None)
     if row is None:
         row = factor_row(company, as_of)
@@ -163,10 +186,10 @@ def evaluate_entry_v2(
         rows.append(row)
         score_rows(rows)
         gate_row(row, spy_regime(as_of))
-    if float(row.get("score") or 0) < V2_SCORE_MIN:
+    if float(row.get("score") or 0) < V2_SCORE_MIN and "score" not in row["reasons"]:
         row["passed"] = False
         row["reasons"] = [*row["reasons"], "score"]
-    if earnings_blackout(company, as_of):
+    if earnings_blackout(company, as_of) and "earnings_blackout" not in row["reasons"]:
         row["passed"] = False
         row["reasons"] = [*row["reasons"], "earnings_blackout"]
     return {
@@ -224,6 +247,7 @@ def simulate_trade(
     *,
     bars: list[dict[str, Any]],
     signal_date: date,
+    entry_after: date | None = None,
     atr: float,
     equity: float | None = None,
     risk_pct: float = V2_RISK_PCT,
@@ -235,7 +259,8 @@ def simulate_trade(
     notional: float = V2_NOTIONAL,
 ) -> dict[str, Any]:
     """Entrada al open siguiente, SL antes que TP, trailing tras +1R y time stop."""
-    entry_idx = next((i for i, bar in enumerate(bars) if bar["date"] > signal_date), None)
+    cutoff = entry_after or signal_date
+    entry_idx = next((i for i, bar in enumerate(bars) if bar["date"] > cutoff), None)
     if entry_idx is None:
         return _empty_result()
     entry_raw = bars[entry_idx].get("open") or bars[entry_idx].get("close")

@@ -15,6 +15,7 @@ from apps.tactics.services.strategy_v2 import (
     V2_MAX_POSITIONS,
     V2_SLIPPAGE,
     V2_TIME_STOP,
+    adjusted_bar,
     size_v2,
     universe_as_of,
 )
@@ -50,9 +51,9 @@ def _load_bars(
         trade_date__gte=start,
         trade_date__lte=end,
         close__gt=0,
-    ).values("company_id", "trade_date", "open", "high", "low", "close")
+    ).values("company_id", "trade_date", "open", "high", "low", "close", "adj_close")
     for row in rows:
-        out[row["company_id"]][row["trade_date"]] = row
+        out[row["company_id"]][row["trade_date"]] = adjusted_bar(row)
     return out
 
 
@@ -115,7 +116,6 @@ def run_period(
     end: date,
     score_min: float,
     *,
-    limit: int = 300,
     initial: float = 100_000.0,
 ) -> dict[str, Any]:
     """Cartera long-only con entradas al open siguiente y salidas v2."""
@@ -142,6 +142,7 @@ def run_period(
     trades: list[dict[str, Any]] = []
     curve: list[tuple[date, float]] = []
     atr_cache: dict[tuple[int, date], float | None] = {}
+    last_close: dict[int, float] = {}
 
     def spy_close(day: date) -> float | None:
         bar = spy_bars.get(day)
@@ -167,8 +168,7 @@ def run_period(
                 shares = size_v2(
                     equity=cash
                     + sum(
-                        p["shares"]
-                        * float((bars.get(cid, {}).get(day) or {}).get("close") or p["entry_price"])
+                        p["shares"] * last_close.get(cid, p["entry_price"])
                         for cid, p in positions.items()
                     ),
                     cash=cash,
@@ -242,6 +242,10 @@ def run_period(
             )
             del positions[cid]
 
+        for cid in positions:
+            bar = bars.get(cid, {}).get(day)
+            if bar and bar.get("close"):
+                last_close[cid] = float(bar["close"])
         equity = cash + sum(
             p["shares"] * float((bars.get(cid, {}).get(day) or {}).get("close") or p["entry_price"])
             for cid, p in positions.items()

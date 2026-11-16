@@ -16,6 +16,7 @@ from apps.supply_chain.services.tribunal import BUY_LEVELS
 from apps.tactics.models import ShadowTrade
 from apps.tactics.services.atr import atr
 from apps.tactics.services.strategy_v2 import (
+    adjusted_bar,
     evaluate_entry_v2,
     simulate_trade,
     universe_as_of,
@@ -46,7 +47,10 @@ def _bars(company_id: int, start: date, end: date | None = None) -> list[dict[st
     )
     if end is not None:
         qs = qs.filter(trade_date__lte=end)
-    return list(qs.order_by("trade_date").values("trade_date", "open", "high", "low", "close"))
+    rows = qs.order_by("trade_date").values(
+        "trade_date", "open", "high", "low", "close", "adj_close"
+    )
+    return [adjusted_bar(row) for row in rows]
 
 
 def _atr_at(bars: list[dict[str, Any]], signal_date: date) -> float | None:
@@ -90,6 +94,24 @@ def _decorate(shadow: ShadowTrade, result: dict[str, Any], last_date: date) -> N
     shadow.days_held = result.get("days_held") or None
 
 
+def _signal_session(created_at: Any) -> date:
+    """Última sesión cerrada antes del veredicto (nunca el cierre del mismo día).
+
+    Sin hora de cierre fiable en DB, se usa 21:00 UTC como proxy conservador
+    de las 16:00 ET: antes de esa hora, la señal solo conocía el cierre previo.
+    """
+    day = created_at.date()
+    if created_at.hour < 21:
+        previous = (
+            DailyPrice.objects.filter(company__ticker="SPY", trade_date__lt=day)
+            .order_by("-trade_date")
+            .values_list("trade_date", flat=True)
+            .first()
+        )
+        return previous or day
+    return day
+
+
 def create_retro_shadows(
     start: date, end: date, *, gate: bool = True, limit: int | None = None
 ) -> int:
@@ -115,7 +137,7 @@ def create_retro_shadows(
     for verdict in qs:
         if verdict.id in existing:
             continue
-        signal_date = verdict.created_at.date()
+        signal_date = _signal_session(verdict.created_at)
         decision: dict[str, Any] = {"passed": True, "score": None, "reasons": [], "snapshot": {}}
         if gate:
             if signal_date not in universe_cache:
@@ -132,6 +154,7 @@ def create_retro_shadows(
         result = simulate_trade(
             bars=[{**row, "date": row["trade_date"]} for row in bars],
             signal_date=signal_date,
+            entry_after=verdict.created_at.date(),
             atr=atr_value,
         )
         if result["status"] == "NO_ENTRY":
@@ -178,7 +201,7 @@ def gate_audit(start: date, end: date) -> dict[str, Any]:
     total = 0
     for verdict in qs:
         total += 1
-        signal_date = verdict.created_at.date()
+        signal_date = _signal_session(verdict.created_at)
         if signal_date not in cache:
             cache[signal_date] = universe_as_of(signal_date)
         decision = evaluate_entry_v2(verdict.company, signal_date, rows=cache[signal_date])
@@ -203,6 +226,7 @@ def update_shadow(shadow: ShadowTrade, today: date | None = None) -> ShadowTrade
     result = simulate_trade(
         bars=[{**row, "date": row["trade_date"]} for row in bars],
         signal_date=shadow.signal_date,
+        entry_after=shadow.entry_date - timedelta(days=1),
         atr=atr_value,
     )
     if result["status"] == "NO_ENTRY":

@@ -6,6 +6,7 @@ import json
 from datetime import date
 from pathlib import Path
 
+from django.conf import settings
 from django.core.management.base import BaseCommand
 
 from apps.tactics.services.shadow import (
@@ -45,6 +46,8 @@ class Command(BaseCommand):
         payload = {"created": created, "updated": updated, "report": report, "audit": audit}
         if options["output"]:
             output = Path(options["output"])
+            if not output.is_absolute():
+                output = Path(settings.BASE_DIR) / output
             output.parent.mkdir(parents=True, exist_ok=True)
             output.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
         self.stdout.write(json.dumps(payload, ensure_ascii=False))

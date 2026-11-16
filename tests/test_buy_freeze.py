@@ -39,5 +39,12 @@ def test_generate_blueprint_blocked_when_paused() -> None:
 
 @pytest.mark.django_db
 @override_settings(TACTICAL_BUY_PAUSED=True)
-def test_emit_orders_blocked_when_paused() -> None:
+def test_emit_orders_blocked_when_paused(monkeypatch) -> None:
+    from apps.broker.management.commands import emit_orders as module
+
+    class NoAlpaca:
+        def __init__(self):
+            raise AssertionError("emit_orders no debe tocar Alpaca con la compra congelada")
+
+    monkeypatch.setattr(module, "AlpacaService", NoAlpaca)
     call_command("emit_orders")

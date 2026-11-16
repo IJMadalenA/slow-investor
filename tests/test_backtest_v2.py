@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 
-from apps.tactics.services.backtest_v2 import metrics, monthly_dates
+from apps.tactics.services.backtest_v2 import metrics, monthly_dates, run_period
 
 
 @pytest.mark.django_db
@@ -27,3 +27,46 @@ def test_metrics_empty_is_zero() -> None:
     out = metrics([], [], 100_000, 100_000)
     assert out["n_trades"] == 0
     assert out["total_return_pct"] == 0.0
+
+
+@pytest.mark.django_db
+def test_run_period_enters_after_signal_and_closes() -> None:
+    from apps.filings.models import Company
+    from apps.market.models import DailyPrice
+
+    spy = Company.objects.create(ticker="SPY")
+    company = Company.objects.create(ticker="BT")
+    start = date(2026, 1, 5)
+    days = [
+        date(2025, 12, 1) + timedelta(days=i)
+        for i in range(120)
+        if (date(2025, 12, 1) + timedelta(days=i)).weekday() < 5
+    ]
+    for day in days:
+        DailyPrice.objects.create(
+            company=spy, trade_date=day, open=100, high=101, low=99, close=100, adj_close=100
+        )
+        DailyPrice.objects.create(
+            company=company,
+            trade_date=day,
+            open=10,
+            high=10.5,
+            low=9.5,
+            close=10,
+            adj_close=10,
+            volume=1_000_000,
+        )
+    panel = {
+        start: [
+            {
+                "company_id": company.id,
+                "ticker": "BT",
+                "score": 90.0,
+                "passed": True,
+            }
+        ]
+    }
+    out = run_period(panel, start, date(2026, 3, 31), 80, initial=100_000)
+    assert out["metrics"]["n_trades"] == 1
+    assert out["trades"][0]["entry_date"] > str(start)
+    assert out["trades"][0]["exit_kind"] in {"SL", "TP", "TIME"}

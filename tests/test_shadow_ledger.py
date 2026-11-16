@@ -56,5 +56,6 @@ def test_create_retro_shadow_uses_next_open() -> None:
     created = create_retro_shadows(start=date(2026, 9, 1), end=date(2026, 9, 30), gate=False)
     assert created == 1
     shadow = ShadowTrade.objects.get()
-    assert shadow.entry_date > shadow.signal_date
+    assert shadow.signal_date < date(2026, 9, 1)
+    assert shadow.entry_date > date(2026, 9, 1)
     assert shadow.entry_price >= 10
