@@ -12,6 +12,8 @@ class DailyPrice(TimeStampedUUIDModel):
     high = models.FloatField(null=True, blank=True)
     low = models.FloatField(null=True, blank=True)
     close = models.FloatField(null=True, blank=True)
+    adj_close = models.FloatField(null=True, blank=True)
+    split_factor = models.FloatField(null=True, blank=True)
     volume = models.FloatField(null=True, blank=True)
 
     class Meta:

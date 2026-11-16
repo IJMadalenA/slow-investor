@@ -129,7 +129,7 @@ def _ohlcv(item: dict[str, Any], symbol: str, trade_date: date) -> dict[str, flo
     explícitamente (es int para isinstance).
     """
     parsed: dict[str, float | None] = {}
-    for key in ("open", "high", "low", "close", "volume"):
+    for key in ("open", "high", "low", "close", "adj_close", "volume"):
         value = item.get(key)
         if value is None:
             parsed[key] = None
@@ -185,6 +185,7 @@ def ingest_prices(
                 "high": parsed["high"],
                 "low": parsed["low"],
                 "close": parsed["close"],
+                "adj_close": parsed["adj_close"],
                 "volume": parsed["volume"],
             },
         )
