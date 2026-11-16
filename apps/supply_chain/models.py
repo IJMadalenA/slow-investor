@@ -175,7 +175,7 @@ class VerdictOutcome(TimeStampedUUIDModel):
         max_length=16, choices=FastStatus.choices, default=FastStatus.PENDING
     )
     fast_results = models.JSONField(default=dict)
-    benchmark_symbol = models.CharField(max_length=16, blank=True, default="SPY")
+    benchmark_symbol = models.CharField(max_length=16, blank=True, default="equal_weight")
     horizon_days = models.PositiveSmallIntegerField(null=True, blank=True)
     strategy_version = models.CharField(max_length=16, blank=True, default="")
     feature_snapshot = models.JSONField(null=True, blank=True)
