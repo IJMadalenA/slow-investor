@@ -13,7 +13,7 @@ SPY_TICKER = "SPY"
 BASE_TOLERANCE_DAYS = 7
 
 
-def _price_on(ticker: str, target: date, tolerance: int = BASE_TOLERANCE_DAYS) -> float | None:
+def price_on(ticker: str, target: date, tolerance: int = BASE_TOLERANCE_DAYS) -> float | None:
     rows = (
         DailyPrice.objects.filter(
             company__ticker=ticker,
@@ -37,8 +37,8 @@ def _price_on(ticker: str, target: date, tolerance: int = BASE_TOLERANCE_DAYS) -
 
 
 def spy_return(start: date, end: date) -> float | None:
-    base = _price_on(SPY_TICKER, start)
-    final = _price_on(SPY_TICKER, end)
+    base = price_on(SPY_TICKER, start)
+    final = price_on(SPY_TICKER, end)
     if base is None or final is None or final <= 0:
         return None
     return final / base - 1
