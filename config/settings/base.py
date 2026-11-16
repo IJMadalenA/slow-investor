@@ -17,6 +17,7 @@ class Env(BaseSettings):
     tactical_nominal_equity: int = 0
     # Alpha First (2026-11-16): congelar compras nuevas durante la remediación.
     tactical_buy_paused: bool = False
+    tactical_strategy_version: str = "v1"
 
     secret_key: str = "insecure-dev-only-secret-key"
     debug: bool = False
@@ -488,6 +489,7 @@ LOGGING = {
 # Manda sobre la cartera registrada, que solo refleja posiciones.
 TACTICAL_NOMINAL_EQUITY = env.tactical_nominal_equity
 TACTICAL_BUY_PAUSED = env.tactical_buy_paused
+TACTICAL_STRATEGY_VERSION = env.tactical_strategy_version
 
 # --- Fase A.1: brazo de ejecución Alpaca (adapter aislado en apps/broker) ---
 # Solo paper-api: la ruta live NO existe en el código de esta fase.

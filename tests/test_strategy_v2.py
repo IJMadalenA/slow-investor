@@ -1,0 +1,82 @@
+"""Score v2, gate y simulación de salidas sin lookahead."""
+
+from __future__ import annotations
+
+from datetime import date
+
+import pytest
+from django.test import override_settings
+
+from apps.filings.models import Company
+from apps.supply_chain.models import TribunalVerdict, VerdictOutcome
+from apps.tactics.services.strategy_v2 import (
+    V2_ATR_MULTIPLE,
+    V2_SCORE_MIN,
+    score_rows,
+    simulate_trade,
+)
+
+
+def test_score_rewards_positive_factors() -> None:
+    rows = [
+        {
+            "company_id": 1,
+            "altman": 5,
+            "momentum_6m": 0.2,
+            "gross_margin": 0.5,
+            "fcf_margin": 0.1,
+            "size_log": 10,
+            "adv20": 50_000_000,
+        },
+        {
+            "company_id": 2,
+            "altman": 1,
+            "momentum_6m": -0.2,
+            "gross_margin": 0.1,
+            "fcf_margin": -0.1,
+            "size_log": 9,
+            "adv20": 5_000_000,
+        },
+    ]
+    scored = score_rows(rows)
+    assert scored[0]["score"] > scored[1]["score"]
+    assert scored[0]["score"] == 100.0
+    assert V2_SCORE_MIN > 0
+    assert V2_ATR_MULTIPLE == 2.75
+
+
+def test_simulate_trade_prefers_stop_when_both_touched() -> None:
+    bars = [
+        {"date": date(2026, 9, 2), "open": 10, "high": 10.5, "low": 9.8, "close": 10},
+        {"date": date(2026, 9, 3), "open": 10, "high": 16, "low": 7, "close": 9},
+    ]
+    out = simulate_trade(
+        bars=bars,
+        signal_date=date(2026, 9, 1),
+        atr=1.0,
+        equity=100_000,
+        risk_pct=0.5,
+        max_position_pct=10,
+        slippage=0.0005,
+    )
+    assert out["exit_kind"] == "SL"
+    assert out["entry_date"] == date(2026, 9, 2)
+
+
+@pytest.mark.django_db
+@override_settings(TACTICAL_STRATEGY_VERSION="v2", TACTICAL_BUY_PAUSED=False)
+def test_v2_gate_blocks_unqualified_signal(monkeypatch) -> None:
+    from apps.tactics.services import blueprint as bp
+    from apps.tactics.services import strategy_v2
+
+    company = Company.objects.create(ticker="GATE")
+    verdict = TribunalVerdict.objects.create(
+        company=company, source="evaluate", verdict="BUY", rationale="r", model="m"
+    )
+    outcome = VerdictOutcome.objects.create(verdict=verdict)
+    monkeypatch.setattr(
+        strategy_v2,
+        "evaluate_entry_v2",
+        lambda *a, **k: {"passed": False, "reasons": ["score"]},
+    )
+    assert bp.generate_blueprint(outcome) is None

@@ -387,6 +387,14 @@ def generate_blueprint(outcome: VerdictOutcome) -> TradeBlueprint | None:
     def abort(reason: str) -> None:
         _abort(reason, company, parts)
 
+    if settings.TACTICAL_STRATEGY_VERSION == "v2":
+        from apps.tactics.services.strategy_v2 import evaluate_entry_v2
+
+        decision = evaluate_entry_v2(company, as_of=dj_timezone.localdate())
+        if not decision["passed"]:
+            abort("gate v2: " + ", ".join(decision["reasons"]))
+            return None
+
     price_row = latest_price(ticker)
     entry_market = (
         Decimal(str(price_row.close))
@@ -594,6 +602,7 @@ def generate_blueprint(outcome: VerdictOutcome) -> TradeBlueprint | None:
                     },
                 },
                 status=status,
+                strategy_version=settings.TACTICAL_STRATEGY_VERSION,
             )
         parts["shares"] = sizing.shares
         warning_note = f" [{'; '.join(cap_warnings)}]" if cap_warnings else ""

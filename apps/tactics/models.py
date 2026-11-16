@@ -85,6 +85,7 @@ class TradeBlueprint(TimeStampedUUIDModel):
     oco_spec = models.JSONField(default=dict)
 
     status = models.CharField(max_length=12, choices=Status.choices, default=Status.GENERATED)
+    strategy_version = models.CharField(max_length=16, default="v1")
     order_status = models.CharField(
         max_length=12, choices=OrderStatus.choices, null=True, blank=True
     )
@@ -260,3 +261,70 @@ class TradeAutopsy(TimeStampedUUIDModel):
 
     def __str__(self) -> str:
         return f"{self.company.ticker} {self.classification} MAE {self.mae_pct}%"
+
+
+class ShadowTrade(TimeStampedUUIDModel):
+    """Trade hipotético v2: señal, entrada al open siguiente, salida simulada.
+
+    No toca el broker. La señal es una fila real del Tribunal; el trade es la
+    decisión v2 (gate, sizing y salidas) que se habría tomado con esa señal.
+    """
+
+    class Status(models.TextChoices):
+        OPEN = "OPEN"
+        CLOSED = "CLOSED"
+
+    class ExitKind(models.TextChoices):
+        SL = "SL"
+        TP = "TP"
+        TIME = "TIME"
+        MANUAL = "MANUAL"
+
+    class Mode(models.TextChoices):
+        RETRO = "RETRO"
+        LIVE = "LIVE"
+
+    verdict = models.ForeignKey(
+        "supply_chain.TribunalVerdict", on_delete=models.PROTECT, related_name="shadow_trades"
+    )
+    company = models.ForeignKey(
+        "filings.Company", on_delete=models.PROTECT, related_name="shadow_trades"
+    )
+    strategy_version = models.CharField(max_length=16, default="v2")
+    signal_version = models.CharField(max_length=16, default="v1")
+    mode = models.CharField(max_length=8, choices=Mode.choices, default=Mode.LIVE)
+    signal_date = models.DateField()
+    score = models.FloatField(null=True, blank=True)
+    gate_reasons = models.JSONField(default=list)
+    feature_snapshot = models.JSONField(default=dict)
+    entry_date = models.DateField()
+    entry_price = models.DecimalField(max_digits=12, decimal_places=4)
+    shares = models.DecimalField(max_digits=12, decimal_places=4)
+    notional = models.DecimalField(max_digits=14, decimal_places=2)
+    stop_price = models.DecimalField(max_digits=12, decimal_places=4)
+    tp_price = models.DecimalField(max_digits=12, decimal_places=4)
+    trail_after = models.DecimalField(max_digits=12, decimal_places=4)
+    status = models.CharField(max_length=8, choices=Status.choices, default=Status.OPEN)
+    exit_date = models.DateField(null=True, blank=True)
+    exit_price = models.DecimalField(max_digits=12, decimal_places=4, null=True, blank=True)
+    exit_kind = models.CharField(max_length=8, choices=ExitKind.choices, null=True, blank=True)
+    pnl_pct = models.FloatField(null=True, blank=True)
+    benchmark_symbol = models.CharField(max_length=16, default="SPY")
+    benchmark_return_pct = models.FloatField(null=True, blank=True)
+    alpha_pct = models.FloatField(null=True, blank=True)
+    mfe_pct = models.FloatField(null=True, blank=True)
+    mae_pct = models.FloatField(null=True, blank=True)
+    days_held = models.PositiveSmallIntegerField(null=True, blank=True)
+    meta = models.JSONField(default=dict)
+
+    class Meta:
+        ordering = ["-signal_date"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["verdict", "strategy_version", "mode"],
+                name="uniq_shadow_verdict_version_mode",
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.company.ticker} shadow {self.strategy_version} ({self.status})"
