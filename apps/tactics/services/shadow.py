@@ -156,6 +156,7 @@ def create_retro_shadows(
             signal_date=signal_date,
             entry_after=verdict.created_at.date(),
             atr=atr_value,
+            fair_value=(decision.get("snapshot") or {}).get("fair_value"),
         )
         if result["status"] == "NO_ENTRY":
             continue
@@ -176,7 +177,11 @@ def create_retro_shadows(
             stop_price=Decimal(str(round(result["stop_price"], 4))),
             tp_price=Decimal(str(round(result["tp_price"], 4))),
             trail_after=Decimal(str(round(result["trail_after"], 4))),
-            meta={"model": verdict.model, "verdict": verdict.verdict},
+            meta={
+                "model": verdict.model,
+                "verdict": verdict.verdict,
+                "fair_value": (decision.get("snapshot") or {}).get("fair_value"),
+            },
         )
         _decorate(shadow, result, bars[-1]["trade_date"])
         shadow.save()
@@ -228,6 +233,7 @@ def update_shadow(shadow: ShadowTrade, today: date | None = None) -> ShadowTrade
         signal_date=shadow.signal_date,
         entry_after=shadow.entry_date - timedelta(days=1),
         atr=atr_value,
+        fair_value=(shadow.meta or {}).get("fair_value"),
     )
     if result["status"] == "NO_ENTRY":
         return shadow

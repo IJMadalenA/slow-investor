@@ -21,7 +21,7 @@ class Command(BaseCommand):
         parser.add_argument("--start", default="2023-10-01")
         parser.add_argument("--end", default="2026-10-31")
         parser.add_argument("--limit", type=int, default=300)
-        parser.add_argument("--thresholds", default="50,60,70,80")
+        parser.add_argument("--thresholds", default="40,50,60,70,80")
         parser.add_argument("--output", default="docs/alpha-first/backtest_v2.json")
 
     def handle(self, *args, **options):
@@ -38,18 +38,21 @@ class Command(BaseCommand):
         val_dates = [d for d in dates if train_end < d <= val_end]
         test_dates = [d for d in dates if d > val_end]
 
-        best: tuple[float, dict] | None = None
         train_results: dict[str, dict] = {}
+        eligible: list[tuple[float, dict]] = []
         for threshold in thresholds:
             result = run_period({d: panel[d] for d in train_dates}, start, train_end, threshold)
             train_results[str(threshold)] = result["metrics"]
             m = result["metrics"]
-            median = m["median_trade_alpha_pct"] or -999
-            if m["n_trades"] >= 10 and (
-                best is None or median > (best[1]["median_trade_alpha_pct"] or -999)
-            ):
-                best = (threshold, m)
-        chosen = best[0] if best else thresholds[0]
+            if m["n_trades"] >= 30 and m["alpha_vs_spy_pct"] is not None:
+                eligible.append((threshold, m))
+        # Menor umbral dentro de 1 pp del mejor alpha: prioriza muestra shadow
+        # sin comprar una degradación material de alpha.
+        if eligible:
+            best_alpha = max(m["alpha_vs_spy_pct"] for _, m in eligible)
+            chosen = min(t for t, m in eligible if m["alpha_vs_spy_pct"] >= best_alpha - 1.0)
+        else:
+            chosen = thresholds[0]
         validation = run_period(
             {d: panel[d] for d in val_dates},
             date(2025, 1, 1),
@@ -78,9 +81,9 @@ class Command(BaseCommand):
             "test": test,
             "limitations": [
                 "2023 solo tiene precios amplios desde octubre",
-                "adj_close vacio: medicion price-return; close ajustado por splits",
-                "sector vacio: cap sectorial del 25% no implementado en el motor",
-                "earnings blackout es proxy con Filing, no calendario real",
+                "adj_close calculado desde dividendos: total-return aproximado",
+                "cap sectorial 25% solo aplica a sectores conocidos; resto sin cap",
+                "earnings: yfinance donde hay evento; fallback Filing ±7d",
                 "sesgo de supervivencia: universo = empresas con precios en DB",
                 "cierre forzado al final de cada periodo (exit_kind=TIME)",
                 "el backtest usa factores cuantitativos, no señales LLM",

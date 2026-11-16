@@ -35,6 +35,26 @@ class DailyPrice(TimeStampedUUIDModel):
         return f"{self.company.ticker} {self.trade_date}"
 
 
+class EarningsEvent(TimeStampedUUIDModel):
+    """Fecha de presentación de resultados (calendario, no filing)."""
+
+    company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name="earnings")
+    report_date = models.DateField()
+    timing = models.CharField(max_length=8, blank=True, default="")
+    source = models.CharField(max_length=16, default="yfinance")
+
+    class Meta:
+        ordering = ["-report_date"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["company", "report_date"], name="uniq_earnings_company_date"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.company.ticker} earnings {self.report_date}"
+
+
 class DividendPayment(TimeStampedUUIDModel):
     """Pago de dividendo por fecha ex-dividendo (Fase 45: columna vertebral).
 

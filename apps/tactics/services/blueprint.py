@@ -471,15 +471,25 @@ def generate_blueprint(outcome: VerdictOutcome) -> TradeBlueprint | None:
     if cap_warnings:
         parts["cap_warnings"] = cap_warnings
 
-    # B.3 — Sizing Aristocrático: dosis = base(nivel) x margen DCF x momentum.
-    # El descuento es la brecha real entre la entrada despejada y el ancla.
+    # B.3 — Sizing Aristocrático. v2 usa dosis fija 0,5%, ATR 2,75 y RR 2,0
+    # para que el vivo mida lo mismo que el shadow/backtest.
     discount_pct = (Decimal(str(fair_price)) - entry) / Decimal(str(fair_price)) * 100
     momentum = _momentum_20d(company)
-    risk_dose = sizing_svc.dynamic_risk_pct(outcome.verdict.verdict, discount_pct, momentum)
-    parts["risk_pct"] = (
-        f"{risk_dose} ({outcome.verdict.verdict} x margen {discount_pct:.1f}% "
-        f"x momentum {(f'{momentum:.1f}%') if momentum is not None else 'sin datos'})"
-    )
+    v2 = settings.TACTICAL_STRATEGY_VERSION == "v2"
+    if v2:
+        risk_dose = Decimal("0.50")
+        atr_multiple = Decimal("2.75")
+        rr_min = Decimal("2.00")
+        cap_pct = min(cap_pct, Decimal("10"))
+        parts["risk_pct"] = "0.50 (v2 fijo)"
+    else:
+        risk_dose = sizing_svc.dynamic_risk_pct(outcome.verdict.verdict, discount_pct, momentum)
+        atr_multiple = ATR_MULTIPLE
+        rr_min = sizing_svc.RR_MIN
+        parts["risk_pct"] = (
+            f"{risk_dose} ({outcome.verdict.verdict} x margen {discount_pct:.1f}% "
+            f"x momentum {(f'{momentum:.1f}%') if momentum is not None else 'sin datos'})"
+        )
 
     pre_heat = heat_used()
     sizing = sizing_svc.size_position(
@@ -489,7 +499,8 @@ def generate_blueprint(outcome: VerdictOutcome) -> TradeBlueprint | None:
         equity=equity,
         weight_cap_pct=Decimal(str(cap_pct)),
         risk_pct=risk_dose,
-        atr_multiple=ATR_MULTIPLE,
+        atr_multiple=atr_multiple,
+        rr_min=rr_min,
         heat_used=pre_heat,
     )
     if sizing.abort_reason is not None or sizing.sl_price is None:
@@ -516,6 +527,22 @@ def generate_blueprint(outcome: VerdictOutcome) -> TradeBlueprint | None:
             f"{ADD_AGGREGATE_MULT}); promedia a la baja con martingala no"
         )
         return None
+    if v2 and sizing.position_value is not None:
+        live_gross = sum(
+            (
+                Decimal(value)
+                for value in TradeBlueprint.objects.filter(oco_resolved_at__isnull=True)
+                .exclude(status=TradeBlueprint.Status.STALE)
+                .values_list("position_value", flat=True)
+            ),
+            Decimal("0"),
+        )
+        if live_gross + Decimal(str(sizing.position_value)) > equity * Decimal("0.50"):
+            abort(
+                f"{ticker}: gross v2 superaría 50% del equity "
+                f"({live_gross} + {sizing.position_value} > {equity * Decimal('0.50')})"
+            )
+            return None
     # Compuerta B (Fase LLM): el Juez audita ANTES del bloque atómico (I/O de
     # red fuera de la transacción). Audita la dosis pre-lock: el re-sizing
     # bajo heat solo puede REDUCIR la posición, jamás agrandarla — lo
@@ -548,7 +575,8 @@ def generate_blueprint(outcome: VerdictOutcome) -> TradeBlueprint | None:
                     equity=equity,
                     weight_cap_pct=Decimal(str(cap_pct)),
                     risk_pct=risk_dose,
-                    atr_multiple=ATR_MULTIPLE,
+                    atr_multiple=atr_multiple,
+                    rr_min=rr_min,
                     heat_used=live_heat,
                 )
                 if sizing.abort_reason is not None or sizing.sl_price is None:
@@ -560,7 +588,7 @@ def generate_blueprint(outcome: VerdictOutcome) -> TradeBlueprint | None:
                 outcome=outcome,
                 atr_value=atr_frozen,
                 atr_period=ATR_PERIOD,
-                atr_multiple=ATR_MULTIPLE,
+                atr_multiple=atr_multiple,
                 entry_price=entry,
                 fair_value_price=Decimal(str(fair_price)),
                 equity_value=equity,

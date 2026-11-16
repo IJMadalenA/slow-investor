@@ -16,6 +16,7 @@ from apps.tactics.services.strategy_v2 import (
     V2_SLIPPAGE,
     V2_TIME_STOP,
     adjusted_bar,
+    sector_allows,
     size_v2,
     universe_as_of,
 )
@@ -164,33 +165,48 @@ def run_period(
                 if atr_value is None:
                     continue
                 stop = entry - V2_ATR_MULTIPLE * atr_value
-                gross = sum(
+                fair = row.get("fair_value")
+                if fair is not None and float(fair) <= entry:
+                    continue
+                equity_now = cash + sum(
                     p["shares"] * last_close.get(cid, p["entry_price"])
                     for cid, p in positions.items()
                 )
                 shares = size_v2(
-                    equity=cash
-                    + sum(
-                        p["shares"] * last_close.get(cid, p["entry_price"])
-                        for cid, p in positions.items()
-                    ),
+                    equity=equity_now,
                     cash=cash,
                     entry=entry,
                     stop=stop,
-                    gross_exposure=gross,
+                    gross_exposure=sum(
+                        p["shares"] * last_close.get(cid, p["entry_price"])
+                        for cid, p in positions.items()
+                    ),
                     open_positions=len(positions),
                 )
                 if shares <= 0:
+                    continue
+                sector = row.get("sector") or "Unknown"
+                sector_value = sum(
+                    p["shares"] * last_close.get(cid, p["entry_price"])
+                    for cid, p in positions.items()
+                    if p.get("sector") == sector
+                )
+                if not sector_allows(sector, sector_value, equity_now, shares * entry):
                     continue
                 cash -= shares * entry
                 positions[row["company_id"]] = {
                     "company_id": row["company_id"],
                     "ticker": row["ticker"],
+                    "sector": sector,
                     "entry_date": day,
                     "entry_price": entry,
                     "shares": shares,
                     "stop": stop,
-                    "tp": entry + 2 * (entry - stop),
+                    "tp": (
+                        min(entry + 2 * (entry - stop), float(fair))
+                        if fair
+                        else entry + 2 * (entry - stop)
+                    ),
                     "trail_after": entry + (entry - stop),
                     "atr": atr_value,
                     "days": 0,
@@ -230,6 +246,7 @@ def run_period(
             trades.append(
                 {
                     "ticker": pos["ticker"],
+                    "sector": pos.get("sector"),
                     "entry_date": str(pos["entry_date"]),
                     "exit_date": str(day),
                     "entry_price": round(pos["entry_price"], 4),
@@ -278,6 +295,7 @@ def run_period(
         trades.append(
             {
                 "ticker": pos["ticker"],
+                "sector": pos.get("sector"),
                 "entry_date": str(pos["entry_date"]),
                 "exit_date": str(last_day),
                 "entry_price": round(pos["entry_price"], 4),

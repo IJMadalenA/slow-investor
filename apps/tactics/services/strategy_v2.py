@@ -12,9 +12,11 @@ from typing import Any
 
 from django.db.models import Avg, Count, F
 
-from apps.filings.models import Company, Filing
+from apps.filings.models import Company
 from apps.fundamentals.services.point_in_time import factor_snapshot_as_of
 from apps.market.models import DailyPrice
+from apps.market.services.earnings import earnings_blackout as event_blackout
+from apps.market.services.fair_value import sector_key
 from apps.supply_chain.services.alpha import spy_regime
 
 V2_RISK_PCT = 0.5
@@ -26,7 +28,7 @@ V2_MAX_POSITIONS = 10
 V2_MIN_PRICE = 5.0
 V2_MIN_ADV = 2_000_000.0
 V2_MIN_MCAP = 2_000_000_000.0
-V2_SCORE_MIN = 80.0
+V2_SCORE_MIN = 40.0
 V2_SLIPPAGE = 0.0005
 V2_TIME_STOP = 20
 V2_NOTIONAL = 10_000.0
@@ -68,11 +70,20 @@ def factor_row(company: Company, as_of: date, adv: float | None = None) -> dict[
     snapshot = factor_snapshot_as_of(company, as_of)
     if not snapshot:
         return None
+    price = snapshot.get("price")
+    margin = snapshot.get("valuation_margin")
+    fair_value = (
+        float(price) * (1 + float(margin))
+        if price is not None and margin is not None and float(price) > 0
+        else None
+    )
+    sector = company.sector or sector_key(company)
     row: dict[str, Any] = {
         "company_id": company.id,
         "ticker": company.ticker,
-        "sector": company.sector or "Unknown",
+        "sector": "Unknown" if sector == "unknown" else sector,
         **snapshot,
+        "fair_value": fair_value,
         "adv20": adv if adv is not None else adv20(company.id, as_of),
     }
     return row
@@ -98,24 +109,8 @@ def score_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 def earnings_blackout(company: Company, as_of: date) -> bool:
-    """Proxy sin calendario: última presentación 10-Q/10-K y su aniversario +91d.
-
-    No es un calendario de earnings real; se documenta como limitación. La
-    ventana es de ±7 días naturales (≈5 sesiones).
-    """
-    last = (
-        Filing.objects.filter(
-            company=company,
-            form_type__in=("10-Q", "10-K"),
-            filing_date__lte=as_of,
-        )
-        .order_by("-filing_date")
-        .values_list("filing_date", flat=True)
-        .first()
-    )
-    if last is None:
-        return False
-    return abs((as_of - last).days) <= 7 or abs((as_of - (last + timedelta(days=91))).days) <= 7
+    """Calendario real; si no hay evento, cae al proxy de Filing."""
+    return event_blackout(company, as_of)
 
 
 def gate_row(row: dict[str, Any], regime: str | None) -> dict[str, Any]:
@@ -200,6 +195,19 @@ def evaluate_entry_v2(
     }
 
 
+def sector_allows(
+    sector: str | None,
+    sector_value: float,
+    equity: float,
+    new_value: float,
+    cap_pct: float = 25.0,
+) -> bool:
+    """Cap sectorial solo para sectores conocidos; 'Unknown' no bloquea."""
+    if not sector or sector == "Unknown" or equity <= 0:
+        return True
+    return sector_value + new_value <= equity * cap_pct / 100
+
+
 def size_v2(
     *,
     equity: float,
@@ -257,6 +265,7 @@ def simulate_trade(
     tp_rr: float = V2_RR,
     time_stop: int = V2_TIME_STOP,
     notional: float = V2_NOTIONAL,
+    fair_value: float | None = None,
 ) -> dict[str, Any]:
     """Entrada al open siguiente, SL antes que TP, trailing tras +1R y time stop."""
     cutoff = entry_after or signal_date
@@ -270,6 +279,10 @@ def simulate_trade(
     risk = atr_multiple * float(atr)
     stop = entry - risk
     tp = entry + tp_rr * risk
+    if fair_value is not None:
+        if fair_value <= entry:
+            return _empty_result()
+        tp = min(tp, float(fair_value))
     trail_after = entry + risk
     if stop <= 0:
         return _empty_result()
