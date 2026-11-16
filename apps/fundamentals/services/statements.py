@@ -19,7 +19,7 @@ from openbb import obb
 
 from apps.core.services.client import RATE_LIMIT_DELAYS, UpstreamError, cascade, fetch_cached
 from apps.core.services.json import to_json_safe
-from apps.filings.models import Company
+from apps.filings.models import Company, Filing
 from apps.fundamentals.models import Statement
 
 logger = logging.getLogger(__name__)
@@ -553,6 +553,21 @@ def parse_period_end(item: dict[str, Any]) -> date | None:
     return None
 
 
+def _filed_date(company_id: int, period_end: date) -> date | None:
+    """Primer 10-K/10-Q posterior al cierre: fecha de disponibilidad point-in-time."""
+    return (
+        Filing.objects.filter(
+            company_id=company_id,
+            period_of_report=period_end,
+            form_type__in=("10-K", "10-Q"),
+            filing_date__gte=period_end,
+        )
+        .order_by("filing_date")
+        .values_list("filing_date", flat=True)
+        .first()
+    )
+
+
 def ingest_statements(
     ticker: str,
     statement_type: str,
@@ -597,6 +612,7 @@ def ingest_statements(
                 "fiscal_year": item.get("fiscal_year"),
                 "fiscal_period": str(item.get("fiscal_period") or ""),
                 "currency": str(item.get("reported_currency") or ""),
+                "filed_date": _filed_date(company.pk, period_end),
                 "data": item,
             },
         )

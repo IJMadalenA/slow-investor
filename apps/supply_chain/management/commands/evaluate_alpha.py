@@ -6,11 +6,18 @@ import json
 from collections import defaultdict
 from pathlib import Path
 
+from django.conf import settings
 from django.core.management.base import BaseCommand
 from django.utils import timezone
 
+from apps.market.services.sessions import signal_session
 from apps.supply_chain.models import TribunalVerdict
-from apps.supply_chain.services.alpha import price_on, sessions_after, spy_return, summarize
+from apps.supply_chain.services.alpha import (
+    price_on_date,
+    sessions_after,
+    spy_return_exact,
+    summarize,
+)
 from apps.supply_chain.services.tribunal import BUY_LEVELS
 
 
@@ -34,16 +41,20 @@ class Command(BaseCommand):
             .order_by("created_at")
         )
         for verdict in verdicts.iterator():
-            vdate = verdict.created_at.date()
+            vdate = signal_session(verdict.created_at)
             end = sessions_after(vdate, horizon)
             if end is None:
                 continue
-            base = price_on(verdict.company.ticker, vdate, allow_future=False)
-            final = price_on(verdict.company.ticker, end)
-            spy = spy_return(vdate, end)
-            if base is None or final is None or spy is None or base <= 0:
+            base = price_on_date(verdict.company.ticker, vdate, allow_future=False)
+            final = price_on_date(verdict.company.ticker, end)
+            if base is None or final is None or base[1] <= 0:
                 continue
-            ticker_ret = (final / base - 1) * 100
+            base_date, base_price = base
+            final_date, final_price = final
+            spy = spy_return_exact(base_date, final_date)
+            if spy is None:
+                continue
+            ticker_ret = (final_price / base_price - 1) * 100
             alpha = ticker_ret - spy * 100
             rows.append(alpha)
             by_level[verdict.verdict].append(alpha)
@@ -58,6 +69,8 @@ class Command(BaseCommand):
             "by_month": {k: summarize(v) for k, v in sorted(by_month.items())},
         }
         output = Path(options["output"])
+        if not output.is_absolute():
+            output = Path(settings.BASE_DIR) / output
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
         self.stdout.write(json.dumps(payload, ensure_ascii=False))

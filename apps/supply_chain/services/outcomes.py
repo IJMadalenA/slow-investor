@@ -20,6 +20,7 @@ from django.db.models import QuerySet
 from django.utils import timezone
 
 from apps.market.models import DailyPrice
+from apps.market.services.sessions import signal_session
 from apps.supply_chain.models import TribunalVerdict, VerdictOutcome
 from apps.supply_chain.services.alpha import sessions_after
 from apps.supply_chain.services.tribunal import BUY_LEVELS, SELL_LEVELS
@@ -48,19 +49,20 @@ def add_months(d: Any, months: int) -> Any:
 def _nearest_close(
     company_id: int, target: Any, *, back: int, forward: int
 ) -> tuple[Any, float] | None:
-    """Close más cercano a la fecha objetivo dentro de [target-back, target+forward]."""
+    """Precio total-return más cercano dentro de [target-back, target+forward]."""
     lo, hi = target - timedelta(days=back), target + timedelta(days=forward)
     best: tuple[Any, float] | None = None
     rows = (
-        DailyPrice.objects.filter(
-            company_id=company_id, trade_date__range=(lo, hi), close__isnull=False
-        )
-        .exclude(close=0)
+        DailyPrice.objects.filter(company_id=company_id, trade_date__range=(lo, hi))
         .order_by("trade_date")
+        .values("trade_date", "adj_close", "close")
     )
     for row in rows:
-        if best is None or abs((row.trade_date - target).days) < abs((best[0] - target).days):
-            best = (row.trade_date, float(row.close))
+        price = row["adj_close"] if row["adj_close"] is not None else row["close"]
+        if price is None or price <= 0:
+            continue
+        if best is None or abs((row["trade_date"] - target).days) < abs((best[0] - target).days):
+            best = (row["trade_date"], float(price))
     return best
 
 
@@ -75,30 +77,32 @@ def benchmark_return(start: Any, end: Any) -> float | None:
     lo = start - timedelta(days=WINDOW_DAYS)
     hi = start + timedelta(days=WINDOW_DAYS)
     qs = (
-        DailyPrice.objects.filter(trade_date__range=(lo, hi), close__isnull=False)
-        .exclude(close=0)
-        .values("company_id", "trade_date", "close")
+        DailyPrice.objects.filter(trade_date__range=(lo, hi))
+        .values("company_id", "trade_date", "adj_close", "close")
         .order_by("company_id", "trade_date")
     )
     for row in qs:
         # El MÁS CERCANO a start (bug hallado por auditoría: la sobrescritura
         # dejaba el ÚLTIMO precio de la ventana — en horizontes cortos el
         # benchmark quedaba invertido y el alpha, corrupto).
+        price = row["adj_close"] if row["adj_close"] is not None else row["close"]
+        if price is None or price <= 0:
+            continue
         cur = starts.get(row["company_id"])
         if cur is None or abs((row["trade_date"] - start).days) < abs((cur[0] - start).days):
-            starts[row["company_id"]] = (row["trade_date"], float(row["close"]))
+            starts[row["company_id"]] = (row["trade_date"], float(price))
     lo2, hi2 = end - timedelta(days=WINDOW_DAYS), end + timedelta(days=WINDOW_DAYS)
     ends_by_company: dict[int, list[tuple[Any, float]]] = {}
     qs2 = (
-        DailyPrice.objects.filter(trade_date__range=(lo2, hi2), close__isnull=False)
-        .exclude(close=0)
-        .values("company_id", "trade_date", "close")
+        DailyPrice.objects.filter(trade_date__range=(lo2, hi2))
+        .values("company_id", "trade_date", "adj_close", "close")
         .order_by("company_id", "trade_date")
     )
     for row in qs2:
-        ends_by_company.setdefault(row["company_id"], []).append(
-            (row["trade_date"], float(row["close"]))
-        )
+        price = row["adj_close"] if row["adj_close"] is not None else row["close"]
+        if price is None or price <= 0:
+            continue
+        ends_by_company.setdefault(row["company_id"], []).append((row["trade_date"], float(price)))
     for company_id, (base_date, base_price) in starts.items():
         candidates = ends_by_company.get(company_id)
         if not candidates:
@@ -144,8 +148,8 @@ def is_hit(verdict_level: str, alpha_pct: float) -> bool:
 def _measure_pending(outcome: VerdictOutcome, horizon_months: int, today: Any) -> str:
     """Intenta medir un outcome PENDING. Devuelve su nuevo estado."""
     verdict = outcome.verdict
-    vdate = verdict.created_at.date()
-    base = _nearest_close(verdict.company_id, vdate, back=BASE_LOOKBACK_DAYS, forward=WINDOW_DAYS)
+    vdate = signal_session(verdict.created_at)
+    base = _nearest_close(verdict.company_id, vdate, back=BASE_LOOKBACK_DAYS, forward=0)
     if base is None:
         # Sin precio base aún: gracia breve por si la ingesta de precios llega tarde;
         # pasado el margen, el veredicto es estructuralmente inmedible.
@@ -208,7 +212,7 @@ def _fast_window(
     backfill ahorra 3 queries repetidas por outcome). La tolerancia del final
     es proporcional al horizonte: ±45d en uno de 15d medía basura."""
     verdict = outcome.verdict
-    vdate = verdict.created_at.date()
+    vdate = signal_session(verdict.created_at)
     if horizon == 63:
         end_target = sessions_after(vdate, 63)
         if end_target is None:
@@ -265,8 +269,8 @@ def measure_fast_track(
     results = dict(outcome.fast_results or {})
     changed = False
     verdict = outcome.verdict
-    vdate = verdict.created_at.date()
-    base = _nearest_close(verdict.company_id, vdate, back=BASE_LOOKBACK_DAYS, forward=WINDOW_DAYS)
+    vdate = signal_session(verdict.created_at)
+    base = _nearest_close(verdict.company_id, vdate, back=BASE_LOOKBACK_DAYS, forward=0)
     for horizon in FAST_HORIZONS:
         key = str(horizon)
         if key in results:
@@ -356,6 +360,8 @@ def ensure_outcome_for_verdict(verdict: TribunalVerdict) -> VerdictOutcome:
     esperar al scoring de las 10:00. La medición posterior (WF03) es el ciclo
     normal del outcome.
     """
+    if (verdict.source or "").startswith("experiment:"):
+        raise ValueError("un veredicto de experimento no genera outcome operativo")
     outcome, _created = VerdictOutcome.objects.get_or_create(verdict=verdict)
     return outcome
 
@@ -438,9 +444,9 @@ def run_daily_scoring(horizon_months: int = DEFAULT_HORIZON_MONTHS) -> dict[str,
 def build_scorecard() -> dict[str, Any]:
     """Hit-rate y alpha mediano por source, nivel y modelo (solo MATURED con alpha)."""
     rows = list(
-        VerdictOutcome.objects.filter(
-            status=VerdictOutcome.Status.MATURED, alpha_pct__isnull=False
-        ).select_related("verdict")
+        VerdictOutcome.objects.filter(status=VerdictOutcome.Status.MATURED, alpha_pct__isnull=False)
+        .exclude(verdict__source__startswith="experiment:")
+        .select_related("verdict")
     )
 
     def bucket(subset: list[VerdictOutcome]) -> dict[str, Any]:
@@ -480,9 +486,9 @@ def _fast_scorecard() -> dict[str, Any]:
     bucket principal; esto da feedback en semanas, no en meses."""
     rows = [
         (o, _fast_alpha(o))
-        for o in VerdictOutcome.objects.filter(
-            fast_status=VerdictOutcome.FastStatus.MATURED
-        ).select_related("verdict")
+        for o in VerdictOutcome.objects.filter(fast_status=VerdictOutcome.FastStatus.MATURED)
+        .exclude(verdict__source__startswith="experiment:")
+        .select_related("verdict")
     ]
     rows = [(o, a) for o, a in rows if a is not None]
 

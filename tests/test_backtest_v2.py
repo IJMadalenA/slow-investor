@@ -29,6 +29,18 @@ def test_metrics_empty_is_zero() -> None:
     assert out["total_return_pct"] == 0.0
 
 
+def test_metrics_profit_factor_is_dollar_weighted() -> None:
+    trades = [
+        {"pnl_pct": 10.0, "entry_price": 10.0, "exit_price": 11.0, "shares": 100.0},
+        {"pnl_pct": -5.0, "entry_price": 100.0, "exit_price": 95.0, "shares": 10.0},
+    ]
+    # Retornos: 10/5 = 2.0; dólares: 100/25 = 4.0. El notional distinto
+    # distingue la ponderación monetaria de la media de porcentajes.
+    trades[1]["shares"] = 5.0
+    out = metrics(trades, [], 100_000, 100_000)
+    assert out["profit_factor"] == pytest.approx(4.0)
+
+
 @pytest.mark.django_db
 def test_run_period_enters_after_signal_and_closes() -> None:
     from apps.filings.models import Company

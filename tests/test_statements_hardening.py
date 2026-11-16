@@ -76,3 +76,30 @@ def test_ingest_skips_rows_without_valid_period_end(
     )
     created, existing = ingest_statements("AAPL", "income")
     assert (created, existing) == (1, 0)
+
+
+@pytest.mark.django_db
+def test_ingest_sets_filed_date_from_first_filing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from apps.filings.models import Company, Filing
+    from apps.fundamentals.models import Statement
+
+    company = Company.objects.create(ticker="FDATE")
+    Filing.objects.create(
+        company=company,
+        accession_number="0001",
+        form_type="10-Q",
+        period_of_report=date(2024, 9, 28),
+        filing_date=date(2024, 11, 1),
+    )
+    monkeypatch.setattr(
+        svc,
+        "fetch_statements",
+        lambda ticker, st, *, ttl=3600, fetcher=None, period="annual": [
+            {"period_ending": "2024-09-28", "total_revenue": 1000.0},
+        ],
+    )
+    created, _ = ingest_statements("FDATE", "income")
+    assert created == 1
+    assert Statement.objects.get(company=company).filed_date == date(2024, 11, 1)

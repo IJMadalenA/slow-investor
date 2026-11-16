@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from django.core.management.base import BaseCommand
-from django.db.models import F
+from django.db.models import F, Q
 
 from apps.filings.models import Company
 from apps.market.models import DailyPrice, DividendPayment
@@ -32,9 +32,12 @@ class Command(BaseCommand):
             )
             if not dividends:
                 # Sin dividendos el retorno total es el precio (ya split-adjusted).
-                updated += DailyPrice.objects.filter(
-                    company=company, adj_close__isnull=True
-                ).update(adj_close=F("close"))
+                # Se refresca también si close cambió (split/restatement).
+                updated += (
+                    DailyPrice.objects.filter(company=company, close__gt=0)
+                    .filter(Q(adj_close__isnull=True) | ~Q(adj_close=F("close")))
+                    .update(adj_close=F("close"))
+                )
                 continue
             dividend_companies += 1
             prices = list(

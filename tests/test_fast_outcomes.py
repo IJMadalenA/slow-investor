@@ -254,14 +254,10 @@ def test_benchmark_ignores_stale_prices() -> None:
 
 @pytest.mark.django_db
 def test_fast_single_price_is_unmeasurable_not_zero() -> None:
-    """Un único precio usable sirve de base Y final → retorno 0% ficticio.
-    Debe grabar unmeasurable, no una fila basura MATURED para siempre."""
-    """Escenario real del guard: veredicto 30d atrás, único precio en -15d —
-    base lo alcanza (back 90d) y el final del horizonte 15d cae en la MISMA
-    fila → retorno 0% ficticio. Debe grabar unmeasurable."""
+    """Un único precio anterior a la señal no puede servir de base Y final."""
     company = _company("ONEP")
     today = timezone.now().date()
-    d = today - timedelta(days=15)
+    d = today - timedelta(days=45)  # antes del veredicto (hace 30d)
     DailyPrice.objects.create(
         company=company, trade_date=d, open=100.0, high=100.0, low=100.0, close=100.0, volume=1000
     )
@@ -270,7 +266,7 @@ def test_fast_single_price_is_unmeasurable_not_zero() -> None:
     status = mod.measure_fast_track(outcome, today)
 
     assert outcome.fast_results["15"].get("unmeasurable") is True
-    assert status in (VerdictOutcome.FastStatus.PENDING, VerdictOutcome.FastStatus.UNMEASURABLE)
+    assert status == VerdictOutcome.FastStatus.UNMEASURABLE
 
 
 @pytest.mark.django_db

@@ -27,12 +27,15 @@ from django.utils import timezone
 
 from apps.fundamentals.services.point_in_time import factor_snapshot_as_of
 from apps.market.models import DailyPrice
+from apps.market.services.sessions import signal_session
 from apps.supply_chain.models import TribunalVerdict
 from apps.supply_chain.services.alpha import (
     price_on,
+    price_on_date,
     sessions_after,
     spy_regime,
     spy_return,
+    spy_return_exact,
 )
 from apps.supply_chain.services.diagnostics import (
     decile_spread,
@@ -158,7 +161,7 @@ def _signal_rows(horizon: int) -> list[dict]:
     )
     for verdict in verdicts:
         company = verdict.company
-        vdate = verdict.created_at.date()
+        vdate = signal_session(verdict.created_at)
         fast = None
         outcome = getattr(verdict, "outcome", None)
         if outcome is not None:
@@ -169,17 +172,19 @@ def _signal_rows(horizon: int) -> list[dict]:
             base_date = date.fromisoformat(fast["base_date"])
             final_date = date.fromisoformat(fast["final_date"])
             ticker_return = float(fast["ticker_return_pct"])
-            equal_return = float(fast["market_return_pct"])
+            market = fast.get("market_return_pct")
+            equal_return = float(market) if market is not None else None
         else:
             end = sessions_after(vdate, horizon)
-            base = price_on(company.ticker, vdate, allow_future=False)
-            final = price_on(company.ticker, end) if end else None
-            if end is None or base is None or final is None or base <= 0:
+            base = price_on_date(company.ticker, vdate, allow_future=False)
+            final = price_on_date(company.ticker, end) if end else None
+            if end is None or base is None or final is None or base[1] <= 0:
                 continue
-            base_date, final_date = vdate, end
-            ticker_return = (final / base - 1) * 100
+            base_date, base_price = base
+            final_date, final_price = final
+            ticker_return = (final_price / base_price - 1) * 100
             equal_return = None
-        spy = spy_return(base_date, final_date)
+        spy = spy_return_exact(base_date, final_date)
         if spy is None:
             continue
         if vdate not in regime_cache:

@@ -44,6 +44,15 @@ def test_sessions_after_counts_trading_rows() -> None:
 
 
 @pytest.mark.django_db
+def test_sessions_after_non_session_start_counts_first_as_one() -> None:
+    spy = _spy()
+    for d in (date(2026, 1, 5), date(2026, 1, 6), date(2026, 1, 7)):
+        DailyPrice.objects.create(company=spy, trade_date=d, close=100)
+    assert sessions_after(date(2026, 1, 3), 1) == date(2026, 1, 5)
+    assert sessions_after(date(2026, 1, 5), 1) == date(2026, 1, 6)
+
+
+@pytest.mark.django_db
 def test_price_on_does_not_use_future_for_base() -> None:
     spy = _spy()
     DailyPrice.objects.create(company=spy, trade_date=date(2026, 1, 6), close=100)

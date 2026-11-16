@@ -177,17 +177,20 @@ def ingest_prices(
         # F35.2: defensa en frontera — filas corruptas del proveedor no entran a DB.
         if parsed["close"] is None or parsed["close"] <= 0:
             continue
+        defaults = {
+            "open": parsed["open"],
+            "high": parsed["high"],
+            "low": parsed["low"],
+            "close": parsed["close"],
+            "adj_close": parsed["adj_close"],
+            "volume": parsed["volume"],
+        }
+        # Una ingesta parcial no debe borrar adj_close/OHLCV ya persistidos.
+        defaults = {key: value for key, value in defaults.items() if value is not None}
         _, was_created = DailyPrice.objects.update_or_create(
             company=company,
             trade_date=trade_date,
-            defaults={
-                "open": parsed["open"],
-                "high": parsed["high"],
-                "low": parsed["low"],
-                "close": parsed["close"],
-                "adj_close": parsed["adj_close"],
-                "volume": parsed["volume"],
-            },
+            defaults=defaults,
         )
         if was_created:
             created += 1

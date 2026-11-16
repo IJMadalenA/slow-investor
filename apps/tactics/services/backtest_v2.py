@@ -16,6 +16,7 @@ from apps.tactics.services.strategy_v2 import (
     V2_SLIPPAGE,
     V2_TIME_STOP,
     adjusted_bar,
+    fair_value_for_bar,
     sector_allows,
     size_v2,
     universe_as_of,
@@ -88,9 +89,17 @@ def metrics(
         if peak > 0:
             max_dd = min(max_dd, (equity / peak - 1) * 100)
     wins = [t["pnl_pct"] for t in trades if (t.get("pnl_pct") or 0) > 0]
-    losses = [t["pnl_pct"] for t in trades if (t.get("pnl_pct") or 0) < 0]
-    gross_win = sum(wins)
-    gross_loss = abs(sum(losses))
+
+    def cash_pnl(trade: dict[str, Any]) -> float:
+        try:
+            return (float(trade["exit_price"]) - float(trade["entry_price"])) * float(
+                trade["shares"]
+            )
+        except (KeyError, TypeError, ValueError):
+            return float(trade.get("pnl_pct") or 0.0)
+
+    gross_win = sum(max(cash_pnl(t), 0.0) for t in trades)
+    gross_loss = abs(sum(min(cash_pnl(t), 0.0) for t in trades))
     alphas = [t["alpha_pct"] for t in trades if t.get("alpha_pct") is not None]
     years = 0.0
     if len(equity_curve) > 1:
@@ -165,7 +174,9 @@ def run_period(
                 if atr_value is None:
                     continue
                 stop = entry - V2_ATR_MULTIPLE * atr_value
-                fair = row.get("fair_value")
+                if stop <= 0:
+                    continue
+                fair = fair_value_for_bar(row.get("fair_value"), bar)
                 if fair is not None and float(fair) <= entry:
                     continue
                 equity_now = cash + sum(
@@ -288,7 +299,9 @@ def run_period(
     last_day = sessions[-1]
     for cid, pos in list(positions.items()):
         bar = bars.get(cid, {}).get(last_day)
-        close = float((bar or {}).get("close") or pos["entry_price"]) * (1 - V2_SLIPPAGE)
+        close = float(last_close.get(cid) or (bar or {}).get("close") or pos["entry_price"]) * (
+            1 - V2_SLIPPAGE
+        )
         cash += pos["shares"] * close
         bench = spy_return(pos["entry_date"], last_day)
         pnl = (close / pos["entry_price"] - 1) * 100

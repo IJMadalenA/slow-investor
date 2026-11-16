@@ -13,6 +13,7 @@ from apps.tactics.services.strategy_v2 import (
     V2_ATR_MULTIPLE,
     V2_SCORE_MIN,
     adjusted_bar,
+    fair_value_for_bar,
     score_rows,
     simulate_trade,
 )
@@ -60,6 +61,45 @@ def test_adjusted_bar_scales_ohlc_by_adj_close_ratio() -> None:
     assert out["high"] == 55
     assert out["low"] == 45
     assert out["close"] == 50
+    assert out["raw_open"] == 100
+    assert out["raw_close"] == 100
+
+
+def test_fair_value_scales_to_adjusted_entry_basis() -> None:
+    bar = {
+        "date": date(2026, 9, 2),
+        "open": 5,
+        "high": 6,
+        "low": 4,
+        "close": 5,
+        "raw_open": 10,
+        "raw_close": 10,
+        "adj_close": 5,
+    }
+    assert fair_value_for_bar(8, bar) == pytest.approx(4)
+    out = simulate_trade(
+        bars=[bar],
+        signal_date=date(2026, 9, 1),
+        atr=1.0,
+        fair_value=8,
+    )
+    assert out["status"] == "NO_ENTRY"
+
+
+def test_simulate_trade_rejects_non_positive_stop() -> None:
+    bar = {
+        "date": date(2026, 9, 2),
+        "open": 5,
+        "high": 6,
+        "low": 4,
+        "close": 5,
+    }
+    out = simulate_trade(
+        bars=[bar],
+        signal_date=date(2026, 9, 1),
+        atr=10.0,
+    )
+    assert out["status"] == "NO_ENTRY"
 
 
 def test_simulate_trade_prefers_stop_when_both_touched() -> None:

@@ -161,6 +161,7 @@ def ensure_blueprint(ticker: str) -> TradeBlueprint | None:
             verdict__verdict__in=BUY_LEVELS,
             thesis_state=VerdictOutcome.ThesisState.VIGENTE,
         )
+        .exclude(verdict__source__startswith="experiment:")
         .select_related("verdict__company")
         .order_by("-created_at")
         .first()
@@ -800,6 +801,7 @@ def run_blueprint_engine(service: AlpacaService | None = None) -> dict[str, Any]
             verdict__verdict__in=BUY_LEVELS,
             thesis_state=VerdictOutcome.ThesisState.VIGENTE,
         )
+        .exclude(verdict__source__startswith="experiment:")
         .select_related("verdict__company")
         .order_by("-created_at")
     )

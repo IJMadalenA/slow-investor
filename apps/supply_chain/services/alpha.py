@@ -13,13 +13,14 @@ SPY_TICKER = "SPY"
 BASE_TOLERANCE_DAYS = 7
 
 
-def price_on(
+def price_on_date(
     ticker: str,
     target: date,
     tolerance: int = BASE_TOLERANCE_DAYS,
     *,
     allow_future: bool = True,
-) -> float | None:
+) -> tuple[date, float] | None:
+    """Precio y fecha realmente usados; ambos extremos deben ser auditables."""
     end = target + timedelta(days=tolerance) if allow_future else target
     rows = (
         DailyPrice.objects.filter(
@@ -37,17 +38,37 @@ def price_on(
             continue
         if best is None or abs((row["trade_date"] - target).days) < abs((best[0] - target).days):
             best = (row["trade_date"], float(price))
+    return best
+
+
+def price_on(
+    ticker: str,
+    target: date,
+    tolerance: int = BASE_TOLERANCE_DAYS,
+    *,
+    allow_future: bool = True,
+) -> float | None:
+    best = price_on_date(ticker, target, tolerance, allow_future=allow_future)
     return best[1] if best else None
 
 
 def spy_return(start: date, end: date) -> float | None:
     # El base no puede mirar al futuro: el veredicto se emite con el cierre
     # conocido en ese momento. El final sí admite la sesión más cercana.
-    base = price_on(SPY_TICKER, start, allow_future=False)
-    final = price_on(SPY_TICKER, end)
-    if base is None or final is None or final <= 0:
+    base = price_on_date(SPY_TICKER, start, allow_future=False)
+    final = price_on_date(SPY_TICKER, end)
+    if base is None or final is None or final[1] <= 0:
         return None
-    return final / base - 1
+    return final[1] / base[1] - 1
+
+
+def spy_return_exact(start_date: date, end_date: date) -> float | None:
+    """Retorno SPY en las mismas fechas que el ticker (sin ventana tolerante)."""
+    base = price_on_date(SPY_TICKER, start_date, tolerance=0)
+    final = price_on_date(SPY_TICKER, end_date, tolerance=0)
+    if base is None or final is None or base[1] <= 0:
+        return None
+    return final[1] / base[1] - 1
 
 
 def spy_regime(as_of: date) -> str | None:
@@ -70,13 +91,21 @@ def spy_regime(as_of: date) -> str | None:
 
 
 def sessions_after(start: date, sessions: int) -> date | None:
-    """Fecha de cierre de la sesión N después de start, usando el calendario SPY."""
+    """Fecha de la sesión N después de start, usando el calendario SPY.
+
+    Si `start` no es sesión (fin de semana/festivo), la primera sesión
+    posterior cuenta como sesión 1, no como sesión 0.
+    """
     dates = list(
         DailyPrice.objects.filter(company__ticker=SPY_TICKER, trade_date__gte=start)
         .order_by("trade_date")
-        .values_list("trade_date", flat=True)[: sessions + 1]
+        .values_list("trade_date", flat=True)[: sessions + 2]
     )
-    return dates[sessions] if len(dates) > sessions else None
+    if not dates:
+        return None
+    offset = 0 if dates[0] == start else -1
+    index = sessions + offset
+    return dates[index] if 0 <= index < len(dates) else None
 
 
 def bootstrap_ci(values: list[float], *, n: int = 2000, seed: int = 7) -> tuple[float, float]:

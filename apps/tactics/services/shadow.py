@@ -10,6 +10,7 @@ from typing import Any
 from uuid import UUID
 
 from apps.market.models import DailyPrice
+from apps.market.services.sessions import signal_session
 from apps.supply_chain.models import TribunalVerdict
 from apps.supply_chain.services.alpha import spy_return, summarize
 from apps.supply_chain.services.tribunal import BUY_LEVELS
@@ -77,6 +78,15 @@ def _decorate(shadow: ShadowTrade, result: dict[str, Any], last_date: date) -> N
     shadow.status = (
         ShadowTrade.Status.CLOSED if result["status"] == "CLOSED" else ShadowTrade.Status.OPEN
     )
+    # La base ajustada puede cambiar por dividendos: mantener coherentes los
+    # campos absolutos con el pnl recalculado, no solo el porcentaje.
+    shadow.entry_date = result.get("entry_date") or shadow.entry_date
+    shadow.entry_price = Decimal(str(round(float(result["entry_price"]), 4)))
+    shadow.shares = Decimal(str(round(float(result["shares"]), 4)))
+    shadow.notional = Decimal(str(round(float(result["shares"]) * float(result["entry_price"]), 2)))
+    shadow.stop_price = Decimal(str(round(float(result["stop_price"]), 4)))
+    shadow.tp_price = Decimal(str(round(float(result["tp_price"]), 4)))
+    shadow.trail_after = Decimal(str(round(float(result["trail_after"]), 4)))
     shadow.exit_date = result.get("exit_date")
     shadow.exit_price = (
         Decimal(str(round(result["exit_price"], 4))) if result.get("exit_price") else None
@@ -92,24 +102,6 @@ def _decorate(shadow: ShadowTrade, result: dict[str, Any], last_date: date) -> N
     shadow.mfe_pct = round(result["mfe_pct"], 2) if result.get("mfe_pct") is not None else None
     shadow.mae_pct = round(result["mae_pct"], 2) if result.get("mae_pct") is not None else None
     shadow.days_held = result.get("days_held") or None
-
-
-def _signal_session(created_at: Any) -> date:
-    """Última sesión cerrada antes del veredicto (nunca el cierre del mismo día).
-
-    Sin hora de cierre fiable en DB, se usa 21:00 UTC como proxy conservador
-    de las 16:00 ET: antes de esa hora, la señal solo conocía el cierre previo.
-    """
-    day = created_at.date()
-    if created_at.hour < 21:
-        previous = (
-            DailyPrice.objects.filter(company__ticker="SPY", trade_date__lt=day)
-            .order_by("-trade_date")
-            .values_list("trade_date", flat=True)
-            .first()
-        )
-        return previous or day
-    return day
 
 
 def create_retro_shadows(
@@ -138,7 +130,7 @@ def create_retro_shadows(
     for verdict in qs:
         if verdict.id in existing:
             continue
-        signal_date = _signal_session(verdict.created_at)
+        signal_date = signal_session(verdict.created_at)
         decision: dict[str, Any] = {"passed": True, "score": None, "reasons": [], "snapshot": {}}
         if gate:
             if signal_date not in universe_cache:
@@ -210,7 +202,7 @@ def gate_audit(start: date, end: date) -> dict[str, Any]:
     total = 0
     for verdict in qs:
         total += 1
-        signal_date = _signal_session(verdict.created_at)
+        signal_date = signal_session(verdict.created_at)
         if signal_date not in cache:
             cache[signal_date] = universe_as_of(signal_date)
         decision = evaluate_entry_v2(verdict.company, signal_date, rows=cache[signal_date])
@@ -257,9 +249,14 @@ def update_open_shadows(today: date | None = None) -> int:
 def _bucket(shadows: list[ShadowTrade]) -> dict[str, Any]:
     alphas = [float(s.alpha_pct) for s in shadows if s.alpha_pct is not None]
     wins = [s for s in shadows if s.pnl_pct is not None and s.pnl_pct > 0]
-    losses = [s for s in shadows if s.pnl_pct is not None and s.pnl_pct < 0]
-    gross_win = sum(float(s.pnl_pct) for s in wins)
-    gross_loss = abs(sum(float(s.pnl_pct) for s in losses))
+
+    def cash_pnl(shadow: ShadowTrade) -> float:
+        if shadow.exit_price is not None and shadow.entry_price and shadow.shares:
+            return float(shadow.exit_price - shadow.entry_price) * float(shadow.shares)
+        return float(shadow.notional or 0) * float(shadow.pnl_pct or 0) / 100
+
+    gross_win = sum(max(cash_pnl(s), 0.0) for s in shadows)
+    gross_loss = abs(sum(min(cash_pnl(s), 0.0) for s in shadows))
     return {
         **summarize(alphas),
         "closed": len(shadows),

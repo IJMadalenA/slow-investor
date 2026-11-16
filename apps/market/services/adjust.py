@@ -7,7 +7,7 @@ anteriores a su fecha ex, nunca los posteriores.
 
 from __future__ import annotations
 
-from bisect import bisect_right
+from bisect import bisect_left
 from collections.abc import Iterable
 from datetime import date
 
@@ -28,7 +28,7 @@ def adjusted_closes(prices: Iterable[Price], dividends: Iterable[Dividend]) -> l
     dates = [d for d, _ in rows]
     by_date: dict[date, float] = {}
     for ex_date, amount in dividends:
-        idx = bisect_right(dates, ex_date) - 1
+        idx = bisect_left(dates, ex_date) - 1
         if idx < 0 or amount <= 0:
             continue
         by_date[dates[idx]] = by_date.get(dates[idx], 0.0) + float(amount)
@@ -36,9 +36,9 @@ def adjusted_closes(prices: Iterable[Price], dividends: Iterable[Dividend]) -> l
     factor = 1.0
     out: list[Price] = []
     for trade_date, close in reversed(rows):
-        out.append((trade_date, close * factor))
         amount = by_date.get(trade_date, 0.0)
         if 0 < amount < close:
             factor *= 1 - amount / close
+        out.append((trade_date, close * factor))
     out.reverse()
     return out

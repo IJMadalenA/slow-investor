@@ -50,8 +50,21 @@ def adjusted_bar(row: dict[str, Any]) -> dict[str, Any]:
             value = row.get(key)
             out[key] = float(value) * ratio if value is not None else None
         out["close"] = float(adj)
+        out["raw_open"] = row.get("open")
+        out["raw_close"] = row.get("close")
         return out
     return dict(row)
+
+
+def fair_value_for_bar(fair_value: float | None, bar: dict[str, Any]) -> float | None:
+    """Convierte fair value (base close cruda) a la base ajustada de la entrada."""
+    if fair_value is None:
+        return None
+    raw = bar.get("raw_open") or bar.get("raw_close")
+    adjusted = bar.get("open") or bar.get("close")
+    if raw is not None and adjusted is not None and float(raw) > 0:
+        return float(fair_value) * float(adjusted) / float(raw)
+    return float(fair_value)
 
 
 def adv20(company_id: int, as_of: date) -> float | None:
@@ -272,13 +285,15 @@ def simulate_trade(
     entry_idx = next((i for i, bar in enumerate(bars) if bar["date"] > cutoff), None)
     if entry_idx is None:
         return _empty_result()
-    entry_raw = bars[entry_idx].get("open") or bars[entry_idx].get("close")
+    entry_bar = bars[entry_idx]
+    entry_raw = entry_bar.get("open") or entry_bar.get("close")
     if not entry_raw or not atr or atr <= 0:
         return _empty_result()
     entry = float(entry_raw) * (1 + slippage)
     risk = atr_multiple * float(atr)
     stop = entry - risk
     tp = entry + tp_rr * risk
+    fair_value = fair_value_for_bar(fair_value, entry_bar)
     if fair_value is not None:
         if fair_value <= entry:
             return _empty_result()

@@ -40,6 +40,48 @@ def test_shadow_trade_is_unique_per_verdict_and_version() -> None:
 
 
 @pytest.mark.django_db
+def test_update_shadow_refreshes_adjusted_entry_fields() -> None:
+    from apps.tactics.services.shadow import update_shadow
+
+    company = Company.objects.create(ticker="SHUP")
+    verdict = TribunalVerdict.objects.create(
+        company=company, source="evaluate", verdict="BUY", rationale="r", model="m"
+    )
+    for i in range(-20, 11):
+        d = date(2026, 9, 1) + timedelta(days=i)
+        DailyPrice.objects.create(
+            company=company,
+            trade_date=d,
+            open=10,
+            high=11,
+            low=9,
+            close=10,
+            adj_close=5,
+            volume=1_000_000,
+        )
+    shadow = ShadowTrade.objects.create(
+        verdict=verdict,
+        company=company,
+        strategy_version="v2",
+        signal_version="v1",
+        mode=ShadowTrade.Mode.RETRO,
+        signal_date=date(2026, 9, 1),
+        entry_date=date(2026, 9, 2),
+        entry_price=10,
+        shares=100,
+        notional=1000,
+        stop_price=9,
+        tp_price=12,
+        trail_after=11,
+    )
+    update_shadow(shadow, today=date(2026, 9, 10))
+    assert float(shadow.entry_price) == pytest.approx(5.0025, rel=1e-4)
+    assert float(shadow.notional) == pytest.approx(10_000, rel=0.02)
+    assert float(shadow.stop_price) < 5
+    assert float(shadow.tp_price) > 5
+
+
+@pytest.mark.django_db
 def test_create_retro_shadow_uses_next_open() -> None:
     from apps.tactics.services.shadow import create_retro_shadows
 
