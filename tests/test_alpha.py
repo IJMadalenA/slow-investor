@@ -1,0 +1,47 @@
+"""Alpha contra SPY con precios ajustados y ventana de sesiones."""
+
+from __future__ import annotations
+
+from datetime import date, timedelta
+
+import pytest
+
+from apps.filings.models import Company
+from apps.market.models import DailyPrice
+from apps.supply_chain.services.alpha import (
+    bootstrap_ci,
+    sessions_after,
+    spy_return,
+)
+
+
+def _spy() -> Company:
+    return Company.objects.create(ticker="SPY")
+
+
+@pytest.mark.django_db
+def test_spy_return_prefers_adj_close() -> None:
+    spy = _spy()
+    DailyPrice.objects.create(company=spy, trade_date=date(2026, 9, 2), close=100, adj_close=100)
+    DailyPrice.objects.create(company=spy, trade_date=date(2026, 11, 13), close=110, adj_close=105)
+    assert spy_return(date(2026, 9, 2), date(2026, 11, 13)) == pytest.approx(0.05)
+
+
+@pytest.mark.django_db
+def test_spy_return_none_without_spy() -> None:
+    assert spy_return(date(2026, 9, 2), date(2026, 11, 13)) is None
+
+
+@pytest.mark.django_db
+def test_sessions_after_counts_trading_rows() -> None:
+    spy = _spy()
+    start = date(2026, 1, 1)
+    for i in range(5):
+        DailyPrice.objects.create(company=spy, trade_date=start + timedelta(days=i), close=100)
+    assert sessions_after(start, 3) == start + timedelta(days=3)
+    assert sessions_after(start, 10) is None
+
+
+def test_bootstrap_ci_is_deterministic() -> None:
+    values = [1.0, 2.0, 3.0, 4.0, 5.0]
+    assert bootstrap_ci(values, seed=7) == bootstrap_ci(values, seed=7)
