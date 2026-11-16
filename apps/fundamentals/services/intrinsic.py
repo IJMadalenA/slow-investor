@@ -729,7 +729,11 @@ def watched_companies() -> Any:
     from apps.supply_chain.models import DiscoveryQueue, TribunalVerdict
 
     company_ids = (
-        set(TribunalVerdict.objects.values_list("company_id", flat=True))
+        set(
+            TribunalVerdict.objects.exclude(source__startswith="experiment:").values_list(
+                "company_id", flat=True
+            )
+        )
         | set(DiscoveryQueue.objects.values_list("company_id", flat=True))
         | set(
             Position.objects.filter(status=Position.Status.ACTIVE).values_list(

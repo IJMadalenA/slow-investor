@@ -105,6 +105,7 @@ class TribunalVerdict(TimeStampedUUIDModel):
     model = models.CharField(max_length=64, blank=True)
     confidence = models.FloatField(null=True, blank=True)
     prompt_version = models.CharField(max_length=32, blank=True, default="")
+    grounding_score = models.FloatField(null=True, blank=True)
     estimated_cost = models.DecimalField(max_digits=10, decimal_places=4, default=0)
     duration_ms = models.PositiveBigIntegerField(
         null=True, blank=True

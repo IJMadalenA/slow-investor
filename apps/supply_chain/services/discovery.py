@@ -324,7 +324,11 @@ def has_recent_verdict(company_id: Any) -> bool:
     from apps.supply_chain.models import TribunalVerdict
 
     since = timezone.now() - timedelta(days=VERDICT_FRESH_DAYS)
-    return TribunalVerdict.objects.filter(company_id=company_id, created_at__gte=since).exists()
+    return (
+        TribunalVerdict.objects.filter(company_id=company_id, created_at__gte=since)
+        .exclude(source__startswith="experiment:")
+        .exists()
+    )
 
 
 def is_structurally_blocked(ticker: str) -> bool:

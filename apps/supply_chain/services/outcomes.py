@@ -125,8 +125,10 @@ def benchmark_return(start: Any, end: Any) -> float | None:
 def _parseable_verdicts() -> QuerySet[TribunalVerdict]:
     # UNCERTAIN (Fase LLM) comparte el destino del sentinela UNPARSEABLE:
     # indecisión auditable, jamás medida como HIT/MISS — no mancha el hit-rate.
-    return TribunalVerdict.objects.exclude(verdict__in=("UNPARSEABLE", "UNCERTAIN")).select_related(
-        "company"
+    return (
+        TribunalVerdict.objects.exclude(verdict__in=("UNPARSEABLE", "UNCERTAIN"))
+        .exclude(source__startswith="experiment:")
+        .select_related("company")
     )
 
 

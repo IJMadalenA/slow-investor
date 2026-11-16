@@ -71,6 +71,7 @@ def _same_ticker_lines(company: Company) -> tuple[list[str], bool]:
         .filter(company=company)
         .exclude(verdict="UNPARSEABLE")
         .exclude(source__in=EXCLUDED_SOURCES)
+        .exclude(source__startswith="experiment:")
         .order_by("-created_at")[:PAST_SAME]
     )
     lines: list[str] = []
@@ -98,6 +99,7 @@ def _cross_ticker_lines(company: Company) -> list[str]:
         ThesisTransition.objects.select_related("outcome__verdict__company")
         .filter(to_state__in=_TERMINAL_STATES)
         .exclude(outcome__verdict__company=company)
+        .exclude(outcome__verdict__source__startswith="experiment:")
         .order_by("-created_at")[:RECENT_TRANSITIONS]
     )
     picked: dict[str, ThesisTransition] = {}

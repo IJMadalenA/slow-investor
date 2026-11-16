@@ -71,6 +71,7 @@ def latest_verdicts_since(since: Any) -> list[dict[str, str]]:
     latest: dict[int, dict[str, str]] = {}
     for row in (
         TribunalVerdict.objects.filter(created_at__gte=since)
+        .exclude(source__startswith="experiment:")
         .order_by("created_at")
         .values("company_id", "company__ticker", "verdict")
     ):

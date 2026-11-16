@@ -96,6 +96,8 @@ def _extract_figures(text: str) -> list[tuple[str, str, str | None]]:
     sueltos sin unidad ("top 3", índices de lista) y años pelados de 4 dígitos
     sin unidad (prosa temporal, no métrica)."""
     figures: list[tuple[str, str, str | None]] = []
+    # Las citas [10-K: Item 1A] no son cifras; sin esto el "10" se cuela.
+    text = re.sub(r"\[[^\]]*\]", " ", text)
     for match in _FIGURE_RE.finditer(text):
         num = match.group("num")
         unit = match.group("unit")
@@ -123,8 +125,8 @@ def unverified_figures(rationale: str, haystack: str) -> list[str]:
 
 def check_grounding(
     ticker: str, rationale: str, haystack: str, company=None, model: str = ""
-) -> None:
-    """SystemEvent (Kind.LLM, gate=grounding) si hay cifras no verificadas.
+) -> dict[str, float | int]:
+    """Devuelve el score de grounding y registra el evento si hay ruido.
 
     Silencio = aprobación (sin ruido de ledger). `model` atribuye el payload
     al modelo que dictó el RATIONALE (gobernanza de flota). El llamador
@@ -134,21 +136,29 @@ def check_grounding(
     from apps.core.models import SystemEvent
 
     unverified = unverified_figures(rationale, haystack)
-    if not unverified:
-        return
     cited = len(_extract_figures(rationale))
-    SystemEvent.objects.create(
-        kind=SystemEvent.Kind.LLM,
-        company=company,
-        message=(
-            f"{ticker}: grounding check — {len(unverified)} cifra(s) no verificada(s) "
-            f"en RATIONALE ({cited} citadas)"
-        ),
-        payload={
-            "gate": "grounding",
-            "model": model,
-            "unverified": unverified[:_MAX_REPORTED],
-            "unverified_count": len(unverified),
-            "cited": cited,
-        },
-    )
+    verified = max(cited - len(unverified), 0)
+    total = verified + len(unverified)
+    if unverified:
+        SystemEvent.objects.create(
+            kind=SystemEvent.Kind.LLM,
+            company=company,
+            message=(
+                f"{ticker}: grounding check — {len(unverified)} cifra(s) no verificada(s) "
+                f"en RATIONALE ({verified}/{cited} verificadas)"
+            ),
+            payload={
+                "gate": "grounding",
+                "model": model,
+                "unverified": unverified[:_MAX_REPORTED],
+                "unverified_count": len(unverified),
+                "cited": cited,
+                "verified": verified,
+            },
+        )
+    return {
+        "cited": cited,
+        "verified": verified,
+        "unverified": len(unverified),
+        "score": verified / total if total else 1.0,
+    }

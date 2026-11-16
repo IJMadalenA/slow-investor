@@ -122,6 +122,7 @@ def create_retro_shadows(
             created_at__date__gte=start,
             created_at__date__lte=end,
         )
+        .exclude(source__startswith="experiment:")
         .select_related("company")
         .order_by("created_at")
     )
@@ -164,7 +165,8 @@ def create_retro_shadows(
             verdict=verdict,
             company=verdict.company,
             strategy_version="v2",
-            signal_version=verdict.prompt_version or "v1",
+            # La versión de señal es el contrato operativo, no el prompt LLM.
+            signal_version="v1",
             mode=ShadowTrade.Mode.RETRO,
             signal_date=signal_date,
             score=decision.get("score"),
@@ -180,6 +182,7 @@ def create_retro_shadows(
             meta={
                 "model": verdict.model,
                 "verdict": verdict.verdict,
+                "prompt_version": verdict.prompt_version or "v1",
                 "fair_value": (decision.get("snapshot") or {}).get("fair_value"),
             },
         )
@@ -197,6 +200,7 @@ def gate_audit(start: date, end: date) -> dict[str, Any]:
             created_at__date__gte=start,
             created_at__date__lte=end,
         )
+        .exclude(source__startswith="experiment:")
         .select_related("company")
         .order_by("created_at")
     )

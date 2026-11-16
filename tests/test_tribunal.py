@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 import httpx
 import pytest
@@ -204,6 +205,13 @@ def test_parse_cio_output() -> None:
     )
     assert verdict == "SPECULATIVE_BUY"
     assert rationale == "búnker escondido"
+
+
+def test_parse_cio_confidence_clamps() -> None:
+    assert tvl._parse_cio_confidence("VERDICT: BUY\nCONFIDENCE: 0.72") == 0.72
+    assert tvl._parse_cio_confidence("CONFIDENCE: 1.4") == 1.0
+    assert tvl._parse_cio_confidence("CONFIDENCE: -0.2") == 0.0
+    assert tvl._parse_cio_confidence("VERDICT: BUY") is None
 
 
 # ---------------------------------------------------------------- tribunal
@@ -816,13 +824,16 @@ class TestGateC:
         stance: str = "NEUTRAL",
         cio_output: str = "VERDICT: BUY\nRATIONALE: sentencia",
         replica_output: str = "mis datos resisten: margen 55,5% verificado",
+        prompt_version: str = "v2",
+        routing: bool = False,
     ):
         _patch_tribunal_data(monkeypatch)
         users: list[str] = []
-        calls: dict[str, int] = {"n": 0}
+        calls: dict[str, Any] = {"n": 0, "models": []}
 
         def fake_role(system: str, user: str, *, model: str | None, **_kw) -> dict:
             calls["n"] += 1
+            calls["models"].append(model)
             users.append(user)
             if "Refuta o concede" in user:  # réplica del Quant
                 return {"output": replica_output}
@@ -835,7 +846,7 @@ class TestGateC:
 
         monkeypatch.setattr(tvl, "complete_json", fake_role)
         monkeypatch.setattr(tvl, "classify_stance", _gate)
-        result = tvl.run_tribunal("MSFT")
+        result = tvl.run_tribunal("MSFT", prompt_version=prompt_version, routing=routing)
         return result, users, calls
 
     def test_triggers_on_contradict(self, company, monkeypatch) -> None:
@@ -891,6 +902,51 @@ class TestGateC:
         assert calls["n"] == 7  # + la re-dictaminación del Juez
         assert result.verdict == "UNCERTAIN"  # el Juez ratifica la incertidumbre
         assert "DEBATE QUANT-DEVIL" in users[-1]  # mismos inputs: Juez con transcript
+
+    def test_v3_escalation_defaults_confidence(self, company, monkeypatch) -> None:
+        result, _users, _calls = self._run(
+            monkeypatch,
+            cio_output="VERDICT: UNCERTAIN\nRATIONALE: irreconciliable",
+            prompt_version="v3",
+        )
+        assert result.confidence == 0.0  # sin CONFIDENCE no se inventa confianza media
+
+    def test_v3_frontier_uses_v3_prompts(self, company, monkeypatch) -> None:
+        _result, users, _calls = self._run(
+            monkeypatch,
+            cio_output="VERDICT: UNCERTAIN\nRATIONALE: irreconciliable",
+            prompt_version="v3",
+        )
+        assert "CONFIDENCE" in users[-1]
+
+    def test_cio_structured_payload_normalized(self, monkeypatch) -> None:
+        monkeypatch.setattr(
+            tvl,
+            "complete_json",
+            lambda *_a, **_k: {
+                "verdict": "BUY",
+                "confidence": 0.7,
+                "rationale": "margen 55,5%",
+                "citations": ["10-K: Item 1A"],
+            },
+        )
+        metadata: dict[str, Any] = {}
+        verdict, rationale = tvl.run_cio(
+            "MSFT", "q", "s", "g", "d", prompts=tvl.load_prompts("v3"), metadata=metadata
+        )
+        assert verdict == "BUY"
+        assert rationale == "margen 55,5%"
+        assert metadata["confidence"] == 0.7
+        assert metadata["citations"] == ("10-K: Item 1A",)
+
+    def test_default_routing_keeps_operative(self, company, monkeypatch) -> None:
+        _result, _users, calls = self._run(monkeypatch)
+        assert set(calls["models"]) == {settings.OPENROUTER_MODEL_OPERATIVE}
+
+    def test_routing_sends_analysts_to_perception(self, company, monkeypatch) -> None:
+        _result, _users, calls = self._run(monkeypatch, routing=True)
+        assert settings.OPENROUTER_MODEL in calls["models"]
+        assert settings.OPENROUTER_MODEL_OPERATIVE in calls["models"]
 
     def test_grounding_haystack_includes_transcript(self, company, monkeypatch) -> None:
         from apps.core.models import SystemEvent

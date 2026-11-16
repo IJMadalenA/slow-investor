@@ -113,6 +113,16 @@ class TestCheckGrounding:
         ev = SystemEvent.objects.get(payload__gate="grounding")
         assert ev.company == company
 
+    def test_returns_grounding_score(self) -> None:
+        score = grounding.check_grounding("MSFT", "margen 44,7%", HAYSTACK)
+        assert score == {"cited": 1, "verified": 0, "unverified": 1, "score": 0.0}
+        clean = grounding.check_grounding("MSFT", "margen 32,4%", HAYSTACK)
+        assert clean["score"] == 1.0
+
+    def test_citation_brackets_are_not_figures(self) -> None:
+        score = grounding.check_grounding("MSFT", "margen 32,4% [10-K: Item 1A]", HAYSTACK)
+        assert score == {"cited": 1, "verified": 1, "unverified": 0, "score": 1.0}
+
 
 # ---------------------------------------------------------------- integración
 

@@ -5,12 +5,27 @@ from __future__ import annotations
 import json
 import logging
 import time
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import Any
 
 import httpx
 from django.conf import settings
 
 logger = logging.getLogger(__name__)
+
+_USAGE: ContextVar[list[dict[str, Any]] | None] = ContextVar("llm_usage", default=None)
+
+
+@contextmanager
+def collect_usage():
+    """Acumula usage/coste de todas las llamadas del bloque actual (thread-safe)."""
+    records: list[dict[str, Any]] = []
+    token = _USAGE.set(records)
+    try:
+        yield records
+    finally:
+        _USAGE.reset(token)
 
 
 class LLMError(RuntimeError):
@@ -98,6 +113,14 @@ def complete_json(
             resp = httpx.post(url, headers=headers, json=payload, timeout=timeout)
             resp.raise_for_status()
             body: dict[str, Any] = resp.json()
+            collector = _USAGE.get()
+            if collector is not None:
+                collector.append(
+                    {
+                        "model": model or settings.OPENROUTER_MODEL,
+                        "usage": body.get("usage") or {},
+                    }
+                )
             content = body["choices"][0]["message"]["content"]
             if content is None or not str(content).strip():
                 # Fase E (E-2): content null (refusal/stop de provider) es un

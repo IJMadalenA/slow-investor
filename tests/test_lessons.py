@@ -329,6 +329,7 @@ def test_frontier_ruling_passes_memory(monkeypatch: pytest.MonkeyPatch) -> None:
         timeout: int = 300,
         memory: str = "",
         transcript: str = "",
+        metadata: dict[str, Any] | None = None,
     ) -> tuple[str, str]:
         captured["memory"] = memory
         return "BUY", "r"
@@ -351,6 +352,8 @@ def test_escalate_uncertainty_passes_memory(monkeypatch: pytest.MonkeyPatch) -> 
         *,
         memory: str = "",
         transcript: str = "",
+        metadata: dict[str, Any] | None = None,
+        prompts: dict[str, dict[str, str]] | None = None,
     ) -> tuple[str, str]:
         captured["memory"] = memory
         return "BUY", "r"

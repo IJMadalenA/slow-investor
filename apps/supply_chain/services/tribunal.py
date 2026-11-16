@@ -13,7 +13,9 @@ import json
 import logging
 import re
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 from dataclasses import dataclass, field
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +23,7 @@ from django.conf import settings
 
 from apps.core.adapters import n8n_adapter
 from apps.core.services.decision import DecisionSchemaError
+from apps.core.services.llm import collect_usage
 from apps.supply_chain.models import TribunalVerdict
 from apps.supply_chain.services.decision_gates import classify_stance
 from apps.supply_chain.services.lessons import past_lessons
@@ -240,6 +243,11 @@ class TribunalResult:
     verdict: str
     rationale: str
     model: str = ""
+    confidence: float | None = None
+    prompt_version: str = "v2"
+    estimated_cost: Decimal | None = None
+    grounding_score: float | None = None
+    citations: tuple[str, ...] = ()
 
 
 @dataclass
@@ -251,8 +259,12 @@ class CalibrationStats:
 # ---------------------------------------------------------------- prompts
 
 
-def load_prompts() -> dict[str, dict[str, str]]:
-    """Prompts por rol de dominio: fallbacks embebidos + overlay del adaptador n8n."""
+def load_prompts(version: str = "v2") -> dict[str, dict[str, str]]:
+    """Prompts por rol de dominio: v2 (fallbacks + overlay n8n) o v3 (rúbrica)."""
+    if version == "v3":
+        from apps.supply_chain.services.prompts_v3 import V3_PROMPTS
+
+        return {role: dict(prompt) for role, prompt in V3_PROMPTS.items()}
     prompts: dict[str, dict[str, str]] = {
         role: {"system": FALLBACK_SYSTEMS[role], "text": FALLBACK_TEXTS[role]}
         for role in FALLBACK_SYSTEMS
@@ -452,6 +464,20 @@ def _run_role(
     payload = complete_json(system, user, model=model, retries=retries, timeout=timeout)
     output = payload.get("output", "")
     if not isinstance(output, str) or not output.strip():
+        # El CIO v3 a veces devuelve el esquema directo en vez de {"output": …}.
+        # Se normaliza a las líneas canónicas para no perder veredicto ni citas.
+        if "verdict" in payload and "rationale" in payload:
+            citations = payload.get("citations") or ()
+            if isinstance(citations, str):
+                citations = (citations,)
+            return "\n".join(
+                [
+                    f"VERDICT: {payload['verdict']}",
+                    f"CONFIDENCE: {payload.get('confidence', '')}",
+                    f"RATIONALE: {payload['rationale']}",
+                    f"CITATIONS: {'; '.join(str(c) for c in citations)}",
+                ]
+            ).strip()
         # Diagnóstico S1: el JSON llegó válido pero con forma hostil — registrar
         # qué devolvió el provider antes de abortar.
         logger.warning(
@@ -528,10 +554,13 @@ def _run_analysts(
     from django.db import close_old_connections
 
     def task(fn):
+        # copy_context propaga el colector de usage (ContextVar) a cada hilo.
+        ctx = copy_context()
+
         def wrapper():
             close_old_connections()
             try:
-                return fn(ticker, model=model, prompts=prompts)
+                return ctx.run(fn, ticker, model=model, prompts=prompts)
             finally:
                 close_old_connections()
 
@@ -588,7 +617,9 @@ def run_replica(
 
 
 _VERDICT_RE = re.compile(r"VERDICT\s*:\s*([A-Z_]+)", re.IGNORECASE)
-_RATIONALE_RE = re.compile(r"RATIONALE\s*:\s*(.+)", re.IGNORECASE | re.DOTALL)
+_RATIONALE_RE = re.compile(
+    r"RATIONALE\s*:\s*(.+?)(?:\n\s*CITATIONS\s*:|\Z)", re.IGNORECASE | re.DOTALL
+)
 
 
 def _parse_cio_output(output: str) -> tuple[str, str]:
@@ -602,6 +633,34 @@ def _parse_cio_output(output: str) -> tuple[str, str]:
     rationale_match = _RATIONALE_RE.search(output)
     rationale = rationale_match.group(1).strip() if rationale_match else output.strip()
     return verdict, rationale
+
+
+_CONFIDENCE_RE = re.compile(r"CONFIDENCE\s*:\s*(-?[0-9]*\.?[0-9]+)", re.IGNORECASE)
+
+
+def _parse_cio_confidence(output: str) -> float | None:
+    """Confianza declarada por el CIO (v3); None si el prompt no la exige."""
+    match = _CONFIDENCE_RE.search(output)
+    if match is None:
+        return None
+    try:
+        value = float(match.group(1))
+    except ValueError:
+        return None
+    return min(max(value, 0.0), 1.0)
+
+
+_CITATIONS_RE = re.compile(r"CITATIONS\s*:\s*(.+)", re.IGNORECASE | re.DOTALL)
+
+
+def _parse_cio_citations(output: str) -> tuple[str, ...]:
+    """Citas declaradas por el CIO v3, normalizadas a una tupla auditable."""
+    match = _CITATIONS_RE.search(output)
+    if match is None:
+        return ()
+    raw = match.group(1).strip()
+    brackets = [part.strip() for part in re.findall(r"\[[^\]]+\]", raw)]
+    return tuple(brackets) if brackets else ((raw,) if raw else ())
 
 
 def _cio_user(
@@ -658,6 +717,7 @@ def run_cio(
     timeout: int = 300,
     memory: str = "",
     transcript: str = "",
+    metadata: dict[str, Any] | None = None,
 ) -> tuple[str, str]:
     p = prompts or load_prompts()
     user = _cio_user(
@@ -671,6 +731,9 @@ def run_cio(
         transcript=transcript,
     )
     output = _run_role(p["cio"]["system"], user, model=model, retries=retries, timeout=timeout)
+    if metadata is not None:
+        metadata["confidence"] = _parse_cio_confidence(output)
+        metadata["citations"] = _parse_cio_citations(output)
     return _parse_cio_output(output)
 
 
@@ -690,6 +753,8 @@ def frontier_ruling(
     *,
     memory: str = "",
     transcript: str = "",
+    metadata: dict[str, Any] | None = None,
+    prompts: dict[str, dict[str, str]] | None = None,
 ) -> tuple[str, str]:
     """Compuertas A/B (Fase LLM): el Juez de Última Instancia re-dictamina.
 
@@ -710,6 +775,8 @@ def frontier_ruling(
         timeout=JUDGE_TIMEOUT_S,
         memory=memory,
         transcript=transcript,
+        metadata=metadata,
+        prompts=prompts,
     )
 
 
@@ -723,6 +790,8 @@ def _escalate_uncertainty(
     *,
     memory: str = "",
     transcript: str = "",
+    metadata: dict[str, Any] | None = None,
+    prompts: dict[str, dict[str, str]] | None = None,
 ) -> tuple[str, str, str]:
     """Compuerta A: el Intelecto Operativo reportó UNCERTAIN → el Juez decide.
 
@@ -740,7 +809,15 @@ def _escalate_uncertainty(
     operative = settings.OPENROUTER_MODEL_OPERATIVE
     try:
         verdict, out_rationale = frontier_ruling(
-            ticker, quant, supply, geo, devil, memory=memory, transcript=transcript
+            ticker,
+            quant,
+            supply,
+            geo,
+            devil,
+            memory=memory,
+            transcript=transcript,
+            metadata=metadata,
+            prompts=prompts,
         )
     except (TribunalError, LLMError) as exc:
         SystemEvent.objects.create(
@@ -820,81 +897,103 @@ def _assemble_deliberation(
 
 
 def run_tribunal(
-    ticker: str, *, model: str | None = None, use_memory: bool = True
+    ticker: str,
+    *,
+    model: str | None = None,
+    use_memory: bool = True,
+    prompt_version: str = "v2",
+    routing: bool = False,
 ) -> TribunalResult:
     """Ejecuta los 5 roles del tribunal. Lanza TribunalError si faltan datos.
 
-    Flota de 3 modelos (Fase LLM): sin override explícito los 5 roles usan
-    el Intelecto Operativo (OPENROUTER_MODEL_OPERATIVE); si el CIO reporta
-    incertidumbre epistémica, la Compuerta A despierta al Juez (frontier).
-
-    Memoria del comité (Fase 74): con use_memory=True (default) el bloque
-    determinista past_lessons() se inyecta en Devil y CIO (y viaja con los
-    informes a la compuerta del Juez). Doctrina D3.1: las calibraciones del
-    golden set TAMBIÉN usan use_memory=True — refleja la realidad operativa; la
-    reproducibilidad sin estado era idolatría de una materialidad inexistente.
-
-    Grounding check (Fase 76): el RATIONALE final se audita contra el
-    haystack que vio el CIO — cifras no verificadas van al ledger
-    (SystemEvent Kind.LLM gate=grounding, best-effort, jamás bloquea).
-
-    Compuerta C (Fase 75): si el Devil declara conflicto factual con los
-    datos del Quant (stance=CONTRADICT), el Quant emite UNA réplica y el
-    CIO (o el Juez, si hay escalada) sentencia con la transcripción.
+    `prompt_version="v3"` usa la rúbrica con citas y confianza; `routing=True`
+    manda analistas al motor de percepción (Flash) y deja la decisión en el
+    Intelecto Operativo. La confianza del CIO se escala al Juez si es < 0.45.
     """
-    prompts = load_prompts()
+    from apps.core.models import SystemEvent
+    from apps.core.services.pricing import usage_cost
+    from apps.core.services.ranking import COST_PER_TICKER
+    from apps.supply_chain.services.grounding import check_grounding
+
+    prompts = load_prompts(prompt_version)
     effective = model or settings.OPENROUTER_MODEL_OPERATIVE
+    analyst_model = settings.OPENROUTER_MODEL if routing else effective
     memory = past_lessons(ticker) if use_memory else ""
-    quant, supply, geo = _assemble_deliberation(ticker, prompts, model=effective)
-    from apps.filings.models import Company
+    metadata: dict[str, Any] = {}
+    with collect_usage() as usage:
+        quant, supply, geo = _assemble_deliberation(ticker, prompts, model=analyst_model)
+        from apps.filings.models import Company
 
-    company = Company.objects.filter(ticker=ticker.upper()).first()
-    devil_raw, stance = run_devil(
-        ticker, quant, supply, geo, model=effective, prompts=prompts, memory=memory
-    )
-    devil = _sanitize_report(devil_raw, role="devil")
-    # Compuerta C (Fase 75): conflicto factual declarado → UNA réplica del
-    # Quant. Fallo de la réplica degrada a sin transcript (jamás aborta).
-    transcript = ""
-    if stance == "CONTRADICT":
-        from apps.core.models import SystemEvent
+        company = Company.objects.filter(ticker=ticker.upper()).first()
+        devil_raw, stance = run_devil(
+            ticker, quant, supply, geo, model=analyst_model, prompts=prompts, memory=memory
+        )
+        devil = _sanitize_report(devil_raw, role="devil")
+        # Compuerta C (Fase 75): conflicto factual declarado → UNA réplica del
+        # Quant. Fallo de la réplica degrada a sin transcript (jamás aborta).
+        transcript = ""
+        if stance == "CONTRADICT":
+            outcome = "réplica emitida"
+            try:
+                transcript = run_replica(ticker, quant, devil, model=analyst_model, prompts=prompts)
+            except (TribunalError, LLMError) as exc:
+                outcome = f"réplica falló ({exc})"
+            SystemEvent.objects.create(
+                kind=SystemEvent.Kind.LLM,
+                company=company,
+                message=(
+                    f"{ticker}: compuerta C — el Devil contradice los datos del Quant ({outcome})"
+                ),
+                payload={"gate": "C", "stance": stance, "replica_ok": bool(transcript)},
+            )
+        verdict, rationale = run_cio(
+            ticker,
+            quant,
+            supply,
+            geo,
+            devil,
+            model=effective,
+            prompts=prompts,
+            memory=memory,
+            transcript=transcript,
+            metadata=metadata,
+        )
+        confidence = metadata.get("confidence")
+        if prompt_version == "v3" and confidence is None:
+            # Formato roto: no inventar confianza media. 0.0 fuerza la compuerta A.
+            confidence = 0.0
+            SystemEvent.objects.create(
+                kind=SystemEvent.Kind.LLM,
+                company=company,
+                message=f"{ticker}: v3 sin CONFIDENCE — se escala al Juez",
+                payload={"gate": "confidence", "missing": True},
+            )
+        decider = effective
+        if verdict == "UNCERTAIN" or (
+            prompt_version == "v3" and confidence is not None and confidence < 0.45
+        ):
+            # Compuerta A (Fase LLM): incertidumbre epistémica → el Juez decide.
+            verdict, rationale, decider = _escalate_uncertainty(
+                ticker,
+                quant,
+                supply,
+                geo,
+                devil,
+                rationale,
+                memory=memory,
+                transcript=transcript,
+                metadata=metadata,
+                prompts=prompts,
+            )
+            confidence = metadata.get("confidence")
+            if prompt_version == "v3" and confidence is None:
+                confidence = 0.0
 
-        outcome = "réplica emitida"
-        try:
-            transcript = run_replica(ticker, quant, devil, model=effective, prompts=prompts)
-        except (TribunalError, LLMError) as exc:
-            outcome = f"réplica falló ({exc})"
-        SystemEvent.objects.create(
-            kind=SystemEvent.Kind.LLM,
-            company=company,
-            message=(
-                f"{ticker}: compuerta C — el Devil contradice los datos del Quant ({outcome})"
-            ),
-            payload={"gate": "C", "stance": stance, "replica_ok": bool(transcript)},
-        )
-    verdict, rationale = run_cio(
-        ticker,
-        quant,
-        supply,
-        geo,
-        devil,
-        model=effective,
-        prompts=prompts,
-        memory=memory,
-        transcript=transcript,
-    )
-    decider = effective
-    if verdict == "UNCERTAIN":
-        # Compuerta A (Fase LLM): incertidumbre epistémica → el Juez decide.
-        verdict, rationale, decider = _escalate_uncertainty(
-            ticker, quant, supply, geo, devil, rationale, memory=memory, transcript=transcript
-        )
-    # Fase 76: grounding check del RATIONALE — anti-alucinación numérica,
-    # solo telemetría (Kind.LLM, gate=grounding). Jamás rompe la corrida.
+    # Fase 76: grounding check del RATIONALE — anti-alucinación numérica.
+    # Devuelve score; una cifra no verificada penaliza la confianza (no bloquea).
+    grounding: dict[str, Any] | None = None
     try:
-        from apps.supply_chain.services.grounding import check_grounding
-
-        check_grounding(
+        grounding = check_grounding(
             ticker,
             rationale,
             haystack="\n".join([quant, supply, geo, devil, memory, transcript]),
@@ -903,6 +1002,28 @@ def run_tribunal(
         )
     except Exception:
         logger.warning(f"{ticker}: grounding check falló (telemetría best-effort)", exc_info=True)
+    if grounding and confidence is not None:
+        verified = int(grounding.get("verified", 0))
+        unverified = int(grounding.get("unverified", 0))
+        total = verified + unverified
+        if total > 0:
+            confidence *= 1 - 0.5 * unverified / total
+            confidence = min(max(confidence, 0.0), 1.0)
+    real_cost = usage_cost(usage) if usage else 0.0
+    estimated = (
+        Decimal(str(round(real_cost, 6))) if real_cost > 0 else Decimal(str(COST_PER_TICKER))
+    )
+    # El cap solo alerta con coste medido; el fallback es una estimación.
+    if real_cost > 0.02:
+        SystemEvent.objects.create(
+            kind=SystemEvent.Kind.LLM,
+            company=company,
+            message=(
+                f"{ticker}: coste LLM {estimated} supera el cap de $0.02 por señal "
+                f"({prompt_version}, routing={routing})"
+            ),
+            payload={"gate": "cost", "cost": str(estimated), "prompt_version": prompt_version},
+        )
     return TribunalResult(
         ticker=ticker.upper(),
         quant=quant,
@@ -912,6 +1033,11 @@ def run_tribunal(
         verdict=verdict,
         rationale=rationale,
         model=decider,
+        confidence=confidence,
+        prompt_version=prompt_version,
+        estimated_cost=estimated,
+        grounding_score=grounding.get("score") if grounding else None,
+        citations=tuple(metadata.get("citations") or ()),
     )
 
 
@@ -1104,7 +1230,11 @@ def stale_buys(stale_days: int = 30) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     for company in Company.objects.filter(tribunal_verdicts__isnull=False).distinct():
         # Meta ordering -created_at ⇒ .first() es el veredicto más reciente.
-        latest = TribunalVerdict.objects.filter(company=company).first()
+        latest = (
+            TribunalVerdict.objects.filter(company=company)
+            .exclude(source__startswith="experiment:")
+            .first()
+        )
         if latest is None:  # filter(distinct) previene pero ty no lo ve
             continue
         age = (today - timezone.localtime(latest.created_at).date()).days

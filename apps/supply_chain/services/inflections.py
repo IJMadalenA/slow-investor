@@ -245,7 +245,11 @@ def _buy_watch_companies() -> list[Any]:
 
     watched: dict[int, Any] = {}
     for company in Company.objects.filter(tribunal_verdicts__isnull=False).distinct():
-        latest = TribunalVerdict.objects.filter(company=company).first()
+        latest = (
+            TribunalVerdict.objects.filter(company=company)
+            .exclude(source__startswith="experiment:")
+            .first()
+        )
         if latest is not None and latest.verdict in BUY_LEVELS:
             watched[company.id] = company
     for position in Position.objects.filter(status=Position.Status.ACTIVE).select_related(
@@ -263,7 +267,11 @@ def _sell_watch_companies() -> list[Any]:
     cutoff = timezone.now() - timedelta(days=SELL_AGE_DAYS)
     watched: list[Any] = []
     for company in Company.objects.filter(tribunal_verdicts__isnull=False).distinct():
-        latest = TribunalVerdict.objects.filter(company=company).first()
+        latest = (
+            TribunalVerdict.objects.filter(company=company)
+            .exclude(source__startswith="experiment:")
+            .first()
+        )
         if latest is not None and latest.verdict in SELL_LEVELS and latest.created_at < cutoff:
             watched.append(company)
     return watched

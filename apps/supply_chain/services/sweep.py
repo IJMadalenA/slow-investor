@@ -153,7 +153,9 @@ def _run_sweep(*, workers: int, reserve: float) -> None:
         fresh = set(
             TribunalVerdict.objects.filter(
                 created_at__gte=timezone.now() - timedelta(days=SWEEP_RECENT_DAYS)
-            ).values_list("company__ticker", flat=True)
+            )
+            .exclude(source__startswith="experiment:")
+            .values_list("company__ticker", flat=True)
         )
         pending = deque(t for t in tickers if t not in fresh)
         total = len(pending)

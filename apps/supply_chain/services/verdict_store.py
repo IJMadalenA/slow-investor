@@ -37,7 +37,10 @@ def record_verdict(
                 geopolitical_report=result.geopolitical,
                 devil_report=result.devil,
                 model=result.model or "",
-                estimated_cost=COST_PER_TICKER,
+                confidence=result.confidence,
+                prompt_version=result.prompt_version,
+                estimated_cost=result.estimated_cost or COST_PER_TICKER,
+                grounding_score=result.grounding_score,
                 duration_ms=duration_ms,
             )
         logger.info("%s - Veredicto registrado (%s)", result.ticker, source)
@@ -54,7 +57,11 @@ def latest_verdict(ticker: str) -> TribunalVerdict | None:
     company = Company.objects.filter(ticker=ticker.upper()).first()
     if company is None:
         return None
-    return TribunalVerdict.objects.filter(company=company).first()
+    return (
+        TribunalVerdict.objects.filter(company=company)
+        .exclude(source__startswith="experiment:")
+        .first()
+    )
 
 
 def verdict_history(ticker: str, *, limit: int = 20) -> list[TribunalVerdict]:
@@ -64,4 +71,8 @@ def verdict_history(ticker: str, *, limit: int = 20) -> list[TribunalVerdict]:
     company = Company.objects.filter(ticker=ticker.upper()).first()
     if company is None:
         return []
-    return list(TribunalVerdict.objects.filter(company=company)[:limit])
+    return list(
+        TribunalVerdict.objects.filter(company=company)
+        .exclude(source__startswith="experiment:")
+        .order_by("-created_at")[:limit]
+    )

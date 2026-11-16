@@ -40,6 +40,7 @@ def _verdicts_section(start: Any) -> dict[str, Any]:
     """Veredictos de la semana + drift contra el estado previo a la ventana."""
     weekly = list(
         TribunalVerdict.objects.filter(created_at__gte=start)
+        .exclude(source__startswith="experiment:")
         .order_by("created_at")
         .values("company_id", "company__ticker", "verdict")
     )
@@ -54,6 +55,7 @@ def _verdicts_section(start: Any) -> dict[str, Any]:
             continue
         previous = (
             TribunalVerdict.objects.filter(company_id=company_id, created_at__lt=start)
+            .exclude(source__startswith="experiment:")
             .order_by("-created_at")
             .first()
         )

@@ -153,6 +153,7 @@ def _signal_rows(horizon: int) -> list[dict]:
     verdicts = (
         TribunalVerdict.objects.select_related("company", "outcome")
         .filter(verdict__in=BUY_LEVELS | SELL_LEVELS)
+        .exclude(source__startswith="experiment:")
         .order_by("created_at")
     )
     for verdict in verdicts:

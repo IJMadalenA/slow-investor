@@ -29,6 +29,7 @@ class Command(BaseCommand):
 
         verdicts = (
             TribunalVerdict.objects.filter(verdict__in=BUY_LEVELS)
+            .exclude(source__startswith="experiment:")
             .select_related("company")
             .order_by("created_at")
         )

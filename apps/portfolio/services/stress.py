@@ -98,7 +98,11 @@ def portfolio_stress() -> dict[str, Any]:
         if ticker in fallback:
             row_warnings.append("sin precio de mercado — valuado a coste medio")
 
-        verdict = TribunalVerdict.objects.filter(company=acc["company"]).first()
+        verdict = (
+            TribunalVerdict.objects.filter(company=acc["company"])
+            .exclude(source__startswith="experiment:")
+            .first()
+        )
         verdict_level = verdict.verdict if verdict is not None else None
         if verdict is None:
             row_warnings.append("sin veredicto registrado")
