@@ -8,3 +8,7 @@ from .development import *
 DATABASES["default"]["TEST"] = {"NAME": "test_slow_investor"}  # noqa: F405  # star-import del settings base
 
 PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
+
+# El flag de congelación vive en el .env del operador; los tests deben partir
+# del comportamiento normal y activarlo solo con override_settings.
+TACTICAL_BUY_PAUSED = False
