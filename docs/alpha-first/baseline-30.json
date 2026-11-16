@@ -1,0 +1,51 @@
+{
+  "generated_at": "2026-11-16T09:14:03.555606+00:00",
+  "benchmark": "SPY",
+  "horizon_sessions": 30,
+  "buy": {
+    "n": 236,
+    "mean": -3.74,
+    "median": -3.09,
+    "ci_low": -4.56,
+    "ci_high": -2.41
+  },
+  "by_level": {
+    "BUY": {
+      "n": 128,
+      "mean": -3.76,
+      "median": -3.38,
+      "ci_low": -5.39,
+      "ci_high": -2.61
+    },
+    "SPECULATIVE_BUY": {
+      "n": 99,
+      "mean": -3.87,
+      "median": -2.86,
+      "ci_low": -5.47,
+      "ci_high": 0.19
+    },
+    "STRONG_BUY": {
+      "n": 9,
+      "mean": -2.05,
+      "median": -5.05,
+      "ci_low": -8.06,
+      "ci_high": 5.49
+    }
+  },
+  "by_month": {
+    "2026-08": {
+      "n": 24,
+      "mean": -0.16,
+      "median": 0.19,
+      "ci_low": -6.03,
+      "ci_high": 5.52
+    },
+    "2026-09": {
+      "n": 212,
+      "mean": -4.15,
+      "median": -3.41,
+      "ci_low": -5.21,
+      "ci_high": -2.82
+    }
+  }
+}
