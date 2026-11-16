@@ -1,0 +1,369 @@
+{
+  "tickers": [
+    "MSFT",
+    "UTHR",
+    "TWLO",
+    "EXEL"
+  ],
+  "versions": [
+    "v3"
+  ],
+  "routing": true,
+  "use_memory": false,
+  "rows": [
+    {
+      "ticker": "MSFT",
+      "version": "v3",
+      "verdict": "BUY",
+      "confidence": 0.72,
+      "cost": 0.001868,
+      "grounding": 1.0,
+      "citations": [
+        "[DOC: quant report]",
+        "[DOC: supply audit]",
+        "[DOC: geopolitical report]"
+      ],
+      "rationale": "Microsoft's balance sheet remains exceptionally strong with an Altman Z of 9.194 and ROE of 36.83%, while the Devil's Advocate's concerns about unverified supply-chain metrics do not break the core thesis given the quant's BUNKER verdict and absence of any cited distress signal [DOC: quant report].",
+      "duration_ms": 61448,
+      "model": "deepseek/deepseek-v4-pro-0813"
+    },
+    {
+      "ticker": "UTHR",
+      "version": "v3",
+      "verdict": "WEAK_SELL",
+      "confidence": 0.8,
+      "cost": 0.019117,
+      "grounding": 1.0,
+      "citations": [
+        "[10-K: Business—Manufacturing and Supply]",
+        "[10-K: Business—Competition]",
+        "[10-K: Business—Generic Competition and Challenges to our Intellectual Property Rights]",
+        "[DOC: MCP]"
+      ],
+      "rationale": "The Devil's Advocate declares THESIS BROKEN and no replica refutes it, while the 10-K confirms sole-source manufacturing dependencies (MannKind, DEKA, Lilly) and imminent generic competition (Yutrepia, Winrevair, generic Nebulized Tyvaso as early as January 2026), and the quant report shows weak liquidity (quick ratio 0.46) and non-deep-value valuation (PS 8.9), so a buy is prohibited.",
+      "duration_ms": 449403,
+      "model": "deepseek/deepseek-v4-pro-0813"
+    },
+    {
+      "ticker": "TWLO",
+      "version": "v3",
+      "verdict": "WEAK_SELL",
+      "confidence": 0.65,
+      "cost": 0.008142,
+      "grounding": 1.0,
+      "citations": [
+        "[DOC:MCP]",
+        "[10-K:Risk Factors]",
+        "[10-K:Item 1]"
+      ],
+      "rationale": "Devil's Advocate declares THESIS BROKEN due to contradictory accounting metrics and low switching costs, and no replica refutes it; valuation is extreme (PE 1010.5, EV/EBITDA 99.6) [DOC:MCP], so do not buy.",
+      "duration_ms": 51676,
+      "model": "deepseek/deepseek-v4-pro-0813"
+    },
+    {
+      "ticker": "EXEL",
+      "version": "v3",
+      "verdict": "SELL",
+      "confidence": 0.85,
+      "cost": 0.043951,
+      "grounding": 1.0,
+      "citations": [
+        "[10-K: Item 1 Business - Patents and Proprietary Rights]",
+        "[DOC: MCP_EXEL]"
+      ],
+      "rationale": "El negocio depende de un solo producto, cabozantinib, cuya patente de composición expira en agosto de 2026 y ya existen solicitudes ANDA/505(b)(2) de genéricos, lo que rompe la tesis de inversión y obliga a no comprar [10-K: Item 1 Business - Patents and Proprietary Rights; DOC: MCP_EXEL].",
+      "duration_ms": 899456,
+      "model": "deepseek/deepseek-v4-pro-0813"
+    }
+  ],
+  "ablations": [
+    {
+      "ticker": "MSFT",
+      "removed": "quant",
+      "baseline": {
+        "verdict": "BUY",
+        "confidence": 0.72,
+        "model": "deepseek/deepseek-v4-pro-0813",
+        "escalated": false
+      },
+      "verdict": "UNCERTAIN",
+      "confidence": 0.45,
+      "delta_verdict": true,
+      "delta_confidence": -0.27,
+      "cost": 0.022295,
+      "model": "deepseek/deepseek-v4-pro-0813",
+      "duration_ms": 65820,
+      "rationale": "Supply-chain and accounting metrics are UNVERIFIED or NULL and the Devil's Advocate only weakens rather than breaks the thesis, so absent verifiable fair-value or rebuttal data the decision is UNCERTAIN under capital-protection rules."
+    },
+    {
+      "ticker": "MSFT",
+      "removed": "supply",
+      "baseline": {
+        "verdict": "BUY",
+        "confidence": 0.72,
+        "model": "deepseek/deepseek-v4-pro-0813",
+        "escalated": false
+      },
+      "verdict": "UNCERTAIN",
+      "confidence": 0.42,
+      "delta_verdict": true,
+      "delta_confidence": -0.3,
+      "cost": 0.024158,
+      "model": "deepseek/deepseek-v4-pro-0813",
+      "duration_ms": 42190,
+      "rationale": "Quant shows bunker-level balance-sheet and margins (Altman Z 9.194, ROE 36.83%, gross margin 79.20%) [DOC: quant report], but FCF-margin/net-income are internally inconsistent and supply-chain moat/regulatory tail risks are UNVERIFIED [DOC: Devil's Advocate; DOC: supply audit], so fair value and moat cannot be validated."
+    },
+    {
+      "ticker": "MSFT",
+      "removed": "geo",
+      "baseline": {
+        "verdict": "BUY",
+        "confidence": 0.72,
+        "model": "deepseek/deepseek-v4-pro-0813",
+        "escalated": false
+      },
+      "verdict": "UNCERTAIN",
+      "confidence": 0.35,
+      "delta_verdict": true,
+      "delta_confidence": -0.37,
+      "cost": 0.01565,
+      "model": "deepseek/deepseek-v4-pro-0813",
+      "duration_ms": 22421,
+      "rationale": "The quant report's key metrics are unverified because the supply audit finds 10-K disclosures absent and the quant report flags FCF_MARGIN/FCF_NET_INCOME as NULL, so no BUY can be based on them; Devil's Advocate only weakens, not breaks, leaving UNCERTAIN."
+    },
+    {
+      "ticker": "MSFT",
+      "removed": "devil",
+      "baseline": {
+        "verdict": "BUY",
+        "confidence": 0.72,
+        "model": "deepseek/deepseek-v4-pro-0813",
+        "escalated": false
+      },
+      "verdict": "UNCERTAIN",
+      "confidence": 0.35,
+      "delta_verdict": true,
+      "delta_confidence": -0.37,
+      "cost": 0.000811,
+      "model": "deepseek/deepseek-v4-pro-0813",
+      "duration_ms": 2363,
+      "rationale": "The quant report provides strong fundamentals (Altman Z 9.194, ROE 36.83%, gross margin 79.20%) but the Devil's Advocate section is empty, supply audit is entirely UNVERIFIED, and no price or fair value is provided to apply veto rule 2, so a BUY cannot be justified on cited evidence alone."
+    },
+    {
+      "ticker": "UTHR",
+      "removed": "quant",
+      "baseline": {
+        "verdict": "WEAK_SELL",
+        "confidence": 0.8,
+        "model": "deepseek/deepseek-v4-pro-0813",
+        "escalated": false
+      },
+      "verdict": "SELL",
+      "confidence": 0.74,
+      "delta_verdict": true,
+      "delta_confidence": -0.06,
+      "cost": 0.023043,
+      "model": "deepseek/deepseek-v4-pro-0813",
+      "duration_ms": 39755,
+      "rationale": "The Devil's Advocate's THESIS BROKEN is unrebutted and the 10-K shows 59% of 2025 revenue from Tyvaso products with generic entry allowed as early as January 2026 and sole-source Tyvaso DPI manufacturing at MannKind without a backup, so capital protection requires a SELL. [10-K: Business—Our Commercial Products; 10-K: Business—Generic Competition and Challenges to our Intellectual Property Rights; 10-K: Business—Manufacturing and Supply]"
+    },
+    {
+      "ticker": "UTHR",
+      "removed": "supply",
+      "baseline": {
+        "verdict": "WEAK_SELL",
+        "confidence": 0.8,
+        "model": "deepseek/deepseek-v4-pro-0813",
+        "escalated": false
+      },
+      "verdict": "SELL",
+      "confidence": 0.7,
+      "delta_verdict": true,
+      "delta_confidence": -0.1,
+      "cost": 0.011279,
+      "model": "deepseek/deepseek-v4-pro-0813",
+      "duration_ms": 15980,
+      "rationale": "Devil's Advocate declares THESIS BROKEN and no replica refutes it with cited data; the cited 10-K shows imminent generic competition for Tyvaso/Orenitram and single-source supply dependency, while MCP quant data shows weak liquidity and non-deep-value valuation [DOC: MCP; 10-K: Business—Generic Competition and Challenges to our Intellectual Property Rights; 10-K: Business—Manufacturing and Supply]."
+    },
+    {
+      "ticker": "UTHR",
+      "removed": "geo",
+      "baseline": {
+        "verdict": "WEAK_SELL",
+        "confidence": 0.8,
+        "model": "deepseek/deepseek-v4-pro-0813",
+        "escalated": false
+      },
+      "verdict": "WEAK_SELL",
+      "confidence": 0.68,
+      "delta_verdict": false,
+      "delta_confidence": -0.12,
+      "cost": 0.023644,
+      "model": "deepseek/deepseek-v4-pro-0813",
+      "duration_ms": 38613,
+      "rationale": "The Devil's Advocate declares THESIS BROKEN and no replica refutes it; quant shows weak liquidity (current ratio 0.98, quick ratio 0.46) and non-reproducible quality metrics, and 10-K disclosures show imminent generic/competitive erosion for the main Tyvaso franchise [DOC: MCP; 10-K: Business—Generic Competition and Challenges to our Intellectual Property Rights]."
+    },
+    {
+      "ticker": "UTHR",
+      "removed": "devil",
+      "baseline": {
+        "verdict": "WEAK_SELL",
+        "confidence": 0.8,
+        "model": "deepseek/deepseek-v4-pro-0813",
+        "escalated": false
+      },
+      "verdict": "WEAK_SELL",
+      "confidence": 0.72,
+      "delta_verdict": false,
+      "delta_confidence": -0.08,
+      "cost": 0.001256,
+      "model": "deepseek/deepseek-v4-pro-0813",
+      "duration_ms": 5869,
+      "rationale": "UTHR is a mature pharma with heavy revenue concentration in treprostinil products (Tyvaso DPI + Nebulized Tyvaso = 59% of 2025 revenues) facing imminent generic erosion (generic Nebulized Tyvaso permitted as early as January 2026) and multiple single points of failure in manufacturing, while the quant report shows weak liquidity (quick ratio 0.46) and non-deep-value valuation (PS 8.9), capping the rating at WEAK_SELL under the CIO sector restriction for mature pharma with patent-cliff risk."
+    },
+    {
+      "ticker": "TWLO",
+      "removed": "quant",
+      "baseline": {
+        "verdict": "WEAK_SELL",
+        "confidence": 0.65,
+        "model": "deepseek/deepseek-v4-pro-0813",
+        "escalated": false
+      },
+      "verdict": "WEAK_SELL",
+      "confidence": 0.62,
+      "delta_verdict": false,
+      "delta_confidence": -0.03,
+      "cost": 0.008752,
+      "model": "deepseek/deepseek-v4-pro-0813",
+      "duration_ms": 25793,
+      "rationale": "The Devil's Advocate declares THESIS BROKEN and no replica refutes it with cited data; contradictory profitability metrics [DOC:MCP] plus AWS single-point-of-failure reliance [10-K:Risk Factors] block a buy."
+    },
+    {
+      "ticker": "TWLO",
+      "removed": "supply",
+      "baseline": {
+        "verdict": "WEAK_SELL",
+        "confidence": 0.65,
+        "model": "deepseek/deepseek-v4-pro-0813",
+        "escalated": false
+      },
+      "verdict": "WEAK_SELL",
+      "confidence": 0.6,
+      "delta_verdict": false,
+      "delta_confidence": -0.05,
+      "cost": 0.015567,
+      "model": "deepseek/deepseek-v4-pro-0813",
+      "duration_ms": 65350,
+      "rationale": "Devil's Advocate declares THESIS BROKEN and no replica refutes it, while quant shows extreme valuation (PE 1010.5, EV/EBITDA 99.6) and negative FCF [DOC:MCP], so capital protection forbids a buy."
+    },
+    {
+      "ticker": "TWLO",
+      "removed": "geo",
+      "baseline": {
+        "verdict": "WEAK_SELL",
+        "confidence": 0.65,
+        "model": "deepseek/deepseek-v4-pro-0813",
+        "escalated": false
+      },
+      "verdict": "WEAK_SELL",
+      "confidence": 0.7,
+      "delta_verdict": false,
+      "delta_confidence": 0.05,
+      "cost": 0.016022,
+      "model": "deepseek/deepseek-v4-pro-0813",
+      "duration_ms": 22218,
+      "rationale": "The Devil's Advocate declares THESIS BROKEN and no replica refutes it, while quant shows extreme valuation (PE 1010.5) and negative operating margin (-21.2%) [DOC:MCP], despite a strong balance sheet (Altman Z 10.14) and revenue CAGR 23.5% [DOC:MCP]."
+    },
+    {
+      "ticker": "TWLO",
+      "removed": "devil",
+      "baseline": {
+        "verdict": "WEAK_SELL",
+        "confidence": 0.65,
+        "model": "deepseek/deepseek-v4-pro-0813",
+        "escalated": false
+      },
+      "verdict": "WEAK_SELL",
+      "confidence": 0.62,
+      "delta_verdict": false,
+      "delta_confidence": -0.03,
+      "cost": 0.008565,
+      "model": "deepseek/deepseek-v4-pro-0813",
+      "duration_ms": 13240,
+      "rationale": "Despite 5Y revenue CAGR 23.5%, extreme valuation (PE 1010.5; EV/EBITDA 99.6) and AWS single-point-of-failure risk preclude a buy and justify a weak sell [DOC:MCP; 10-K:Risk Factors]."
+    },
+    {
+      "ticker": "EXEL",
+      "removed": "quant",
+      "baseline": {
+        "verdict": "SELL",
+        "confidence": 0.85,
+        "model": "deepseek/deepseek-v4-pro-0813",
+        "escalated": false
+      },
+      "verdict": "SELL",
+      "confidence": 0.7,
+      "delta_verdict": false,
+      "delta_confidence": -0.15,
+      "cost": 0.020913,
+      "model": "deepseek/deepseek-v4-pro-0813",
+      "duration_ms": 29929,
+      "rationale": "Devil's Advocate declares THESIS BROKEN on unrebutted accounting-quality and patent-cliff evidence, and the supply audit confirms cabozantinib is the majority of revenue at $2,122.8M in 2025 with U.S. composition patent expiry in August 2026 and multiple ANDA filers, so capital protection requires a SELL. [10-K: Item 1 Business - Overview; 10-K: Item 1 Business - Patents and Proprietary Rights; 10-K: Item 1A Risk Factors; DOC: MCP_EXEL]"
+    },
+    {
+      "ticker": "EXEL",
+      "removed": "supply",
+      "baseline": {
+        "verdict": "SELL",
+        "confidence": 0.85,
+        "model": "deepseek/deepseek-v4-pro-0813",
+        "escalated": false
+      },
+      "verdict": "SELL",
+      "confidence": 0.83,
+      "delta_verdict": false,
+      "delta_confidence": -0.02,
+      "cost": 0.012173,
+      "model": "deepseek/deepseek-v4-pro-0813",
+      "duration_ms": 19625,
+      "rationale": "The Devil's Advocate declares THESIS BROKEN citing the 2026 cabozantinib patent expiration and generic ANDA/505(b)(2) filings [10-K: Item 1A Risk Factors], no replica refutes it, and the quant report is FRAGILE with unreliable margins [DOC: MCP_EXEL], so do not buy."
+    },
+    {
+      "ticker": "EXEL",
+      "removed": "geo",
+      "baseline": {
+        "verdict": "SELL",
+        "confidence": 0.85,
+        "model": "deepseek/deepseek-v4-pro-0813",
+        "escalated": false
+      },
+      "verdict": "SELL",
+      "confidence": 0.75,
+      "delta_verdict": false,
+      "delta_confidence": -0.1,
+      "cost": 0.007031,
+      "model": "deepseek/deepseek-v4-pro-0813",
+      "duration_ms": 34714,
+      "rationale": "The thesis is broken because cabozantinib's composition patent expires in August 2026 and multiple ANDA filers (MSN, Teva, Cipla, Sun, Biocon, Azurity, Handa) threaten generic erosion of the majority of revenue, while reported operating/net margins are deeply negative and inconsistent with positive net income [10-K: Item 1 Business - Patents and Proprietary Rights; DOC: MCP_EXEL]."
+    },
+    {
+      "ticker": "EXEL",
+      "removed": "devil",
+      "baseline": {
+        "verdict": "SELL",
+        "confidence": 0.85,
+        "model": "deepseek/deepseek-v4-pro-0813",
+        "escalated": false
+      },
+      "verdict": "SELL",
+      "confidence": 0.77,
+      "delta_verdict": false,
+      "delta_confidence": -0.08,
+      "cost": 0.011225,
+      "model": "deepseek/deepseek-v4-pro-0813",
+      "duration_ms": 34565,
+      "rationale": "Exelixis has a single-product concentration in cabozantinib ($2,122.8M in 2025), and its composition-of-matter patent expires in August 2026 with multiple generic ANDA/505(b)(2) filers, creating imminent revenue-cliff risk while the quant report flags fragile liquidity (current ratio 0.918) and weak margins [10-K: Item 1 Business - Overview; 10-K: Item 1 Business - Patents and Proprietary Rights; DOC: MCP_EXEL]."
+    }
+  ]
+}

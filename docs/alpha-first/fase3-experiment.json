@@ -1,0 +1,240 @@
+{
+  "tickers": [
+    "MSFT",
+    "UTHR",
+    "TWLO",
+    "EXEL",
+    "DUOL",
+    "DOCU",
+    "RCUS",
+    "TTC"
+  ],
+  "versions": [
+    "v2",
+    "v3"
+  ],
+  "routing": true,
+  "use_memory": false,
+  "rows": [
+    {
+      "ticker": "MSFT",
+      "version": "v2",
+      "verdict": "STRONG_BUY",
+      "confidence": null,
+      "cost": 0.00175,
+      "grounding": 1.0,
+      "citations": [],
+      "rationale": "Búnker financiero con Z-Score de 9.194, FCF de $112.9B y márgenes brutos del 79.2% en un sector de hipercrecimiento (CAGR 16.1%), donde la restricción sectorial prohíbe castigar por valuación alta o capex de expansión; los informes vacíos de suministro y geopolítico no desmienten los fundamentales verificados.",
+      "duration_ms": 28943,
+      "model": "deepseek/deepseek-v4-pro-0813"
+    },
+    {
+      "ticker": "MSFT",
+      "version": "v3",
+      "verdict": "WEAK_SELL",
+      "confidence": 0.5509999999999999,
+      "cost": 0.074038,
+      "grounding": 0.9,
+      "citations": [
+        "DOC:MCP; DOC:SupplyAudit; DOC:GeoReport"
+      ],
+      "rationale": "Fortress fundamentals (Z-Score 9.19 safe, ROE 36.8%, FCF $112.9B, revenue CAGR 3Y 16.1%) do not offset a demanding valuation (PE 29.19, PB 8.83, PS 11.77, EV/EBITDA 21.62) that leaves no margin of safety for a deep-value mandate, while the moat is unconfirmed (Supply Audit NEUTRAL) and FCF-ratio inconsistencies plus a future-dated period end (2026-06-30) weaken data reliability [DOC:MCP][DOC:SupplyAudit].",
+      "duration_ms": 84658,
+      "model": "moonshotai/kimi-k3"
+    },
+    {
+      "ticker": "UTHR",
+      "version": "v2",
+      "verdict": "SPECULATIVE_BUY",
+      "confidence": null,
+      "cost": 0.018191,
+      "grounding": 1.0,
+      "citations": [],
+      "rationale": "Búnker financiero (Z 24.78, FCF 719M) pero Piotroski NULL y SPOF total en MannKind para Tyvaso DPI dentro de una franquicia que supone ~59% de ingresos convierten a UTHR en una apuesta asimétrica de producto crítico, no en un refugio sin riesgo.",
+      "duration_ms": 64293,
+      "model": "deepseek/deepseek-v4-pro-0813"
+    },
+    {
+      "ticker": "UTHR",
+      "version": "v3",
+      "verdict": "WEAK_SELL",
+      "confidence": 0.58,
+      "cost": 0.043675,
+      "grounding": 1.0,
+      "citations": [
+        "[DOC: Quant report]",
+        "[10-K: Risk Factors]",
+        "[10-K: Business - Distribution of Commercial Products]",
+        "[10-K: Business - Manufacturing and Supply]"
+      ],
+      "rationale": "Pese a la alta solvencia (Altman Z 24.78) y FCF positivo, los múltiplos son elevados (PE 21.3, PS 8.93) y la dependencia de dos distribuidores y fabricantes únicos como MannKind/DEKA/Lilly eleva el riesgo operativo, por lo que el default de protección de capital impide comprar.",
+      "duration_ms": 941631,
+      "model": "deepseek/deepseek-v4-pro-0813"
+    },
+    {
+      "ticker": "TWLO",
+      "version": "v2",
+      "verdict": "SPECULATIVE_BUY",
+      "confidence": null,
+      "cost": 0.003372,
+      "grounding": 1.0,
+      "citations": [],
+      "rationale": "Aunque los márgenes operativos son negativos y la dependencia de AWS es un SPOF real, el Z-Score de 10.14, la liquidez de 3.37x y el bajo apalancamiento (0.35x) blindan la supervivencia, y su posición diferenciada en CPaaS con revenue CAGR de hipercrecimiento justifica el riesgo asimétrico pese a la valoración extrema.",
+      "duration_ms": 32439,
+      "model": "deepseek/deepseek-v4-pro-0813"
+    },
+    {
+      "ticker": "TWLO",
+      "version": "v3",
+      "verdict": "WEAK_SELL",
+      "confidence": 0.66,
+      "cost": 0.018717,
+      "grounding": 1.0,
+      "citations": [
+        "[DOC:MCP]",
+        "[10-K: Item 1A, Risk Factors — \"We rely on technology and intellectual property of third parties...\"]",
+        "[10-K: Item 1A, Risk Factors — \"To deliver our products, we rely on network service providers...\"]"
+      ],
+      "rationale": "Devil's Advocate breaks the thesis on negative margins/FCF [DOC:MCP] and AWS/network dependency [10-K: Item 1A, Risk Factors — \"We rely on technology and intellectual property of third parties...\"], with no replica refuting it and extreme valuation [DOC:MCP].",
+      "duration_ms": 84034,
+      "model": "deepseek/deepseek-v4-pro-0813"
+    },
+    {
+      "ticker": "EXEL",
+      "version": "v2",
+      "verdict": "SELL",
+      "confidence": null,
+      "cost": 0.005788,
+      "grounding": 1.0,
+      "citations": [],
+      "rationale": "Exelixis es un castillo de naipes estratégico: el 100% del negocio depende de cabozantinib, cuya patente expira en agosto de 2026 con genéricos ANDA ya en camino, y la liquidez precaria (current 0.92) confirma que el FCF positivo actual es un espejismo insostenible ante el inminente colapso de ingresos.",
+      "duration_ms": 100291,
+      "model": "deepseek/deepseek-v4-pro-0813"
+    },
+    {
+      "ticker": "EXEL",
+      "version": "v3",
+      "verdict": "SELL",
+      "confidence": 0.78,
+      "cost": 0.045767,
+      "grounding": 1.0,
+      "citations": [
+        "[10-K: Item 1. Business—Patents and Proprietary Rights]",
+        "[10-K: Risk Factors—Risks Related to the Commercialization of Our Marketed Products]"
+      ],
+      "rationale": "The Devil's Advocate declares THESIS BROKEN based on CABOMETYX concentration and the August 2026 patent expiration with generic ANDA/505(b)(2) challenges, and no replica refutes this, so the buy-side is vetoed and the supply-chain audit's SPOF conclusion supports a SELL. [10-K: Item 1. Business—Patents and Proprietary Rights; 10-K: Risk Factors—Risks Related to the Commercialization of Our Marketed Products]",
+      "duration_ms": 472990,
+      "model": "deepseek/deepseek-v4-pro-0813"
+    },
+    {
+      "ticker": "DUOL",
+      "version": "v2",
+      "verdict": "SPECULATIVE_BUY",
+      "confidence": null,
+      "cost": 0.012219,
+      "grounding": 1.0,
+      "citations": [],
+      "rationale": "El Z-Score de 8.73 y el CAGR de 41% respaldan solvencia e hipercrecimiento, pero el SPOF de Apple (62% de ingresos) y el FCF/NI real de 3.08% convierten el 'búnker' en una apuesta asimétrica, no en una condena.",
+      "duration_ms": 69893,
+      "model": "deepseek/deepseek-v4-pro-0813"
+    },
+    {
+      "ticker": "DUOL",
+      "version": "v3",
+      "verdict": "WEAK_SELL",
+      "confidence": 0.5,
+      "cost": 0.025979,
+      "grounding": 1.0,
+      "citations": [
+        "[DOC:MCP]",
+        "[10-K: Item 1A. Risk Factors]"
+      ],
+      "rationale": "Quant financials are internally inconsistent (positive net income vs negative margins and FCF/NI mismatch) [DOC:MCP] and the 10-K confirms 82% of revenue depends on Apple/Google with low switching costs [10-K: Item 1A. Risk Factors], so capital protection argues against a buy despite strong revenue CAGR [DOC:MCP].",
+      "duration_ms": 105698,
+      "model": "deepseek/deepseek-v4-pro-0813"
+    },
+    {
+      "ticker": "DOCU",
+      "version": "v2",
+      "verdict": "SPECULATIVE_BUY",
+      "confidence": null,
+      "cost": 0.012697,
+      "grounding": 1.0,
+      "citations": [],
+      "rationale": "Piotroski NULL y márgenes operativos negativos (-9.96%) impiden respaldo fundamental pleno, pero FCF de 567.863M, Altman Z 4.59 y CAGR 5Y 17.25% justifican riesgo asimétrico en eSignature pese al SPOF competitivo con Adobe.",
+      "duration_ms": 74648,
+      "model": "deepseek/deepseek-v4-pro-0813"
+    },
+    {
+      "ticker": "DOCU",
+      "version": "v3",
+      "verdict": "WEAK_SELL",
+      "confidence": 0.55,
+      "cost": 0.012056,
+      "grounding": 1.0,
+      "citations": [
+        "[DOC:MCP_VERIFIED]",
+        "[10-K: Risk Factors]"
+      ],
+      "rationale": "Quant report flags operating margin -9.96% and high valuation multiples (PE 54.39, EV/EBITDA 44.72) with data inconsistencies, while supply audit finds no moat and low switching costs, so capital protection argues against buying. [DOC:MCP_VERIFIED; 10-K: Risk Factors]",
+      "duration_ms": 79823,
+      "model": "deepseek/deepseek-v4-pro-0813"
+    },
+    {
+      "ticker": "RCUS",
+      "version": "v2",
+      "verdict": "TOXIC",
+      "confidence": null,
+      "cost": 0.005535,
+      "grounding": 1.0,
+      "citations": [],
+      "rationale": "Altman Z de 0.27, FCF de -230M y pérdida neta de -353M confirman quiebra inminente, mientras el SPOF letal de WuXi Biologics como único fabricante de zimberelimab convierte cualquier interrupción en colapso total sin plan B.",
+      "duration_ms": 43840,
+      "model": "deepseek/deepseek-v4-pro-0813"
+    },
+    {
+      "ticker": "RCUS",
+      "version": "v3",
+      "verdict": "WEAK_SELL",
+      "confidence": 0.8,
+      "cost": 0.017897,
+      "grounding": 1.0,
+      "citations": [
+        "[DOC: MCP]",
+        "[10-K: Item 1. Business — Manufacturing and Supply]",
+        "[10-K: Item 1A. Risk Factors — Supply by third parties...]"
+      ],
+      "rationale": "The quant report flags distress with Altman Z-Score 0.273648 and negative FCF/net income [DOC: MCP], while the 10-K confirms no approved products and single-source manufacturing reliance [10-K: Item 1. Business — Manufacturing and Supply; Item 1A. Risk Factors — Supply by third parties...].",
+      "duration_ms": 88286,
+      "model": "deepseek/deepseek-v4-pro-0813"
+    },
+    {
+      "ticker": "TTC",
+      "version": "v2",
+      "verdict": "WEAK_SELL",
+      "confidence": null,
+      "cost": 0.013439,
+      "grounding": 1.0,
+      "citations": [],
+      "rationale": "La solvencia no se discute (Z 5.74, FCF/NI 1.83), pero pagar 33.4x beneficios con crecimiento a 3 años plano (-0.03%), margen operativo de 7.6% y un SPOF de proveedores únicos ya materializado convierte la tesis en una trampa de valor: rentable hoy, sin motor de revalorización.",
+      "duration_ms": 61173,
+      "model": "deepseek/deepseek-v4-pro-0813"
+    },
+    {
+      "ticker": "TTC",
+      "version": "v3",
+      "verdict": "WEAK_SELL",
+      "confidence": 0.65,
+      "cost": 0.015663,
+      "grounding": 1.0,
+      "citations": [
+        "[DOC:MCP]",
+        "[10-K: Item 1A, Risk Factors]"
+      ],
+      "rationale": "Valuation is at/above fair value with PE 33.40 and EV/EBITDA 22.09 [DOC:MCP], and the Residential segment faces low-barrier competition [10-K: Item 1A, Risk Factors], so capital protection argues against buying despite a safe balance sheet.",
+      "duration_ms": 68745,
+      "model": "deepseek/deepseek-v4-pro-0813"
+    }
+  ],
+  "ablations": []
+}
