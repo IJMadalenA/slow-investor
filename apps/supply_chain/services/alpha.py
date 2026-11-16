@@ -50,6 +50,25 @@ def spy_return(start: date, end: date) -> float | None:
     return final / base - 1
 
 
+def spy_regime(as_of: date) -> str | None:
+    """Régimen SPY: close actual por encima o debajo de su media de 200 sesiones."""
+    rows = list(
+        DailyPrice.objects.filter(company__ticker=SPY_TICKER, trade_date__lte=as_of)
+        .order_by("-trade_date")
+        .values("adj_close", "close")[:200]
+    )
+    if len(rows) < 200:
+        return None
+    prices = [
+        float(row["adj_close"] if row["adj_close"] is not None else row["close"])
+        for row in rows
+        if (row["adj_close"] is not None or row["close"] is not None)
+    ]
+    if len(prices) < 200:
+        return None
+    return "risk_on" if prices[0] > sum(prices) / len(prices) else "risk_off"
+
+
 def sessions_after(start: date, sessions: int) -> date | None:
     """Fecha de cierre de la sesión N después de start, usando el calendario SPY."""
     dates = list(

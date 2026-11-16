@@ -13,6 +13,7 @@ class Statement(TimeStampedUUIDModel):
     company = models.ForeignKey(Company, on_delete=models.CASCADE, related_name="statements")
     statement_type = models.CharField(max_length=16)
     period_end = models.DateField()
+    filed_date = models.DateField(null=True, blank=True)
     fiscal_year = models.IntegerField(null=True, blank=True)
     fiscal_period = models.CharField(max_length=8, blank=True, default="")
     currency = models.CharField(max_length=8, blank=True, default="")
@@ -26,7 +27,10 @@ class Statement(TimeStampedUUIDModel):
                 name="uniq_statement_company_period_type",
             )
         ]
-        indexes = [models.Index(fields=["company", "period_end"])]
+        indexes = [
+            models.Index(fields=["company", "period_end"]),
+            models.Index(fields=["company", "filed_date"]),
+        ]
 
     def __str__(self) -> str:
         return f"{self.company.ticker} {self.statement_type} {self.period_end}"

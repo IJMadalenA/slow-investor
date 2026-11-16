@@ -103,6 +103,8 @@ class TribunalVerdict(TimeStampedUUIDModel):
     geopolitical_report = models.TextField(blank=True)
     devil_report = models.TextField(blank=True)
     model = models.CharField(max_length=64, blank=True)
+    confidence = models.FloatField(null=True, blank=True)
+    prompt_version = models.CharField(max_length=32, blank=True, default="")
     estimated_cost = models.DecimalField(max_digits=10, decimal_places=4, default=0)
     duration_ms = models.PositiveBigIntegerField(
         null=True, blank=True
@@ -173,6 +175,11 @@ class VerdictOutcome(TimeStampedUUIDModel):
         max_length=16, choices=FastStatus.choices, default=FastStatus.PENDING
     )
     fast_results = models.JSONField(default=dict)
+    benchmark_symbol = models.CharField(max_length=16, blank=True, default="SPY")
+    horizon_days = models.PositiveSmallIntegerField(null=True, blank=True)
+    strategy_version = models.CharField(max_length=16, blank=True, default="")
+    feature_snapshot = models.JSONField(null=True, blank=True)
+    prompt_version = models.CharField(max_length=32, blank=True, default="")
 
     def __str__(self) -> str:
         return f"{self.verdict.company.ticker} {self.verdict.verdict} alpha={self.alpha_pct}"
