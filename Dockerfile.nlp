@@ -8,9 +8,12 @@ RUN useradd -m appuser && mkdir -p /models && chown appuser:appuser /models
 WORKDIR /app
 
 RUN --mount=type=cache,target=/root/.cache/uv uv venv /opt/nlp-venv
-RUN --mount=type=cache,target=/root/.cache/uv uv pip install --python /opt/nlp-venv/bin/python \
+# sharing=locked: nlp_engine y kronos se compilan en paralelo y comparten esta
+# caché; uv bloquea por fichero y ambos procesos se bloquearon mutuamente
+# descargando torch (timeout de 300s). El lock de BuildKit los serializa.
+RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked uv pip install --python /opt/nlp-venv/bin/python \
     --index-url https://download.pytorch.org/whl/cu128 torch==2.9.1
-RUN --mount=type=cache,target=/root/.cache/uv uv pip install --python /opt/nlp-venv/bin/python \
+RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked uv pip install --python /opt/nlp-venv/bin/python \
     fastapi "uvicorn[standard]" transformers
 
 COPY nlp_engine/ ./nlp_engine/

@@ -10,9 +10,11 @@ RUN useradd -m appuser && mkdir -p /models && chown appuser:appuser /models
 WORKDIR /app
 
 RUN --mount=type=cache,target=/root/.cache/uv uv venv /opt/kronos-venv
-RUN --mount=type=cache,target=/root/.cache/uv uv pip install --python /opt/kronos-venv/bin/python \
+# sharing=locked: ver Dockerfile.nlp — evita el deadlock de locks de uv al
+# compilar nlp_engine y kronos a la vez sobre la misma caché.
+RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked uv pip install --python /opt/kronos-venv/bin/python \
     --index-url https://download.pytorch.org/whl/cu128 torch==2.9.1
-RUN --mount=type=cache,target=/root/.cache/uv uv pip install --python /opt/kronos-venv/bin/python \
+RUN --mount=type=cache,target=/root/.cache/uv,sharing=locked uv pip install --python /opt/kronos-venv/bin/python \
     fastapi "uvicorn[standard]" pandas numpy einops safetensors huggingface_hub
 
 COPY kronos_engine/ ./kronos_engine/
