@@ -1,6 +1,6 @@
 # Alpha First — Fase 0: medición y congelación
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Restaurar la medición honesta contra SPY, congelar compras nuevas y producir un baseline reproducible antes de tocar la estrategia.
 
@@ -34,7 +34,7 @@
 - Modify: `apps/broker/management/commands/emit_orders.py:225`
 - Test: `tests/test_buy_freeze.py`
 
-- [ ] **Step 1: Escribir el test que falla**
+- [x] **Step 1: Escribir el test que falla**
 
 ```python
 """El flag de congelación bloquea compras nuevas, no la gestión de salidas."""
@@ -76,12 +76,12 @@ def test_emit_orders_blocked_when_paused() -> None:
     call_command("emit_orders")
 ```
 
-- [ ] **Step 2: Ejecutar el test y verlo fallar**
+- [x] **Step 2: Ejecutar el test y verlo fallar**
 
 Run: `uv run pytest tests/test_buy_freeze.py --no-cov -q`
 Expected: FAIL porque `TACTICAL_BUY_PAUSED` no existe o no se comprueba.
 
-- [ ] **Step 3: Implementar el flag**
+- [x] **Step 3: Implementar el flag**
 
 En `config/settings/base.py`, dentro de `Env`, añadir:
 
@@ -114,12 +114,12 @@ En `apps/broker/management/commands/emit_orders.py`, al inicio de `handle`:
             return
 ```
 
-- [ ] **Step 4: Ejecutar el test y verlo pasar**
+- [x] **Step 4: Ejecutar el test y verlo pasar**
 
 Run: `uv run pytest tests/test_buy_freeze.py --no-cov -q`
 Expected: 2 passed.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add config/settings/base.py apps/tactics/services/blueprint.py apps/broker/management/commands/emit_orders.py tests/test_buy_freeze.py
@@ -136,7 +136,7 @@ git commit -m "feat(tactics): congelar compras nuevas con TACTICAL_BUY_PAUSED"
 - Create: `apps/market/migrations/0007_dailyprice_adj_close_split_factor.py`
 - Test: `tests/test_market_adj_close.py`
 
-- [ ] **Step 1: Escribir el test que falla**
+- [x] **Step 1: Escribir el test que falla**
 
 ```python
 """El precio ajustado se persiste y se prefiere para retornos."""
@@ -164,12 +164,12 @@ def test_ingest_persists_adj_close() -> None:
     assert row.adj_close == pytest.approx(99.5)
 ```
 
-- [ ] **Step 2: Ejecutar el test y verlo fallar**
+- [x] **Step 2: Ejecutar el test y verlo fallar**
 
 Run: `uv run pytest tests/test_market_adj_close.py --no-cov -q`
 Expected: FAIL con `AttributeError` o `adj_close` no persistido.
 
-- [ ] **Step 3: Implementar**
+- [x] **Step 3: Implementar**
 
 En `DailyPrice`:
 
@@ -192,12 +192,12 @@ Crear la migración con:
 uv run python manage.py makemigrations market --name dailyprice_adj_close_split_factor
 ```
 
-- [ ] **Step 4: Ejecutar el test y verlo pasar**
+- [x] **Step 4: Ejecutar el test y verlo pasar**
 
 Run: `uv run pytest tests/test_market_adj_close.py --no-cov -q`
 Expected: 1 passed.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/market/models.py apps/market/services/prices.py apps/market/migrations/0007_dailyprice_adj_close_split_factor.py tests/test_market_adj_close.py
@@ -212,7 +212,7 @@ git commit -m "feat(market): persistir adj_close y split_factor"
 - Create: `apps/supply_chain/services/alpha.py`
 - Test: `tests/test_alpha.py`
 
-- [ ] **Step 1: Escribir el test que falla**
+- [x] **Step 1: Escribir el test que falla**
 
 ```python
 """Alpha contra SPY con precios ajustados y ventana de sesiones."""
@@ -264,12 +264,12 @@ def test_bootstrap_ci_is_deterministic() -> None:
     assert bootstrap_ci(values, seed=7) == bootstrap_ci(values, seed=7)
 ```
 
-- [ ] **Step 2: Ejecutar el test y verlo fallar**
+- [x] **Step 2: Ejecutar el test y verlo fallar**
 
 Run: `uv run pytest tests/test_alpha.py --no-cov -q`
 Expected: FAIL con `ModuleNotFoundError`.
 
-- [ ] **Step 3: Implementar `alpha.py`**
+- [x] **Step 3: Implementar `alpha.py`**
 
 ```python
 """Medición de alpha contra SPY (benchmark oficial desde 2026-11-16)."""
@@ -349,12 +349,12 @@ def summarize(values: list[float]) -> dict[str, Any]:
     }
 ```
 
-- [ ] **Step 4: Ejecutar el test y verlo pasar**
+- [x] **Step 4: Ejecutar el test y verlo pasar**
 
 Run: `uv run pytest tests/test_alpha.py --no-cov -q`
 Expected: 4 passed.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/supply_chain/services/alpha.py tests/test_alpha.py
@@ -369,7 +369,7 @@ git commit -m "feat(alpha): medir retorno SPY y alpha con adj_close"
 - Modify: `apps/supply_chain/services/outcomes.py:176`
 - Test: `tests/test_alpha_horizon.py`
 
-- [ ] **Step 1: Escribir el test que falla**
+- [x] **Step 1: Escribir el test que falla**
 
 ```python
 """El horizonte 63 usa sesiones reales del calendario SPY."""
@@ -406,12 +406,12 @@ def test_fast_horizon_63_uses_sessions() -> None:
     assert "63" in outcome.fast_results
 ```
 
-- [ ] **Step 2: Ejecutar el test y verlo fallar**
+- [x] **Step 2: Ejecutar el test y verlo fallar**
 
 Run: `uv run pytest tests/test_alpha_horizon.py --no-cov -q`
 Expected: FAIL porque `FAST_HORIZONS` no incluye 63.
 
-- [ ] **Step 3: Implementar**
+- [x] **Step 3: Implementar**
 
 En `outcomes.py`:
 
@@ -436,12 +436,12 @@ En `_fast_window`, sustituir el cálculo del objetivo por:
         end_target = vdate + timedelta(days=horizon)
 ```
 
-- [ ] **Step 4: Ejecutar el test y verlo pasar**
+- [x] **Step 4: Ejecutar el test y verlo pasar**
 
 Run: `uv run pytest tests/test_alpha_horizon.py --no-cov -q`
 Expected: 1 passed.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/supply_chain/services/outcomes.py tests/test_alpha_horizon.py
@@ -456,7 +456,7 @@ git commit -m "feat(outcomes): añadir horizonte de 63 sesiones"
 - Create: `apps/supply_chain/management/commands/evaluate_alpha.py`
 - Test: `tests/test_evaluate_alpha.py`
 
-- [ ] **Step 1: Escribir el test que falla**
+- [x] **Step 1: Escribir el test que falla**
 
 ```python
 """El baseline exporta alpha vs SPY por dirección y versión."""
@@ -494,12 +494,12 @@ def test_evaluate_alpha_writes_json(tmp_path, capsys) -> None:
     assert payload["buy"]["n"] == 1
 ```
 
-- [ ] **Step 2: Ejecutar el test y verlo fallar**
+- [x] **Step 2: Ejecutar el test y verlo fallar**
 
 Run: `uv run pytest tests/test_evaluate_alpha.py --no-cov -q`
 Expected: FAIL con `Unknown command: evaluate_alpha`.
 
-- [ ] **Step 3: Implementar el comando**
+- [x] **Step 3: Implementar el comando**
 
 ```python
 """Baseline de alpha contra SPY: señales BUY y trades cerrados."""
@@ -548,12 +548,12 @@ class Command(BaseCommand):
         self.stdout.write(json.dumps(payload, ensure_ascii=False))
 ```
 
-- [ ] **Step 4: Ejecutar el test y verlo pasar**
+- [x] **Step 4: Ejecutar el test y verlo pasar**
 
 Run: `uv run pytest tests/test_evaluate_alpha.py --no-cov -q`
 Expected: 1 passed.
 
-- [ ] **Step 5: Commit**
+- [x] **Step 5: Commit**
 
 ```bash
 git add apps/supply_chain/management/commands/evaluate_alpha.py tests/test_evaluate_alpha.py
@@ -568,7 +568,7 @@ git commit -m "feat(alpha): baseline evaluate_alpha vs SPY"
 - Modify: `.env` (local, no commit)
 - Create: `docs/alpha-first/baseline.json` y `docs/alpha-first/baseline.md`
 
-- [ ] **Step 1: Activar la congelación**
+- [x] **Step 1: Activar la congelación**
 
 Añadir a `.env`:
 
@@ -576,7 +576,7 @@ Añadir a `.env`:
 TACTICAL_BUY_PAUSED=true
 ```
 
-- [ ] **Step 2: Backfill de SPY**
+- [x] **Step 2: Backfill de SPY**
 
 Run:
 
@@ -587,7 +587,7 @@ uv run python manage.py shell -c "from apps.market.services.prices import ingest
 
 Expected: created > 0 y `DailyPrice` con SPY hasta la última sesión.
 
-- [ ] **Step 3: Ejecutar el baseline**
+- [x] **Step 3: Ejecutar el baseline**
 
 Run:
 
@@ -597,11 +597,11 @@ uv run python manage.py evaluate_alpha --output docs/alpha-first/baseline.json
 
 Expected: JSON con `buy.n`, `buy.median`, `buy.ci_low`, `buy.ci_high`.
 
-- [ ] **Step 4: Escribir el informe**
+- [x] **Step 4: Escribir el informe**
 
 Crear `docs/alpha-first/baseline.md` con la tabla de `summarize` y una nota de limitaciones (sesgo de supervivencia, SPY como benchmark, 63 sesiones).
 
-- [ ] **Step 5: Verificar y commitear**
+- [x] **Step 5: Verificar y commitear**
 
 Run:
 
