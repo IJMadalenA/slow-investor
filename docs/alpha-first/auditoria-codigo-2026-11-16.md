@@ -123,6 +123,8 @@ El sesgo de benchmark sigue siendo la primera causa de la diferencia entre el sc
 - `TradeBlueprint.order_status=PLACED`: **0**.
 - Alpaca paper: solo TTC 32 sh @91,78; OCO TP 115,49 / SL 102,16.
 
+**Verificación independiente final:** no queda ningún must-fix de medición. Veredicto: **SHIP CON NOTAS**. Notas no bloqueantes: la ventana final de 6m usa ±45 días (4,5–7,5 meses); un `unmeasurable` viejo no se reintenta y afecta cobertura, no sesgo; `sessions_after(..., 0)` sigue devolviendo `None` si `start` no es sesión, aunque ya no tiene callers.
+
 ---
 
 ## 5 · Limitaciones residuales
