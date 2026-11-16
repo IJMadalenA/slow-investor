@@ -9,8 +9,9 @@ mediana, 2.000 remuestreos, 95%.
 ## KPI oficial: 63 sesiones
 
 No medible todavía. El historial de veredictos empieza el **2026-08-23** y la
-última sesión con precio SPY es **2026-11-13**. Ningún veredicto tiene aún 63
-sesiones completas: `n = 0` (`baseline-63.json`).
+última sesión con precio SPY es **2026-11-13**: hay 59 sesiones transcurridas.
+Faltan 4 sesiones para el primer KPI de 63 (previsible **2026-11-19**). Por
+eso `n = 0` (`baseline-63.json`).
 
 ## Baseline preliminar: 30 sesiones
 
@@ -50,6 +51,9 @@ Por cohorte mensual:
   diferencia de casi 3 pp.
 - 63 sesiones es el horizonte de decisión. Hasta que madure, estos resultados
   son señal de alarma, no veredicto final.
+- Desde **2026-11-16** las compras nuevas están congeladas
+  (`TACTICAL_BUY_PAUSED=true`); salidas, trailing, sync y la OCO de TTC siguen
+  operativas.
 
 ## Reproducir
 
