@@ -13,14 +13,18 @@ SPY_TICKER = "SPY"
 BASE_TOLERANCE_DAYS = 7
 
 
-def price_on(ticker: str, target: date, tolerance: int = BASE_TOLERANCE_DAYS) -> float | None:
+def price_on(
+    ticker: str,
+    target: date,
+    tolerance: int = BASE_TOLERANCE_DAYS,
+    *,
+    allow_future: bool = True,
+) -> float | None:
+    end = target + timedelta(days=tolerance) if allow_future else target
     rows = (
         DailyPrice.objects.filter(
             company__ticker=ticker,
-            trade_date__range=(
-                target - timedelta(days=tolerance),
-                target + timedelta(days=tolerance),
-            ),
+            trade_date__range=(target - timedelta(days=tolerance), end),
         )
         .exclude(close=0)
         .order_by("trade_date")
@@ -37,7 +41,9 @@ def price_on(ticker: str, target: date, tolerance: int = BASE_TOLERANCE_DAYS) ->
 
 
 def spy_return(start: date, end: date) -> float | None:
-    base = price_on(SPY_TICKER, start)
+    # El base no puede mirar al futuro: el veredicto se emite con el cierre
+    # conocido en ese momento. El final sí admite la sesión más cercana.
+    base = price_on(SPY_TICKER, start, allow_future=False)
     final = price_on(SPY_TICKER, end)
     if base is None or final is None or final <= 0:
         return None

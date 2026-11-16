@@ -10,6 +10,7 @@ from apps.filings.models import Company
 from apps.market.models import DailyPrice
 from apps.supply_chain.services.alpha import (
     bootstrap_ci,
+    price_on,
     sessions_after,
     spy_return,
 )
@@ -40,6 +41,14 @@ def test_sessions_after_counts_trading_rows() -> None:
         DailyPrice.objects.create(company=spy, trade_date=start + timedelta(days=i), close=100)
     assert sessions_after(start, 3) == start + timedelta(days=3)
     assert sessions_after(start, 10) is None
+
+
+@pytest.mark.django_db
+def test_price_on_does_not_use_future_for_base() -> None:
+    spy = _spy()
+    DailyPrice.objects.create(company=spy, trade_date=date(2026, 1, 6), close=100)
+    assert price_on("SPY", date(2026, 1, 5), allow_future=False) is None
+    assert price_on("SPY", date(2026, 1, 5)) == pytest.approx(100)
 
 
 def test_bootstrap_ci_is_deterministic() -> None:

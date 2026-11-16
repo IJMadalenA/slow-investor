@@ -37,7 +37,7 @@ class Command(BaseCommand):
             end = sessions_after(vdate, horizon)
             if end is None:
                 continue
-            base = price_on(verdict.company.ticker, vdate)
+            base = price_on(verdict.company.ticker, vdate, allow_future=False)
             final = price_on(verdict.company.ticker, end)
             spy = spy_return(vdate, end)
             if base is None or final is None or spy is None or base <= 0:
