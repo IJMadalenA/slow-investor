@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import timedelta
 
 import pytest
 from django.test import Client
 from django.urls import reverse
+from django.utils import timezone
 
 from apps.filings.models import Company
 from apps.whales.models import Filer13FHolding, FilerTransaction, WatchedFiler
@@ -29,13 +30,14 @@ def whale_data(db) -> dict:
         defaults={"name": "Scion Asset Management", "active": True},
     )[0]
     apple = Company.objects.create(ticker="AAPL", cik="0000320193", name="Apple Inc.")
+    today = timezone.now().date()
     FilerTransaction.objects.create(
         filer=pelosi,
         ticker="AAPL",
         company_name="Apple Inc.",
         side="BUY",
-        tx_date=date(2026, 8, 1),
-        filing_date=date(2026, 8, 20),
+        tx_date=today - timedelta(days=60),
+        filing_date=today - timedelta(days=41),
         amount_range="$500,001 - $1,000,000",
         transaction_id="admin-tx-1",
     )
@@ -44,8 +46,8 @@ def whale_data(db) -> dict:
         ticker="ZZZZ",
         company_name="Huérfana",
         side="SELL",
-        tx_date=date(2026, 8, 2),
-        filing_date=date(2026, 9, 20),
+        tx_date=today - timedelta(days=59),
+        filing_date=today - timedelta(days=10),
         amount_range="$1,001 - $15,000",
         transaction_id="admin-tx-2",
     )
@@ -133,6 +135,7 @@ def test_party_badge_variants(whale_data, admin_user, client: Client) -> None:
 def test_no_n_plus_one_in_transaction_changelist(
     whale_data, admin_user, client: Client, django_assert_max_num_queries
 ) -> None:
+    today = timezone.now().date()
     for i in range(20):
         filer = WatchedFiler.objects.create(
             name=f"Filer {i}", kind="politician", party="D", active=True
@@ -142,8 +145,8 @@ def test_no_n_plus_one_in_transaction_changelist(
             ticker=f"T{i}",
             company_name="x",
             side="BUY",
-            tx_date=date(2026, 8, 1),
-            filing_date=date(2026, 8, 21),
+            tx_date=today - timedelta(days=30),
+            filing_date=today - timedelta(days=10),
             amount_range="$1,001 - $15,000",
             transaction_id=f"n1-{i}",
         )
@@ -282,6 +285,7 @@ def _seed_signals(prefix: str, filer: WatchedFiler, n: int, start: int) -> list[
     """n tickers con señal de insider y de político cada uno."""
     from apps.filings.models import InsiderTransaction
 
+    today = timezone.now().date()
     companies: list[Company] = []
     for i in range(n):
         ticker = f"{prefix}{i}"
@@ -290,8 +294,8 @@ def _seed_signals(prefix: str, filer: WatchedFiler, n: int, start: int) -> list[
             company=company,
             accession_number=f"{prefix}-acc-{i}",
             row_index=1,
-            transaction_date=date(2026, 8, 1),
-            filing_date=date(2026, 8, 5),
+            transaction_date=today - timedelta(days=30),
+            filing_date=today - timedelta(days=10),
             reporter_name="CEO Convicto",
             shares=100.0,
             price_per_share=10.0,
@@ -302,8 +306,8 @@ def _seed_signals(prefix: str, filer: WatchedFiler, n: int, start: int) -> list[
             ticker=ticker,
             company_name=f"Corp {ticker}",
             side="BUY",
-            tx_date=date(2026, 8, 2),
-            filing_date=date(2026, 8, 20),
+            tx_date=today - timedelta(days=30),
+            filing_date=today - timedelta(days=10),
             amount_range="$1,001 - $15,000",
             transaction_id=f"{prefix}-tx-{i}",
         )
@@ -357,18 +361,17 @@ def test_overview_politician_power_estimated(whale_data, admin_user, client: Cli
 @pytest.mark.django_db
 def test_overview_no_party_filer_is_sp(whale_data, admin_user, client: Client) -> None:
     """F61: filers sin partido agrupados como SIN PARTIDO, nunca '?' gigante."""
-    from datetime import date
-
     from apps.whales.models import FilerTransaction, WatchedFiler
 
     ghost = WatchedFiler.objects.create(name="Filer Sin Partido", kind="politician", active=True)
+    today = timezone.now().date()
     FilerTransaction.objects.create(
         filer=ghost,
         ticker="AAPL",
         company_name="Apple Inc.",
         side="SELL",
-        tx_date=date(2026, 8, 5),
-        filing_date=date(2026, 8, 25),
+        tx_date=today - timedelta(days=30),
+        filing_date=today - timedelta(days=10),
         amount_range="$15,001 - $50,000",
         transaction_id="admin-tx-sp",
     )
