@@ -17,35 +17,35 @@ eso `n = 0` (`baseline-63.json`).
 
 | Grupo | n | Media (pp) | Mediana (pp) | IC 95% mediana |
 |---|---:|---:|---:|---|
-| Todos los BUY | 245 | -3,41 | **-3,04** | [-4,39; -2,41] |
-| BUY | 137 | -3,19 | -3,25 | [-5,10; -2,41] |
-| SPECULATIVE_BUY | 99 | -3,85 | -2,86 | [-5,47; +0,44] |
-| STRONG_BUY | 9 | -2,05 | -5,05 | [-8,06; +5,49] |
+| Todos los BUY | 280 | -2,69 | **-3,10** | [-4,39; -1,73] |
+| BUY | 168 | -2,35 | -2,97 | [-4,44; -1,61] |
+| SPECULATIVE_BUY | 103 | -3,31 | -3,13 | [-6,52; -0,49] |
+| STRONG_BUY | 9 | -1,87 | -4,39 | [-7,69; +5,49] |
 
 Por cohorte mensual:
 
 | Cohorte | n | Mediana (pp) | IC 95% |
 |---|---:|---:|---|
-| 2026-08 | 24 | +1,03 | [-6,03; +5,52] |
-| 2026-09 | 212 | -3,41 | [-5,21; -2,82] |
-| 2026-10 | 9 | +0,39 | [-3,33; +18,53] |
+| 2026-08 | 24 | +3,18 | [-7,47; +5,57] |
+| 2026-09 | 232 | -3,41 | [-5,25; -2,40] |
+| 2026-10 | 24 | +3,82 | [-5,38; +9,26] |
 
 ## Baseline preliminar: 15 sesiones
 
 | Grupo | n | Media (pp) | Mediana (pp) | IC 95% mediana |
 |---|---:|---:|---:|---|
-| Todos los BUY | 346 | -1,53 | **-2,58** | [-3,76; -1,27] |
-| BUY | 187 | -1,50 | -2,62 | [-3,92; -1,22] |
-| SPECULATIVE_BUY | 150 | -1,56 | -1,52 | [-4,89; -0,16] |
-| STRONG_BUY | 9 | -1,62 | -2,66 | [-5,66; +3,67] |
+| Todos los BUY | 363 | -1,43 | **-2,32** | [-3,09; -0,90] |
+| BUY | 203 | -1,49 | -2,54 | [-3,67; -1,10] |
+| SPECULATIVE_BUY | 151 | -1,35 | -1,25 | [-3,39; +0,59] |
+| STRONG_BUY | 9 | -1,52 | -4,24 | [-5,18; +3,67] |
 
 ## Lectura
 
 - El sistema **no bate a SPY** en ninguna ventana medible. La mediana de alpha
   es negativa y el IC 95% excluye cero en 15 y 30 sesiones.
-- La única cohorte positiva es agosto 2026 (n=24), demasiado pequeña para
-  concluir; septiembre concentra el daño (-3,41 pp, n=212). Octubre solo
-  tiene 9 señales medidas a 30 sesiones: no es evidencia.
+- Agosto (+3,18 pp, n=24) y octubre (+3,82 pp, n=24) son positivos, pero sus
+  intervalos cruzan cero y son muestras pequeñas; septiembre concentra el
+  daño (-3,41 pp, n=232). No son evidencia de una ventaja estable.
 - El scorecard interno anterior (+0,29 pp) usaba el equal-weight del universo
   local, no SPY. Ese sesgo está registrado como issue #0002 y explicaba la
   diferencia de casi 3 pp.

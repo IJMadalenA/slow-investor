@@ -16,12 +16,12 @@ dentro de 1 pp del mejor alpha de train.
 
 | Periodo | Retorno | Alpha vs SPY | Max DD | Profit factor | Win rate | Trades | Alpha mediano/trade |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Train 2023-10 a 2024-12 | +16,45% | -20,70 pp | -4,67% | 3,10 | 65,6% | 90 | -0,18 pp |
-| Validación 2025 | +8,91% | -7,73 pp | -3,33% | 1,73 | 61,8% | 76 | +1,30 pp |
-| Test 2026 | -1,92% | -12,54 pp | -5,45% | 0,88 | 45,0% | 80 | +0,04 pp |
+| Train 2023-10 a 2024-12 | +16,45% | -20,71 pp | -4,67% | 2,71 | 65,9% | 91 | -0,05 pp |
+| Validación 2025 | +8,92% | -7,72 pp | -3,31% | 1,91 | 61,8% | 76 | +1,30 pp |
+| Test 2026 | -1,74% | -12,36 pp | -5,45% | 0,89 | 48,8% | 80 | -0,91 pp |
 
-Grid de train: 40/50/60 son idénticos (+16,45%, -20,70 pp, 90 trades,
-mediana -0,18); 70 da +16,98%, -20,18 pp, 82 trades y mediana +0,22; 80 da
+Grid de train: 40/50/60 son idénticos (+16,45%, -20,71 pp, 91 trades,
+mediana -0,05); 70 da +16,97%, -20,18 pp, 83 trades y mediana +0,31; 80 da
 +12,20%, -24,96 pp, 41 trades y mediana +2,77. El 40 se elige por muestra y
 alpha, no por mediana de trade.
 
@@ -30,10 +30,10 @@ alpha, no por mediana de trade.
 - La cartera queda por debajo de SPY en los tres periodos. El gap de train y
   validación es en gran parte estructural: 50% de exposición bruta y 10
   posiciones frente a SPY 100% invertido.
-- El alpha por trade es positivo en validación (+1,30 pp) y casi cero en test
-  (+0,04 pp); no hay evidencia de una ventaja robusta que justifique capital.
-- Profit factor cae de 3,10 a 0,88. Con 80 trades en test el intervalo sigue
-  siendo ancho, pero la dirección no es favorable.
+- El alpha por trade es positivo en validación (+1,30 pp) y negativo en test
+  (-0,91 pp); no hay evidencia de una ventaja robusta que justifique capital.
+- Profit factor monetario cae de 2,71 a 0,89. Con 80 trades en test el
+  intervalo sigue siendo ancho, pero la dirección no es favorable.
 - El cap sectorial del 25% solo actúa sobre sectores conocidos; el 21% del
   top-300 sin sector no se capa. El efecto es parcial.
 
@@ -59,7 +59,7 @@ alpha, no por mediana de trade.
 ## Decisión
 
 No descongelar. La v2 no supera a SPY en ningún periodo y el test queda en
--12,54 pp. El shadow tampoco muestra ventaja. El siguiente paso es medir el
+-12,36 pp. El shadow tampoco muestra ventaja. El siguiente paso es medir el
 KPI v1 de 63 sesiones (2026-11-19) y decidir si la línea cuantitativa merece
 otra iteración o se abandona.
 

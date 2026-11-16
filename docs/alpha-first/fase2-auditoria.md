@@ -9,7 +9,7 @@ earnings, sector y paridad). Repo: `/home/ijmadalena/MyProjects/slow_investor`.
 
 La medición ya es total-return (aproximado), el gate y el sizing vivo están
 alineados con el simulador, y el shadow tiene 49 trades cerrados. La v2 sigue
-sin batir a SPY: test 2026 con alpha -12,54 pp y shadow con mediana -2,31 pp.
+sin batir a SPY: test 2026 con alpha -12,36 pp y shadow con mediana -2,31 pp.
 No se descongela.
 
 ## Evidencia
@@ -38,13 +38,13 @@ No se descongela.
 
 | Periodo | Retorno | Alpha SPY | Max DD | PF | Win rate | Trades | Alpha mediano/trade |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| Train 2023-10 a 2024-12 | +16,45% | -20,70 pp | -4,67% | 3,10 | 65,6% | 90 | -0,18 pp |
-| Validación 2025 | +8,91% | -7,73 pp | -3,33% | 1,73 | 61,8% | 76 | +1,30 pp |
-| Test 2026 | -1,92% | -12,54 pp | -5,45% | 0,88 | 45,0% | 80 | +0,04 pp |
+| Train 2023-10 a 2024-12 | +16,45% | -20,71 pp | -4,67% | 2,71 | 65,9% | 91 | -0,05 pp |
+| Validación 2025 | +8,92% | -7,72 pp | -3,31% | 1,91 | 61,8% | 76 | +1,30 pp |
+| Test 2026 | -1,74% | -12,36 pp | -5,45% | 0,89 | 48,8% | 80 | -0,91 pp |
 
 La cartera no supera a SPY en ningún periodo. Parte del gap es estructural
-(50% de gross vs SPY 100%), pero el test sigue negativo y el PF cae por debajo
-de 1.
+(50% de gross vs SPY 100%), pero el test sigue negativo y el PF monetario cae
+por debajo de 1.
 
 ## Resultado del shadow
 

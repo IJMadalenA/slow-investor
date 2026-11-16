@@ -1,6 +1,6 @@
 {
-  "created": 53,
-  "updated": 0,
+  "created": 0,
+  "updated": 4,
   "report": {
     "total": 53,
     "open": 4,
@@ -39,18 +39,5 @@
       }
     }
   },
-  "audit": {
-    "signals": 482,
-    "approved": 66,
-    "rejected": 416,
-    "reasons": {
-      "price>=fair_value": 283,
-      "score": 279,
-      "earnings_blackout": 81,
-      "mcap<2000000000": 42,
-      "sin_datos": 4,
-      "price<5.0": 2,
-      "adv20<2000000": 1
-    }
-  }
+  "audit": null
 }

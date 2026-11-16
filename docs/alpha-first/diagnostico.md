@@ -143,11 +143,11 @@ Lectura:
 |---|---:|---:|---:|
 | SPY | 332 | **−2,08 pp** | −1,02 pp |
 | Equal-weight universo | 332 | **+1,17 pp** | +1,69 pp |
-| Sector-neutral (aprox. mensual) | 332 | **+0,06 pp** | +1,24 pp |
+| Sector-neutral (aprox. mensual) | 308 | **+0,57 pp** | +1,54 pp |
 
 - **Artefacto equal-weight vs SPY: +3,25 pp.**
-- **Artefacto sector-neutral vs SPY: +2,14 pp.**
-- El resultado interno positivo de fases anteriores era, en gran parte, un artefacto de benchmark. Contra SPY, la selección de acciones dentro de sector es prácticamente nula (+0,06 pp). La diferencia restante es asignación de sector/tamaño.
+- **Artefacto sector-neutral vs SPY: +2,65 pp.**
+- El resultado interno positivo de fases anteriores era, en gran parte, un artefacto de benchmark. Contra SPY, la selección de acciones dentro de sector es modesta (+0,57 pp). La diferencia restante es asignación de sector/tamaño.
 
 Método: equal-weight sale de `fast_results` (mediana del universo local en la ventana); sector-neutral usa la mediana mensual del sector (aproximación, no ventana exacta por señal). La conclusión cualitativa es robusta; los pp exactos son orientativos.
 
