@@ -21,6 +21,7 @@ from django.utils import timezone
 
 from apps.market.models import DailyPrice
 from apps.supply_chain.models import TribunalVerdict, VerdictOutcome
+from apps.supply_chain.services.alpha import sessions_after
 from apps.supply_chain.services.tribunal import BUY_LEVELS, SELL_LEVELS
 
 logger = logging.getLogger(__name__)
@@ -173,7 +174,7 @@ def _measure_pending(outcome: VerdictOutcome, horizon_months: int, today: Any) -
     return "matured"
 
 
-FAST_HORIZONS = (15, 30, 60, 90)
+FAST_HORIZONS = (15, 30, 60, 63, 90)
 
 
 def _benchmark_cached(
@@ -206,7 +207,12 @@ def _fast_window(
     es proporcional al horizonte: ±45d en uno de 15d medía basura."""
     verdict = outcome.verdict
     vdate = verdict.created_at.date()
-    end_target = vdate + timedelta(days=horizon)
+    if horizon == 63:
+        end_target = sessions_after(vdate, 63)
+        if end_target is None:
+            return None
+    else:
+        end_target = vdate + timedelta(days=horizon)
     if today < end_target:
         # Anti-lookahead: la ventana de gracia de _nearest_close dejaba medir
         # horizontes NO vencidos usando el precio de HOY como "final".
