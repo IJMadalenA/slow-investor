@@ -19,8 +19,10 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser) -> None:
         parser.add_argument("--output", default="docs/alpha-first/baseline.json")
+        parser.add_argument("--horizon", type=int, default=63)
 
     def handle(self, *args, **options) -> None:
+        horizon = options["horizon"]
         rows: list[float] = []
         by_level: dict[str, list[float]] = defaultdict(list)
         by_month: dict[str, list[float]] = defaultdict(list)
@@ -32,7 +34,7 @@ class Command(BaseCommand):
         )
         for verdict in verdicts.iterator():
             vdate = verdict.created_at.date()
-            end = sessions_after(vdate, 63)
+            end = sessions_after(vdate, horizon)
             if end is None:
                 continue
             base = price_on(verdict.company.ticker, vdate)
@@ -49,7 +51,7 @@ class Command(BaseCommand):
         payload = {
             "generated_at": timezone.now().isoformat(),
             "benchmark": "SPY",
-            "horizon_sessions": 63,
+            "horizon_sessions": horizon,
             "buy": summarize(rows),
             "by_level": {k: summarize(v) for k, v in sorted(by_level.items())},
             "by_month": {k: summarize(v) for k, v in sorted(by_month.items())},
