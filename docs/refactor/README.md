@@ -29,6 +29,8 @@ El sistema actual es estable y resiliente: stops derivados, OCO, re-escudo, trai
 
 Solo se implementa **una** de las ramas 03/04/05. Las otras dos quedan documentadas como candidatas.
 
+**Cierre 2026-11-26:** 03/04/05 descartadas por datos; la línea H4 (07) cerró sin geometría viable y sin evidencia de que el filtro de valoración robe alpha. La siguiente línea —régimen y timing de entrada— no está abierta.
+
 ## Cómo se ejecuta la etapa 00 (cuando exista)
 
 ```bash

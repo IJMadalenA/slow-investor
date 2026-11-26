@@ -103,3 +103,45 @@ Conclusión: antes de tocar heat, fills o compuerta hay que responder si el filt
 Rama elegida: **H4**.
 Descartadas: **03, 04, 05**.
 Firmado: operador, 2026-11-26.
+
+## Resultado H4 — cierre de valoración y geometría
+
+Ejecutado el 2026-11-26. Informe: `baselines/2026-11-26-h4.md`. Commit: `6765bd8`.
+
+### 4A — El filtro de valoración no roba alpha
+
+| Métrica | Abortados | Operados (control) |
+|---------|-----------|--------------------|
+| ret 30d mediana | **−1.91%** | −1.86% |
+| MFE 30d | +6.05% | — |
+| MAE 30d | −7.63% | — |
+| Expectancy con geometría base | **−0.02R** (total −9.22R) | **−0.12R** |
+| Acierto | 30.68% | 29.55% |
+
+Cobertura: 453 evaluados de 496; 206 con ventana completa de 30 sesiones; 247 ventanas cortas por ingesta bajo demanda. El subconjunto completo reproduce el mismo ret 30d.
+
+Veredicto: **el filtro protege, no descarta alpha**. Los abortados no superan a los operados y, operados con la geometría base, habrían perdido −9.22R. No se relaja el Fair Value ni el margen de seguridad: no hay evidencia de que estén bloqueando ganancias.
+
+Nota metodológica: la expectancy hipotética entra al cierre del ancla, no al LIMIT −0.5 ATR; en un mercado bajista es una cota conservadora, no optimista.
+
+### 4B — Ninguna geometría mecánica es viable
+
+- 44 fills simulados, control de sanidad OK (real −0.12R vs simulado −0.02R).
+- 61 celdas (25 ATR + 36 porcentuales): **ninguna** cumple n≥20, acierto≥20%, racha≤10, expectancy neta>0 y OOS>0.
+- Mejor celda: SL 2×ATR / TP 3R → +0.22R bruto, +0.07R neto, acierto 38.64%, racha 5, **falla out-of-sample**.
+- Mejor porcentual: SL 7.5% / TP 20% → +0.03R neta, también falla OOS.
+
+Veredicto: **no se tocan los stops**. El máximo de la rejilla sobre 44 trades es sobreajuste; el corte temporal lo desmiente.
+
+### Consecuencia
+
+Quedan cerradas las dos hipótesis de esta línea:
+
+- El Fair Value no es el cuello de botella recuperable.
+- La geometría TP/SL no rescata la señal.
+
+Lo que queda es el **generador de señal**: el Tribunal compra en techos o cambios de régimen (15 `tesis_rota` contra 4 `stop_estrecho`). La siguiente línea ataca régimen y timing de entrada; no valoración, no stops, no capital.
+
+Estado: línea H4 cerrada. Etapa siguiente **no abierta**; requiere diseño propio y aprobación.
+
+Firmado: operador, 2026-11-26.
