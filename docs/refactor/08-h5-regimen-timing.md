@@ -176,6 +176,8 @@ Sin fase 0 completa no hay fase 1. Sin 300 veredictos y 60 fechas, el estudio es
 
 ## 11. Fase 0 — resultado del gate (2026-11-26)
 
+**Estado de la línea: ARCHIVADA — SIN POTENCIA ESTADÍSTICA.** No se ejecuta la Fase 1 ni el estudio. La decisión es del operador (2026-11-26): la fuente de señal del Tribunal no se rescata con filtros macro y se sustituye por el puente Kronos (09).
+
 Backfill ejecutado: 8 series, 753 sesiones completas (2023-11-27 → 2026-11-25; ^VIX hasta 2026-11-26). Cobertura del régimen sobre la cohorte: 100%.
 
 | Métrica | Valor | Gate | Estado |
@@ -191,4 +193,6 @@ Concentración: 202 de 488 veredictos (41%) caen en dos días (2026-09-02: 108; 
 
 Consecuencia estadística: el bootstrap por fecha tiene 21 bloques, no 60. El tamaño efectivo es insuficiente para las 18 comparaciones con FDR; cualquier hallazgo sería descriptivo.
 
-No se implementó `regime_study.py` ni features. Decisión pendiente del operador: (a) esperar a acumular ≥60 fechas operativas antes de reabrir; (b) ampliar la cohorte con veredictos de otra fuente si existe; (c) redefinir la unidad de inferencia y aceptar el límite. Ninguna se elige aquí.
+No se implementó `regime_study.py` ni features.
+
+**Decisión del operador (2026-11-26):** la línea se archiva como *Sin Potencia Estadística*. El Tribunal se declara deprecado como generador de señal: H4 mostró que su cohorte no tiene ventaja y H5 no puede probar que un filtro macro la rescate. La sustitución se estudia en `09-kronos-signal-bridge.md`, sin tocar aún la cadena de producción.

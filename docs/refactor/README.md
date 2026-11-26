@@ -26,11 +26,12 @@ El sistema actual es estable y resiliente: stops derivados, OCO, re-escudo, trai
 | 05 | [05-compuerta-juez.md](05-compuerta-juez.md) — umbral de la compuerta B | 00, 01, 02 | ❌ descartada (H3) |
 | 06 | [06-validacion.md](06-validacion.md) — 30 días paper contra la línea base | etapa elegida | ⬜ |
 | 07 | [07-h4-senal-geometria.md](07-h4-senal-geometria.md) — muro de valoración y geometría TP/SL | 00, 02 | ✅ 2026-11-26 |
-| 08 | [08-h5-regimen-timing.md](08-h5-regimen-timing.md) — régimen y timing de entrada (H5) | 02, 07 | 🔴 Fase 0: gate falla (21/60 fechas) |
+| 08 | [08-h5-regimen-timing.md](08-h5-regimen-timing.md) — régimen y timing de entrada (H5) | 02, 07 | ⛔ archivada — sin potencia (21/60 fechas) |
+| 09 | [09-kronos-signal-bridge.md](09-kronos-signal-bridge.md) — Kronos como motor primario (brief) | 08 (cierre), Kronos | 🟡 brief |
 
 Solo se implementa **una** de las ramas 03/04/05. Las otras dos quedan documentadas como candidatas.
 
-**Cierre 2026-11-26:** 03/04/05 descartadas por datos; la línea H4 (07) cerró sin geometría viable y sin evidencia de que el filtro de valoración robe alpha. La línea H5 (08) quedó abierta pero su Fase 0 falló el gate de potencia: 485 trades en 21 fechas, por debajo de las 60 exigidas. No se escribió el estudio.
+**Cierre 2026-11-26:** 03/04/05 descartadas por datos; la línea H4 (07) cerró sin geometría viable y sin evidencia de que el filtro de valoración robe alpha. La línea H5 (08) quedó **archivada sin potencia estadística**: su Fase 0 cruzó 485 trades contra solo 21 fechas, por debajo de las 60 exigidas. El Tribunal se declara deprecado como generador de señal; la sustitución se estudia en el puente Kronos (09) antes de tocar producción.
 
 ## Cómo se ejecuta la etapa 00 (cuando exista)
 
