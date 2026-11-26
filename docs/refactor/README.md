@@ -20,11 +20,12 @@ El sistema actual es estable y resiliente: stops derivados, OCO, re-escudo, trai
 |-------|-----------|------------|--------|
 | 00 | [00-linea-base.md](00-linea-base.md) — medir ocupación, embudo, fills, PnL | — | ✅ 2026-11-26 |
 | 01 | [01-breaker-diario.md](01-breaker-diario.md) — halt por pérdida diaria y drawdown | — (paralela) | ⬜ |
-| 02 | [02-decision.md](02-decision.md) — elegir palanca con los datos de 00 | 00 | ⬜ |
-| 03 | [03-ocupacion-capital.md](03-ocupacion-capital.md) — subir exposición | 00, 01, 02 | ⬜ |
-| 04 | [04-fills-limit.md](04-fills-limit.md) — agresividad del LIMIT | 00, 01, 02 | ⬜ |
-| 05 | [05-compuerta-juez.md](05-compuerta-juez.md) — umbral de la compuerta B | 00, 01, 02 | ⬜ |
+| 02 | [02-decision.md](02-decision.md) — elegir palanca con los datos de 00 | 00 | ✅ H4, 2026-11-26 |
+| 03 | [03-ocupacion-capital.md](03-ocupacion-capital.md) — subir exposición | 00, 01, 02 | ❌ descartada (H1) |
+| 04 | [04-fills-limit.md](04-fills-limit.md) — agresividad del LIMIT | 00, 01, 02 | ❌ descartada (H2) |
+| 05 | [05-compuerta-juez.md](05-compuerta-juez.md) — umbral de la compuerta B | 00, 01, 02 | ❌ descartada (H3) |
 | 06 | [06-validacion.md](06-validacion.md) — 30 días paper contra la línea base | etapa elegida | ⬜ |
+| 07 | [07-h4-senal-geometria.md](07-h4-senal-geometria.md) — muro de valoración y geometría TP/SL | 00, 02 | 🟡 borrador |
 
 Solo se implementa **una** de las ramas 03/04/05. Las otras dos quedan documentadas como candidatas.
 

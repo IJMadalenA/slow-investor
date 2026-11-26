@@ -71,3 +71,35 @@ Firmado: operador
 - Cada fila de la tabla tiene un número tomado del informe, no una estimación.
 - La rama elegida tiene su documento con invariantes y métrica de aceptación ya completados.
 - Si la decisión es "no tocar nada", también se firma y se explica qué falta medir.
+
+## Decisión 2026-11-26 — H4: señal, valoración y geometría
+
+Periodo: 90 días (2026-08-29 → 2026-11-26). Informe: `baselines/2026-11-26.md`.
+
+| Hipótesis | Métrica | Valor | Veredicto |
+|-----------|---------|-------|-----------|
+| H1 heat | heat pico / días ≥90% del cap | 5.02% / 0 de 90 | ❌ Rechazada |
+| H2 fills | fill real / fill simulado 5d | 92.11% / 81.58% | ❌ Rechazada |
+| H3 compuerta | abortos de compuerta / BUY elegibles | 0 / 446 | ❌ Rechazada |
+| H4 | idle / expectancy | 100% / −1.58% | ✅ Seleccionada |
+
+Capital: equity 99,439.71 vs nominal 100,000.00 (delta 0.56%). Sin alerta: los caps se calculan sobre capital real.
+
+### Por qué se descartan las tres ramas
+
+- **03 (heat)**: el pico fue 5.02% sobre un cap de 6% y ningún día llegó al 90%. El techo nunca mordió; subirlo no cambia nada.
+- **04 (fills)**: 92.11% de los LIMIT llenaron, a 0.5 ATR del cierre previo. La microestructura funciona; abaratar la entrada solo mejora un sistema que ya llena.
+- **05 (compuerta)**: cero abortos de compuerta en 446 veredictos BUY. El Juez no frena ninguna operación.
+
+### Por qué H4
+
+- **El capital no es el problema**: hoy hay 100% de liquidez y 85.56% de los días tuvieron al menos una posición. El sistema opera; pierde.
+- **La valoración es el muro**: 496 de 713 abortos (70%) son `valoracion`. El filtro decide más que el Tribunal.
+- **La geometría no paga**: con RR 1.5 el break-even exige 40% de acierto. El win rate observado es 29.55% y la expectancy −1.58% por operación. Aun llenando el 100% de las entradas, la señal actual drena la cuenta.
+- **La autopsia acusa a la entrada, no al stop**: 15 `tesis_rota` contra 4 `stop_estrecho`. El precio no recuperó tras tocar el stop: se compra en techos o en cambios de régimen, no se sufre un barrido de volatilidad.
+
+Conclusión: antes de tocar heat, fills o compuerta hay que responder si el filtro de valoración protege o roba el alpha, y si existe alguna geometría TP/SL positiva para esta señal. Eso es la etapa H4 (`07-h4-senal-geometria.md`).
+
+Rama elegida: **H4**.
+Descartadas: **03, 04, 05**.
+Firmado: operador, 2026-11-26.
