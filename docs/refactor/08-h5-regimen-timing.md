@@ -1,156 +1,194 @@
-# H5 — Régimen y timing de entrada
+# Etapa H5 — Régimen y timing de entrada
 
-Estado: **brief de diseño**, pendiente de aprobación. No toca producción, no cambia señales, no opera.
+Estado: **brief de diseño**, pendiente de aprobación. No toca producción, no envía órdenes, no cambia compuertas.
 
-Antecede: `02-decision.md` (cierre H4). La señal BUY del Tribunal pierde de forma estructural: 29.55% de acierto y −0.12R. El filtro de valoración no roba alpha. Queda una sola pregunta recuperable: **¿existe un estado de mercado o una condición de entrada que separe los BUY que funcionan de los que no?**
+Antecede: `02-decision.md` (cierre H4, 2026-11-26). Informe: `baselines/2026-11-26-h4.md`.
 
-## 0. Tesis y no-objetivos
+## 0. Objetivo
 
-- Esto es un **filtro**, no un generador de señal. No se inventan entradas nuevas.
-- No se toca Fair Value, stops, sizing, heat ni compuerta B.
-- No se optimiza la geometría: H4 la cerró.
-- Si ningún vector pasa el criterio de aceptación, la conclusión es que la señal no es recuperable con régimen/timing y la siguiente línea es **reemplazar el generador** (Kronos u otra fuente), no seguir ajustando.
+Determinar si una compuerta de **régimen de mercado** y/o una condición de **timing de entrada** convierten la señal BUY del Tribunal en una señal con esperanza positiva, medida out-of-sample.
 
-## 1. Unidad de análisis y etiquetas
+No objetivos:
 
-**Unidad:** veredicto BUY (`company`, `vdate`), con `vdate = verdict.created_at.date()`.
+- No se optimiza el Fair Value ni los stops (cerrado en H4).
+- No se cambia el motor de sizing, heat ni la compuerta del Juez.
+- No se toca producción durante el estudio.
 
-**Cohorte:** todos los BUY con al menos 30 sesiones posteriores. Referencia: 446 en los 90 días de la línea base. Se extiende al histórico completo si el backfill lo permite (objetivo ≥ 300; si no se alcanza, el estudio se declara sin potencia y no se abre compuerta).
+## 1. Hechos que condicionan el diseño
 
-**Ejecución constante:** la compuerta solo decide *qué veredictos se operan*. La entrada se simula igual para la cohorte base y la filtrada:
+| Dato | Disponibilidad | Fuente |
+|------|----------------|--------|
+| Precios OHLCV de acciones | Sí | `DailyPrice` vía OpenBB (yfinance primario) |
+| Veredictos BUY y su fecha | Sí | `TribunalVerdict`, `VerdictOutcome` |
+| Series de índices/ETFs (SPY, QQQ, IWM, TLT, HYG, UUP) | No ingeridas; OpenBB las sirve | `ingest_prices` / nuevo `MarketSeries` |
+| VIX (índice CBOE) | No ingerido; OpenBB keyless | `MarketSeries` |
+| BTC/ETH | No ingerido; OpenBB crypto | `MarketSeries`, opcional |
+| Oferta de stablecoins | Sin conector; DefiLlama | **Fuera del primer pase** |
+| Funding rate de perpetuos | Sin conector | **Excluido** |
+| Libro L2 | Sin feed; Alpaca no lo expone | **Excluido** |
 
-- entrada = cierre de la primera sesión posterior a `vdate`;
-- geometría primaria = SL 2×ATR(14), TP 1.5R, SL primero en empate intrabar, time-stop 60 sesiones;
-- geometría secundaria = mismo SL, TP 3R (robustez, no selección).
+Consecuencia: el estudio se construye con series **negociadas** (ETFs e índices), no con macro revisada. Evita el lookahead por revisión de datos (FRED/ALFRED) y el coste de mantener vintages. Stablecoins, funding y L2 quedan fuera: no son datos de este sistema, son vocabulario de cripto, y un proxy inventado sería peor que no medir.
 
-**Etiquetas:**
+## 2. Cohort y etiquetas
 
-| Etiqueta | Definición |
-|----------|------------|
-| `win` | TP tocado antes que SL |
-| `R_base` | `(exit − entry) / (2×ATR)` con la geometría primaria |
-| `ret_15`, `ret_30` | cierre(h) / entry − 1, en % |
-| `mfe_30`, `mae_30` | máximo/mínimo del high/low en 30 sesiones, en % |
+- **Unidad**: veredicto BUY con fecha y empresa. Se usa **todo el histórico disponible** con precios, no solo los 446 de 90 días; mínimo 300 veredictos y 60 fechas distintas.
+- **Ancla**: cierre de la sesión del veredicto (`anchor_close`).
+- **Resultado primario** (30 sesiones posteriores):
+  - `ret_30` = close(30) / anchor_close − 1.
+  - `mfe_30`, `mae_30`.
+  - `label_base`: primera salida con la geometría viva (SL 2×ATR, TP 1.5R) → `TP` / `SL` / `TIME`.
+  - `label_3r`: idem con TP 3R, como control de robustez.
+- **Etiqueta de toxicidad** (para el gate): `SL` con `label_base`.
 
-## 2. Vectores de régimen pre-registrados
+Los veredictos del mismo día comparten régimen. Por eso el tamaño efectivo no es el número de veredictos sino el número de **fechas**: se reporta siempre `n_trades` y `n_dates`, y la inferencia agrupa por fecha.
 
-Ningún vector entra al estudio si su serie point-in-time no cubre ≥ 95% de las sesiones de la ventana. Sin datos, no hay hipótesis.
+## 3. Vectores de régimen (pre-registrados)
 
-| # | Vector | Serie | Estado (definición fija) | Por qué |
-|---|--------|-------|--------------------------|---------|
-| R1 | Volatilidad realizada | SPY, 20 sesiones | tercil alto vs bajo (corte calculado **solo en train**) | La señal value pierde más cuando la vol se expande |
-| R2 | Estructura a plazo de vol | ^VIX / ^VIX3M | contango (≤1.0) vs backwardation (>1.0) | Backwardation = estrés agudo; el mercado castiga todo |
-| R3 | Tendencia de mercado | SPY vs MA200 y pendiente MA50 | alcista (close>MA200 y MA50 sube) vs resto | Comprar valor en tendencia bajista es comprar cuchillos |
-| R4 | Amplitud | universo local: % sobre MA50 y % en máximo de 20d | fuerte (≥55% sobre MA50) vs débil (≤40%) | Un BUY en mercado estrecho tiene menos probabilidad |
-| R5 | Dispersión | desviación cross-sectional de retornos 20d | alta vs baja (terciles de train) | Alta dispersión = régimen de stock-picking |
-| R6 | Apetito de riesgo crediticio | HYG/TLT, cambio 20d | risk-on (>0) vs risk-off (≤0) | Proxy de crédito sin revisiones de FRED |
-| R7 | Apetito cripto (opcional) | BTC-USD vs MA200 | alcista vs no | Solo si se ingesta; segunda pasada, no bloquea |
-| R8 | Liquidez de stablecoins (opcional) | DefiLlama, cambio 30d | expansión vs contracción | Solo si se ingesta; proxy de liquidez global, no de equities |
+Todo indicador se calcula con datos ≤ la sesión anterior al veredicto. Un día de retraso es aceptable para un régimen que cambia despacio, y elimina cualquier ambigüedad intradía.
 
-**Excluidos explícitamente:**
+| ID | Vector | Proxy observable | Estado (regla fija) | Hipótesis |
+|----|--------|------------------|---------------------|-----------|
+| R1 | Volatilidad implícita | ^VIX | VIX > 20 vs ≤ 20 | El miedo alto precede reversiones y stops |
+| R2 | Estructura a plazo del miedo | ^VIX vs ^VIX3M | backwardation (VIX ≥ VIX3M) vs contango | Backwardation = estrés agudo |
+| R3 | Tendencia de mercado | SPY vs SMA200 | SPY > SMA200 vs ≤ | Comprar acciones en tendencia bajista es comprar techos |
+| R4 | Amplitud | % del universo con close > SMA50 | ≥ 50% vs < 50% | La amplitud confirma o desmiente el índice |
+| R5 | Dispersión | desviación estándar transversal de retornos 20d | tercil alto vs resto (corte fijado en train) | Alta dispersión = régimen de selección, no beta |
+| R6 | Apetito de crédito | HYG/TLT, retorno 20d | > 0 vs ≤ 0 | El crédito lidera la renta variable |
+| R7 | Dólar | UUP, retorno 20d | > 0 vs ≤ 0 | Dólar fuerte = condiciones financieras duras |
+| R8 | Volatilidad realizada | SPY, desv. est. de retornos 20d | tercil alto vs resto (corte de train) | Confirmación del régimen de volatilidad |
+| R9 | BTC (opcional) | BTC-USD vs SMA50 | > vs ≤ | Apetito de riesgo global; solo si se ingiere |
 
-- **Funding rate de perpetuos**: no existe equivalente en equities; usarlo como proxy de apetito exige datos de exchanges y añade una capa de interpretación. Fuera de esta línea.
-- **Libro L2**: el sistema decide a cierre diario y no tiene feed L2. Es una herramienta de ejecución intradía, no un filtro de régimen. Engañoso incluirlo.
-- **Indicadores "mágicos"** (RSI de mercado, MACD, cruces): no se admiten como régimen. Solo los seis vectores de la tabla, más los dos opcionales.
+Rechazados de entrada: RSI de índice, MACD, cruces de medias múltiples, “indicadores mágicos” sin justificación económica. Cada vector tiene una razón causal escrita; si no la tiene, no entra.
 
-**Point-in-time:** todo vector se calcula con observaciones cuyo timestamp ≤ cierre de `vdate`. Los cortes de terciles se calculan en train y se congelan para test. Prohibido recalcular cortes con test.
+Máximo **9 hipótesis de régimen**. Nada de barridos de umbrales: los cortes son fijos (20, 50%, 0) o percentiles calculados **solo en train** y aplicados tal cual a test.
 
-## 3. Timing de entrada (nivel empresa)
+## 4. Timing de entrada (nivel empresa)
 
-Tres features medidos en `vdate`, mismos cortes congelados:
+Se evalúan cuatro condiciones, cada una como hipótesis separada y **dentro del régimen aceptado** (para medir valor incremental, no duplicar el efecto):
 
-| # | Feature | Estado | Hipótesis |
-|---|---------|--------|-----------|
-| T1 | distancia al máximo de 20d | ≤ −5% (pullback) vs > −2% (extendido) | El Tribunal compra techos |
-| T2 | retorno 5d | ≤ −3% vs ≥ +3% | Entrar tras 5 días de subida es peor |
-| T3 | RSI(14) | ≤ 35 vs ≥ 65 | Sobrecompra = techo |
+| ID | Condición | Regla fija | Hipótesis |
+|----|-----------|------------|-----------|
+| T1 | Extensión | close / máximo 20d − 1 ≤ −3% | No comprar el día de máximo local |
+| T2 | Sobrecompra | RSI(14) ≤ 70 | Evitar entradas en sobrecompra |
+| T3 | Impulso reciente | retorno 5d ≤ +8% | Evitar persecución de velas |
+| T4 | Desvío de media | (close − SMA20) / ATR14 ≤ 2 | Evitar entradas estiradas |
 
-Cada feature se prueba **sola** y **de forma incremental** sobre el mejor vector de régimen. Si el timing no aporta sobre régimen, no se implementa.
+Máximo **4 hipótesis de timing**. Total pre-registrado: 13. Se reportan todas, incluidas las que fallan.
 
-## 4. Metodología de aislamiento y retest
+## 5. Metodología de aislamiento y retest
 
-1. **Split cronológico:** train = primeros 60% de la cohorte; test = últimos 40%. **Embargo de 30 sesiones** entre ambos (se descartan los veredictos del hueco) para que las ventanas de 30 sesiones no se solapen.
-2. **Selección solo en train:** qué estado y qué vector. Nada se elige mirando test.
-3. **Aplicación congelada:** cortes y reglas de train se aplican tal cual a test.
-4. **Clustering por fecha:** todos los veredictos del mismo día comparten régimen. La unidad efectiva es el **día**, no el veredicto. Se reporta `n_dias` y se usa **bootstrap por bloques de fecha** (1.000 remuestras) para los intervalos de confianza. Un IC que ignora el clustering es propaganda.
-5. **Múltiples hipótesis:** 6 vectores + 3 timing = 9 familias, 2 estados cada una = 18 contrastes. Benjamini-Hochberg con FDR 10% sobre los 18; además, test de permutación (1.000 barajados de la etiqueta dentro de bloques de fecha) para el finalista.
-6. **Robustez obligatoria del finalista:**
-   - mejora en las dos mitades del test;
-   - mejora con las dos geometrías (1.5R y 3R);
-   - mejora en ≥ 2 de 3 sub-periodos iguales;
-   - sin dependencia de un solo día (ver criterio 8).
-7. **Sin re-selección:** si el finalista falla en test, se declara fallido. No se prueba otro umbral, no se cambia el estado, no se reordenan las hipótesis.
+### 5.1 Split temporal
 
-## 5. Criterio de aceptación (innegociable)
+- Ordenar los veredictos por fecha.
+- **Train**: primeros 60%. **Test**: últimos 40%.
+- **Embargo**: se descartan los veredictos de train cuya ventana de 30 sesiones cruce el inicio de test. Sin esto, el resultado de train contiene precios de test.
 
-Una compuerta solo se implementa si **todo** lo siguiente se cumple en test out-of-sample:
+### 5.2 Selección sin minería
+
+- La selección de qué vector y qué estado funcionan se hace **solo en train**.
+- Los cortes por percentil se calculan en train y se congelan.
+- En test no se ajusta nada: se aplica la regla congelada.
+- Prohibido: elegir el umbral que maximiza el resultado; probar estados intermedios; cambiar la geometría de la etiqueta tras ver los resultados.
+
+### 5.3 Inferencia con clustering
+
+- Los veredictos del mismo día no son independientes. La unidad de remuestreo es la **fecha**.
+- **Block bootstrap por fecha** (1.000 remuestras) para el intervalo de confianza del 95% de la diferencia de expectancy (gated − baseline).
+- Se reporta `n_trades`, `n_dates`, y el % del resultado aportado por la fecha más grande (máximo permitido: 20%).
+
+### 5.4 Multiplicidad
+
+- 13 hipótesis pre-registradas → Benjamini-Hochberg con FDR 10%.
+- Test de permutación adicional: se barajan las etiquetas de régimen **dentro de cada bloque de fecha** (1.000 permutaciones) para preservar la estructura temporal.
+- Una hipótesis solo pasa si sobrevive a ambos.
+
+### 5.5 Comparaciones obligatorias
+
+| Comparación | Qué prueba |
+|-------------|------------|
+| baseline (todos los BUY) vs gate | efecto bruto del filtro |
+| gate vs gate + timing | valor incremental del timing |
+| gate vs filtro de valoración actual | ¿el régimen subsuma la valoración o aporta aparte? |
+| label_base vs label_3r | ¿el efecto depende de una geometría? |
+
+## 6. Criterio de aceptación (innegociable)
+
+Una compuerta se aprueba solo si **todo** se cumple en test:
 
 | # | Criterio | Umbral |
 |---|----------|--------|
-| 1 | Operaciones filtradas | ≥ 60 |
-| 2 | Días distintos con operación | ≥ 15 |
-| 3 | Win rate | ≥ 45% (base: 29.55%) |
-| 4 | Expectancy neta | ≥ +0.25R después de 0.15R de coste |
-| 5 | IC 95% bootstrap por fecha de la expectancy | límite inferior > 0 |
-| 6 | Total R vs base | mayor, no solo mejor ratio |
-| 7 | Racha máxima de pérdidas | ≤ 8 |
-| 8 | Concentración | ningún día > 20% de las operaciones filtradas |
-| 9 | Tasa de rechazo | entre 20% y 60% de los BUY |
-| 10 | Robustez | ambas geometrías y ≥ 2/3 sub-periodos |
-| 11 | Significancia | FDR ≤ 10% y permutación p ≤ 0.05 |
+| 1 | Trades operados en test | ≥ 80 |
+| 2 | Fechas distintas en test | ≥ 20 |
+| 3 | Win rate del set filtrado | ≥ 45% |
+| 4 | Expectancy neta (haircut 0.15R) | ≥ +0.25R |
+| 5 | IC 95% bootstrap de la mejora | límite inferior > 0 |
+| 6 | Signo y mejora en ambas geometrías | base y 3R |
+| 7 | Tasa de rechazo del gate | entre 20% y 60% |
+| 8 | Racha máxima de pérdidas | ≤ 8 |
+| 9 | Peso de la fecha dominante | ≤ 20% del total |
+| 10 | FDR + permutación | p < 0.10 en ambos |
+| 11 | Mejora en las dos mitades del test | ambas > 0 |
 
-Si falla un solo criterio, **no hay compuerta**. Se documenta el fallo con sus números y se cierra la línea.
-
-## 6. Datos requeridos
-
-| Dato | Estado | Acción |
-|------|--------|--------|
-| Precios de la cohorte | Parcial: ingesta bajo demanda | `backfill_daily_prices --years 2` sobre los tickers de la cohorte |
-| SPY, QQQ, IWM, TLT, HYG, UUP | No ingeridos | Nueva serie de mercado vía OpenBB (misma cadena que `prices.py`) |
-| ^VIX, ^VIX3M | No ingeridos | Ídem |
-| BTC-USD | No ingerido | Opcional, fase 2 |
-| Stablecoin supply | No ingerido | Opcional, fase 2 (DefiLlama) |
-
-Modelo nuevo `MarketSeries` (`source`, `symbol`, `trade_date`, `value`) para series exógenas. No se mezclan con `DailyPrice` ni con el universo de `Company`: un índice no es una empresa.
-
-**Ventaja de usar instrumentos negociados (SPY, HYG, TLT, UUP) en lugar de series macro de FRED:** no hay revisiones. Las series macro revisadas introducen lookahead silencioso; las cotizaciones no.
+Si ninguna hipótesis cumple los 11: **se cierra la línea**. No se reintenta con otro umbral, otra geometría ni otro subconjunto. El siguiente paso sería sustituir el generador de señal (Kronos u otra fuente), no seguir filtrando.
 
 ## 7. Entregables
 
-1. `apps/tactics/services/regime_study.py`: features point-in-time, etiquetas, split con embargo, bootstrap por fecha, FDR y criterios de aceptación. Solo lectura.
-2. `manage.py regime_study --days N --save`: informe Markdown en `docs/refactor/baselines/YYYY-MM-DD-h5.md`.
-3. `tests/test_regime_study.py`:
-   - una feature en `t` no lee la barra `t+1` (test anti-lookahead);
-   - el embargo elimina las ventanas solapadas;
-   - el bootstrap por fecha no subestima el IC con filas duplicadas;
-   - la función de aceptación rechaza una mejora que no pasa un umbral.
-4. Aprobación firmada al final de este documento antes de escribir una compuerta en producción.
+| Pieza | Archivo |
+|-------|---------|
+| Serie de régimen point-in-time | `apps/market/models.py` → `MarketSeries` (symbol, source, trade_date, close; unique symbol+date) |
+| Ingesta de series | `apps/market/management/commands/backfill_market_series.py` (`--symbols`, `--years`) |
+| Estudio | `apps/tactics/services/regime_study.py` (solo lectura; features, labels, split, bootstrap) |
+| Comando | `apps/tactics/management/commands/regime_study.py` (`--since`, `--until`, `--save`) |
+| Informe | `docs/refactor/baselines/YYYY-MM-DD-h5.md` |
+| Tests | `tests/test_regime_study.py` |
 
-## 8. Fases
+El informe lista **las 13 hipótesis**, con y sin FDR, y una sola recomendación: `ninguna`, `régimen: R<n>`, `timing: T<n>` o `régimen + timing`.
 
-| Fase | Contenido | Gate |
-|------|-----------|------|
-| 0 | Backfill de precios + ingesta de series de régimen | cobertura ≥95% |
-| 1 | Features y etiquetas point-in-time | test anti-lookahead |
-| 2 | Estudio train/test, FDR, bootstrap | informe firmado |
-| 3 | Decisión: implementar compuerta o cerrar la línea | criterios §5 |
+## 8. Fases de ejecución
 
-La fase 0 es la que puede matar el estudio: si no hay cobertura histórica, no hay régimen que medir.
+| Fase | Trabajo | Verificación |
+|------|---------|--------------|
+| 0 | Backfill de precios del cohorte y de las series de régimen | Cobertura ≥ 95% de los veredictos; `n_dates` reportado |
+| 1 | Features point-in-time y etiquetas | Test de no-lookahead: mover la fecha del veredicto +1 sesión cambia los features, nunca el pasado |
+| 2 | Estudio train/test + bootstrap | Reproducible: misma salida en dos corridas |
+| 3 | Decisión | Solo con los 11 criterios; sin excepciones |
 
-## 9. Riesgos
+Sin fase 0 completa no hay fase 1. Sin 300 veredictos y 60 fechas, el estudio es descriptivo y **no** confirmatorio: se declara así en el informe.
+
+## 9. Riesgos y límites
 
 | Riesgo | Mitigación |
 |--------|------------|
-| 90 días pueden contener un solo régimen (sin contraste) | Reportar `n_dias` por estado; si un estado tiene <15 días, no se evalúa |
-| Veredictos del mismo día correlacionados | Bootstrap por bloques de fecha, no por veredicto |
-| 18 contrastes → falso positivo | FDR 10% + permutación + test congelado |
-| La compuerta se confunde con el filtro de valoración | Medir incremental: valoración sola vs valoración + régimen |
-| Régimen y timing miden lo mismo | Exigir mejora incremental del timing sobre el régimen |
-| Series macro revisadas | Solo instrumentos negociados; nada de FRED en la primera pasada |
-| La compuerta deja el sistema sin operar | Tasa de rechazo máxima 60% y mínimo 60 trades OOS |
+| Régimen calculado con datos del futuro | Features con cierre de la sesión anterior; embargo de 30 sesiones |
+| Sobreajuste por 13 hipótesis | Pre-registro, BH 10%, permutación por bloques |
+| Verdictos agrupados por fecha | Bootstrap por fecha; `n_dates` como tamaño efectivo |
+| Series de régimen con huecos | Cobertura mínima 95%; si falta un día, el estado se marca `SIN_DATO` y se excluye, nunca se rellena |
+| VIX/ETFs no ingeridos aún | Fase 0 es prerrequisito; el estudio no arranca sin ella |
+| El gate reduce tanto que no opera | Tasa de rechazo ≤ 60% |
+| El efecto desaparece al añadir costes | Haircut 0.15R ya incluido en el criterio |
 
-## 10. Definición de fracaso
+## 10. Fuera de alcance
 
-Si ningún vector cumple §5, el resultado no es "seguir probando": es la evidencia de que el generador de señal no tiene edge recuperable con información de régimen. En ese caso la línea H5 se cierra y la siguiente decisión es reemplazar el generador (H6), no añadir más filtros.
+- Stablecoins, funding de perpetuos y L2: sin datos en este sistema; no se simulan con proxies.
+- Cambios de stops, Fair Value, sizing, heat o compuerta del Juez.
+- Operar en vivo o modificar la lógica de producción durante el estudio.
+- Elección de la geometría de salida: H4 la cerró; se usa solo como unidad de medida.
 
-Firmado: pendiente.
+## 11. Fase 0 — resultado del gate (2026-11-26)
+
+Backfill ejecutado: 8 series, 753 sesiones completas (2023-11-27 → 2026-11-25; ^VIX hasta 2026-11-26). Cobertura del régimen sobre la cohorte: 100%.
+
+| Métrica | Valor | Gate | Estado |
+|---------|-------|------|--------|
+| Veredictos BUY | 488 filas | ≥300 | ✅ |
+| Pares empresa-fecha | 485 | ≥300 | ✅ |
+| Fechas distintas | **21** | ≥60 | ❌ |
+| Cobertura de régimen | 100% | ≥95% | ✅ |
+
+**GATE: FALLA.** No se escribe la Fase 1 ni el estudio.
+
+Concentración: 202 de 488 veredictos (41%) caen en dos días (2026-09-02: 108; 2026-09-03: 94). La serie completa del Tribunal cubre 21 días en 86 días naturales (2026-08-23 → 2026-11-16), con lotes de 1 a 108.
+
+Consecuencia estadística: el bootstrap por fecha tiene 21 bloques, no 60. El tamaño efectivo es insuficiente para las 18 comparaciones con FDR; cualquier hallazgo sería descriptivo.
+
+No se implementó `regime_study.py` ni features. Decisión pendiente del operador: (a) esperar a acumular ≥60 fechas operativas antes de reabrir; (b) ampliar la cohorte con veredictos de otra fuente si existe; (c) redefinir la unidad de inferencia y aceptar el límite. Ninguna se elige aquí.
