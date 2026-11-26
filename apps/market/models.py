@@ -129,3 +129,29 @@ class KronosForecast(TimeStampedUUIDModel):
 
     def __str__(self) -> str:
         return f"{self.company.ticker} p_up10={self.p_up_10d} ({self.model})"
+
+
+class MarketSeries(TimeStampedUUIDModel):
+    """Serie macro de mercado (H5): índices y ETFs que no se operan.
+
+    Aislada de `DailyPrice` a propósito: esa tabla pertenece a las empresas
+    operables y alimenta el benchmark y el calendario de ingesta. Mezclar
+    ^VIX o SPY ahí contaminaría el universo y el scoring del Tribunal.
+    """
+
+    symbol = models.CharField(max_length=16)
+    source = models.CharField(max_length=32, default="yfinance")
+    trade_date = models.DateField()
+    close = models.FloatField()
+
+    class Meta:
+        ordering = ["-trade_date"]
+        indexes = [models.Index(fields=["symbol", "-trade_date"])]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["symbol", "trade_date"], name="uniq_market_series_symbol_date"
+            )
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.symbol} {self.trade_date} {self.close}"
