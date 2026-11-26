@@ -26,30 +26,34 @@ def _cls_for_exit_kind(exit_kind: str) -> str:
 
 
 def _classify_after_touch(
-    seg: list[DailyPrice], entry: float, tp_price: float, stop_pct: float, sl_price: float
+    seg: list[DailyPrice], target: float, severe_level: float
 ) -> dict[str, Any]:
     """Ventana contrafactual tras el toque del SL.
 
-    hit = cierre ≥ TP o ≥ entrada+10%; correcto = la caída posterior supera
-    2x la distancia del stop (el escudo evitó daño mayor); resto = tesis_rota.
+    Orden cronológico (auditoría): si la caída severa (2x el riesgo original
+    bajo el stop) llega antes que el rebote al objetivo, el stop evitó daño
+    mayor → correcto. Si el rebote llega primero, el stop fue estrecho. Sin
+    ninguna de las dos, la tesis estaba rota.
     """
     if not seg:
         return {"class": TradeAutopsy.Classification.SIN_DATOS}
-    closes = [float(p.close) for p in seg if p.close is not None]
-    lows = [float(p.low) for p in seg if p.low is not None]
-    target = max(tp_price, entry * 1.10)
-    hit = any(c >= target for c in closes)
-    max_dd_after = (min(lows) - sl_price) / sl_price if lows and sl_price else 0.0
-    if hit:
-        cls = TradeAutopsy.Classification.STOP_ESTRECHO
-    elif max_dd_after < -2 * stop_pct:
+    idx_drop = idx_hit = None
+    for i, p in enumerate(seg):
+        if idx_hit is None and p.close is not None and float(p.close) >= target:
+            idx_hit = i
+        if idx_drop is None and p.low is not None and float(p.low) <= severe_level:
+            idx_drop = i
+    if idx_drop is not None and (idx_hit is None or idx_drop <= idx_hit):
         cls = TradeAutopsy.Classification.CORRECTO
+    elif idx_hit is not None:
+        cls = TradeAutopsy.Classification.STOP_ESTRECHO
     else:
         cls = TradeAutopsy.Classification.TESIS_ROTA
     return {
         "class": cls,
-        "hit_target": hit,
-        "max_drawdown_after_pct": round(max_dd_after * 100, 2),
+        "hit_target": idx_hit is not None,
+        "drop_index": idx_drop,
+        "hit_index": idx_hit,
         "sessions": len(seg),
     }
 
@@ -93,32 +97,40 @@ def classify_autopsy(position: Any) -> TradeAutopsy:
     classification = _cls_for_exit_kind(exit_kind)
     if exit_kind == "SL" and bp is not None:
         sl_price = float(bp.sl_price)
-        stop_pct = abs(sl_price - entry) / entry if entry else 0.0
-        after = list(
-            DailyPrice.objects.filter(company=company, trade_date__gt=exit_date)
-            .exclude(close=None)
-            .order_by("trade_date")[: max(WINDOWS)]
-        )
-        # Guard anti-freeze (auditoría): con menos sesiones que la ventana mayor
-        # la clasificación sería PREMATURA y get_or_create la congelaría para
-        # siempre. SIN_DATOS hasta que madure; run_autopsies re-procesa.
-        if len(after) < max(WINDOWS):
+        # El riesgo de referencia es el congelado al crear la póliza:
+        # stop_distance no lo mueve el trinquete. sl_price >= entry es una
+        # salida protegida en ganancia, no un fallo de stop.
+        stop_dist = float(bp.stop_distance)
+        if sl_price >= entry:
+            classification = TradeAutopsy.Classification.TRINQUETE
+        elif stop_dist <= 0:
             classification = TradeAutopsy.Classification.SIN_DATOS
         else:
-            for w in WINDOWS:
-                windows[str(w)] = _classify_after_touch(
-                    after[:w], entry, float(bp.tp_price), stop_pct, sl_price
-                )
-            # Jerarquía entre ventanas (auditoría): el hit de CUALQUIER ventana
-            # es definitivo (stop_estrecho); el "correcto" sólo es visible en
-            # la ventana LARGA (la caída 2x tarda); tesis_rota es el resto.
-            classes = [windows[str(w)].get("class") for w in WINDOWS]
-            if TradeAutopsy.Classification.STOP_ESTRECHO in classes:
-                classification = TradeAutopsy.Classification.STOP_ESTRECHO
-            elif TradeAutopsy.Classification.CORRECTO in classes:
-                classification = TradeAutopsy.Classification.CORRECTO
+            after = list(
+                DailyPrice.objects.filter(company=company, trade_date__gt=exit_date)
+                .exclude(close=None)
+                .order_by("trade_date")[: max(WINDOWS)]
+            )
+            # Guard anti-freeze (auditoría): con menos sesiones que la ventana mayor
+            # la clasificación sería PREMATURA y get_or_create la congelaría para
+            # siempre. SIN_DATOS hasta que madure; run_autopsies re-procesa.
+            if len(after) < max(WINDOWS):
+                classification = TradeAutopsy.Classification.SIN_DATOS
             else:
-                classification = TradeAutopsy.Classification.TESIS_ROTA
+                target = entry * 1.10
+                severe_level = sl_price - 2 * stop_dist
+                for w in WINDOWS:
+                    windows[str(w)] = _classify_after_touch(after[:w], target, severe_level)
+                # Jerarquía entre ventanas (auditoría): el hit de CUALQUIER ventana
+                # es definitivo (stop_estrecho); el "correcto" sólo es visible en
+                # la ventana LARGA (la caída 2x tarda); tesis_rota es el resto.
+                classes = [windows[str(w)].get("class") for w in WINDOWS]
+                if TradeAutopsy.Classification.STOP_ESTRECHO in classes:
+                    classification = TradeAutopsy.Classification.STOP_ESTRECHO
+                elif TradeAutopsy.Classification.CORRECTO in classes:
+                    classification = TradeAutopsy.Classification.CORRECTO
+                else:
+                    classification = TradeAutopsy.Classification.TESIS_ROTA
     autopsy, _created = TradeAutopsy.objects.update_or_create(
         position=position,
         defaults={

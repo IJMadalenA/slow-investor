@@ -286,7 +286,34 @@ def test_fast_survives_garbage_json() -> None:
     status = mod.measure_fast_track(outcome, timezone.now().date())
 
     assert status == VerdictOutcome.FastStatus.MATURED  # los demás horizontes miden
-    assert mod._fast_alpha(outcome) is not None
+    assert mod._fast_alpha(outcome, 30) is not None
+
+
+@pytest.mark.django_db
+def test_scorecard_fast_one_vote_per_outcome_and_by_horizon() -> None:
+    """Un outcome viejo no pesa 4x: voto único en el horizonte más largo, y el
+    detalle desagregado vive en by_horizon."""
+    o15 = VerdictOutcome.objects.create(verdict=_verdict(_company("FH15"), days_ago=20))
+    o90 = VerdictOutcome.objects.create(verdict=_verdict(_company("FH90"), days_ago=100))
+
+    def entry(alpha: float) -> dict[str, float]:
+        return {"alpha_pct": alpha}
+
+    VerdictOutcome.objects.filter(id=o15.id).update(
+        fast_status=VerdictOutcome.FastStatus.MATURED,
+        fast_results={"15": entry(2.0)},
+    )
+    VerdictOutcome.objects.filter(id=o90.id).update(
+        fast_status=VerdictOutcome.FastStatus.MATURED,
+        fast_results={str(h): entry(1.0) for h in (15, 30, 60, 90)},
+    )
+
+    fast = mod.build_scorecard()["fast"]
+
+    assert fast["n"] == 2  # un voto por outcome, no 5 por pares (outcome, horizonte)
+    assert fast["by_horizon"]["15"]["n"] == 2
+    assert fast["by_horizon"]["30"]["n"] == 1
+    assert fast["by_horizon"]["90"]["n"] == 1
 
 
 @pytest.mark.django_db

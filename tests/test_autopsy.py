@@ -58,7 +58,7 @@ def _sl_blueprint(
         equity_value=Decimal("10000.00"),
         risk_pct=Decimal("1.00"),
         sl_price=Decimal(f"{sl:.4f}"),
-        stop_distance=Decimal(f"{abs(entry - sl) / entry * 100:.4f}"),
+        stop_distance=Decimal(f"{abs(entry - sl):.4f}"),
         tp_price=Decimal(f"{tp:.4f}"),
         shares=10,
         capital_at_risk=Decimal("50.00"),
@@ -389,3 +389,83 @@ def test_autopsy_command_idempotent(capsys) -> None:
     assert SystemEvent.objects.filter(message__startswith="autopsia").count() == 2
     out = capsys.readouterr().out
     assert "autopsia de cierres" in out
+
+
+@pytest.mark.django_db
+def test_autopsy_trinquete_stop_en_ganancia_no_es_fallo() -> None:
+    """El trinquete subió el SL sobre la entrada: la salida protegió ganancia,
+    no cortó una pérdida. No cuenta como fallo de stop."""
+    company = _company("AUTT")
+    _series(company, [99.0, 100.5], start_days_ago=25)
+    pos = _closed_position(company, days_ago=30)
+    _sl_blueprint(pos, sl=101.0)
+
+    autopsy = mod.classify_autopsy(pos)
+
+    assert autopsy.classification == TradeAutopsy.Classification.TRINQUETE
+    assert autopsy.mae_pct is not None
+    assert autopsy.mfe_pct is not None
+    assert autopsy.windows == {}
+
+
+@pytest.mark.django_db
+def test_autopsy_cronologia_caida_antes_del_rebote() -> None:
+    """La caída de 2x el riesgo llega ANTES del rebote: el stop evitó daño
+    mayor → correcto, aunque después el precio recupere +10%."""
+    company = _company("AUCH")
+    _series(company, [98.0, 95.0], start_days_ago=21)
+    _series(
+        company,
+        [
+            96.0,
+            95.0,
+            84.0,  # día 3: -2x riesgo bajo el stop (85) → caída primero
+            86.0,
+            90.0,
+            100.0,
+            108.0,
+            112.0,  # día 8: rebote +10% (llega después)
+            113.0,
+            114.0,
+            115.0,
+            116.0,
+            117.0,
+            118.0,
+            119.0,
+            120.0,
+            121.0,
+            122.0,
+            123.0,
+            124.0,
+        ],
+        start_days_ago=19,
+    )
+    pos = _closed_position(company, days_ago=30)
+    _sl_blueprint(pos)
+
+    autopsy = mod.classify_autopsy(pos)
+
+    assert autopsy.classification == TradeAutopsy.Classification.CORRECTO
+    assert autopsy.windows["10"]["drop_index"] == 2
+    assert autopsy.windows["10"]["hit_index"] == 7
+
+
+@pytest.mark.django_db
+def test_autopsy_rebuild_reclasifica_historico() -> None:
+    """--rebuild aplica el criterio nuevo al histórico ya autopsiado."""
+    from django.core.management import call_command
+
+    company = _company("AURB")
+    _series(company, [99.0, 100.5], start_days_ago=25)
+    pos = _closed_position(company, days_ago=30)
+    _sl_blueprint(pos, sl=101.0)
+    first = mod.classify_autopsy(pos)
+    assert first.classification == TradeAutopsy.Classification.TRINQUETE
+    TradeAutopsy.objects.filter(id=first.id).update(
+        classification=TradeAutopsy.Classification.TESIS_ROTA
+    )
+
+    call_command("run_trade_autopsy", rebuild=True, verbosity=0)
+
+    autopsy = TradeAutopsy.objects.get(position=pos)
+    assert autopsy.classification == TradeAutopsy.Classification.TRINQUETE

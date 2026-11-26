@@ -145,3 +145,48 @@ modo shadow primero**, con **backtesting de su forecast desde el día uno**.
 - Cómo computar el benchmark SPY en retro-score (¿SPY en DB? si no, serie proxy).
 - Tests exactos por módulo siguiendo la doctrina de la casa (pytest host,
   fixtures de conftest, fakes de AlpacaService).
+
+## 8 · Auditoría y fixes post-implementación (2026-11-26)
+
+- **Autopsia — trinquete.** Nueva clasificación `trinquete`: cuando
+  `sl_price >= entry_price`, la salida protegió ganancia acumulada; no se
+  evalúa como fallo de stop (antes contaminaba el ratio de fallos). Requiere
+  la migración `apps/tactics/migrations/0009_trinquete_autopsy.py`. El
+  comando `run_trade_autopsy --rebuild` reclasifica el histórico; la corrida
+  normal solo re-procesa las SIN_DATOS.
+- **Autopsia — cronología.** El riesgo de referencia es `stop_distance`,
+  congelado al crear la póliza; `entry - sl_price` lo mueve el trinquete y
+  sesga el diagnóstico. La ventana contrafactual localiza el primer índice de
+  caída severa (2× el riesgo bajo el stop) y el primero de rebote (+10% sobre
+  la entrada): caída primero → `correcto`, rebote primero → `stop_estrecho`,
+  ninguno → `tesis_rota`.
+- **Gunicorn.** `--timeout 600` en `Dockerfile`: el cold start de la GPU más
+  ~60 tickers no caben en 120 s. La persistencia por ticker y el
+  `UniqueConstraint` por día hacen que el reintento de n8n procese solo el
+  delta pendiente.
+- **Scorecard fast-track.** Un outcome = un voto, usando su horizonte maduro
+  más largo (90 → 15); el detalle desagregado se expone en `by_horizon`. Un
+  veredicto de 95 días ya no pesa 4× frente a uno de 20 días.
+- Fixes posteriores al plan: `63d156b` (autopsia en el scoring diario),
+  `f9c0d6a` (precisión Kronos por horizonte en `/diagnostico/`).
+
+## 8 · Auditoría y Fixes Post-Implementación (2026-11-26)
+
+Implementadas las Tasks 1–9 (commits `9aa5c32` … `eb8b54e`), la auditoría de
+cierre detectó tres defectos que contaminaban las métricas y uno operativo:
+
+1. **Estado `trinquete` en `TradeAutopsy`.** El trailing puede subir el SL
+   sobre la entrada; clasificar esa salida como fallo de stop contaminaba el
+   ratio. Nueva clasificación `trinquete`: informativa, con MAE/MFE, fuera de
+   `stop_estrecho`/`tesis_rota`. Migración `tactics/0009_trinquete_autopsy`.
+2. **Orden cronológico en la ventana contrafactual.** La caída severa
+   (`sl_price − 2×stop_distance`, con la distancia ORIGINAL congelada en el
+   blueprint, no la movida por el trinquete) se compara por índice con el
+   rebote a `entry + 10%`. Caída primero → `correcto`; rebote primero →
+   `stop_estrecho`; ninguna → `tesis_rota`.
+3. **Scorecard fast con un voto por outcome.** La raíz usa el horizonte maduro
+   más largo (90 → 15) para que un veredicto antiguo no pese cuatro veces; el
+   detalle por horizonte vive en `fast.by_horizon`.
+4. **Timeout de Gunicorn.** `--timeout 600` (antes 120) para el batch de 60
+   tickers y el cold start de la GPU; la persistencia por ticker y el retry de
+   n8n reanudan el delta.
