@@ -1,6 +1,6 @@
 # Refinamiento + Kronos — Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Diagnóstico inmediato del sistema (outcomes retroactivos + autopsia de cierres) y piloto Kronos en shadow mode con backtest, para volver a esperanza ≥ 0 en 1 mes.
 
@@ -44,7 +44,8 @@
 
 ---
 
-### Task 1: Fast-track fields en VerdictOutcome
+### Task 1: Fast-track fields en VerdictOutcome — ✅ `9aa5c32`
+
 
 **Files:**
 - Modify: `apps/supply_chain/models.py` (VerdictOutcome, ~:116)
@@ -54,12 +55,13 @@
 **Interfaces:**
 - Produces: `VerdictOutcome.fast_status` (TextChoices PENDING/MATURED/UNMEASURABLE, default PENDING), `fast_results` (JSONField dict, default dict) — usado por Task 2/4.
 
-- [ ] Step 1: test — crear outcome → `fast_status == "PENDING"` y `fast_results == {}`; choices contienen los tres estados.
-- [ ] Step 2: pytest del test nuevo → FAIL (campo no existe).
-- [ ] Step 3: añadir campos + `makemigrations supply_chain` (nombre `0013_outcome_fast_track`) + migrate.
-- [ ] Step 4: pytest → PASS; commit `feat(outcomes): campos fast-track en VerdictOutcome`.
+- [x] Step 1: test — crear outcome → `fast_status == "PENDING"` y `fast_results == {}`; choices contienen los tres estados.
+- [x] Step 2: pytest del test nuevo → FAIL (campo no existe).
+- [x] Step 3: añadir campos + `makemigrations supply_chain` (nombre `0013_outcome_fast_track`) + migrate.
+- [x] Step 4: pytest → PASS; commit `feat(outcomes): campos fast-track en VerdictOutcome`.
 
-### Task 2: `measure_fast_track` + wiring en `run_daily_scoring`
+### Task 2: `measure_fast_track` + wiring en `run_daily_scoring` — ✅ `007a5c9`
+
 
 **Files:**
 - Modify: `apps/supply_chain/services/outcomes.py`
@@ -69,10 +71,11 @@
 - Consumes: `_nearest_close`, `benchmark_return`, `add_months` (outcomes.py).
 - Produces: `measure_fast_track(outcome: VerdictOutcome, today: date) -> str` (estado: pending/matured/unmeasurable); FAST_HORIZONS = (15, 30, 60, 90); `run_daily_scoring` también mide fast en cada outcome PENDING/MATURED.
 
-- [ ] Step 1: tests — (a) veredicto con precios ±15d en DB → `fast_results["15"]` con alpha y `fast_status="MATURED"`; (b) sin precios → PENDING; (c) veredicto > 15d sin precios cercanos → UNMEASURABLE; (d) idempotente: segunda llamada no duplica ni reescribe claves ya maduras; (e) fechas relativas (now-30d), jamás literales.
-- [ ] Step 2: FAIL → Step 3: implementar (por horizonte: base=_nearest_close(vdate), final=_nearest_close(vdate+h); alpha=(ticker-market)*100; dict por horizonte con base/final/retornos/alpha; fast_status del horizonte más corto MADURO) → Step 4: PASS → Step 5: commit `feat(outcomes): fast-track 15/30/60/90d`.
+- [x] Step 1: tests — (a) veredicto con precios ±15d en DB → `fast_results["15"]` con alpha y `fast_status="MATURED"`; (b) sin precios → PENDING; (c) veredicto > 15d sin precios cercanos → UNMEASURABLE; (d) idempotente: segunda llamada no duplica ni reescribe claves ya maduras; (e) fechas relativas (now-30d), jamás literales.
+- [x] Step 2: FAIL → Step 3: implementar (por horizonte: base=_nearest_close(vdate), final=_nearest_close(vdate+h); alpha=(ticker-market)*100; dict por horizonte con base/final/retornos/alpha; fast_status del horizonte más corto MADURO) → Step 4: PASS → Step 5: commit `feat(outcomes): fast-track 15/30/60/90d`.
 
-### Task 3: comando `retro_score_outcomes` (backfill idempotente)
+### Task 3: comando `retro_score_outcomes` (backfill idempotente) — ✅ `007a5c9`
+
 
 **Files:**
 - Create: `apps/supply_chain/management/commands/retro_score_outcomes.py`
@@ -82,10 +85,11 @@
 - Consumes: `measure_fast_track`, `VerdictOutcome.objects.all()`.
 - Produces: stdout con resumen {matured, unmeasurable, pending} + SystemEvent kind=`score` resumen.
 
-- [ ] Step 1: test CLI — 3 outcomes (2 medibles, 1 sin precios), llamar `call_command` dos veces → misma cuenta, sin duplicados.
-- [ ] Step 2: FAIL → Step 3: implementar → Step 4: PASS → Step 5: commit `feat(outcomes): retro_score_outcomes command`.
+- [x] Step 1: test CLI — 3 outcomes (2 medibles, 1 sin precios), llamar `call_command` dos veces → misma cuenta, sin duplicados.
+- [x] Step 2: FAIL → Step 3: implementar → Step 4: PASS → Step 5: commit `feat(outcomes): retro_score_outcomes command`.
 
-### Task 4: scorecard fast + superficie de lectura
+### Task 4: scorecard fast + superficie de lectura — ✅ `a125fbd, 9e11f8f`
+
 
 **Files:**
 - Modify: `apps/supply_chain/services/outcomes.py` (`build_scorecard`: añade bucket `fast`)
@@ -97,10 +101,11 @@
 - Consumes: `fast_results`, `is_hit`.
 - Produces: `build_scorecard()["fast"] = {n, hits, hit_rate_pct, median_alpha_pct, by_verdict}` — el MCP `get_tribunal_scorecard` lo hereda.
 
-- [ ] Step 1: test scorecard con outcomes fast maduras → bucket `fast` correcto (y el de 6m intacto).
-- [ ] Step 2: FAIL → Step 3: implementar bucket + view admin (patrón `whales_overview`, HttpError-free, render simple) + URL → Step 4: PASS + smoke `GET /admin/diagnostico/` 200 (Client admin_user) → Step 5: commit `feat(diagnostico): scorecard fast-track + view admin`.
+- [x] Step 1: test scorecard con outcomes fast maduras → bucket `fast` correcto (y el de 6m intacto).
+- [x] Step 2: FAIL → Step 3: implementar bucket + view admin (patrón `whales_overview`, HttpError-free, render simple) + URL → Step 4: PASS + smoke `GET /admin/diagnostico/` 200 (Client admin_user) → Step 5: commit `feat(diagnostico): scorecard fast-track + view admin`.
 
-### Task 5: TradeAutopsy (modelo + servicio)
+### Task 5: TradeAutopsy (modelo + servicio) — ✅ `d06c65c, 42ac7cf`
+
 
 **Files:**
 - Modify: `apps/tactics/models.py` (TradeAutopsy)
@@ -113,10 +118,11 @@
 - Consumes: `portfolio_position` (CLOSED + entry_date/updated_at/average_buy_price/shares/company), `tactics_tradeblueprint` (sl_price/tp_price/exit_kind/exit_price), `market_dailyprice` OHLCV.
 - Produces: `classify_autopsy(position) -> TradeAutopsy` con `mae_pct`, `mfe_pct`, `classification ∈ {stop_estrecho, tesis_rota, correcto}`, `window10`/`window20` resultados (JSON); idempotente por unique(position).
 
-- [ ] Step 1: tests — (a) serie sintética: toca SL y luego +12% sobre entrada en 10 sesiones → `stop_estrecho`; (b) nunca recupera → `tesis_rota`; (c) tras el toque cae > 2× distancia → `correcto`; (d) TP exit no se autopsia como SL (class=`tp` informativo); (e) doble ventana consistente; (f) idempotente (2 llamadas → 1 fila).
-- [ ] Step 2: FAIL → Step 3: implementar modelo+servicio+comando → Step 4: PASS → Step 5: commit `feat(autopsy): MAE/MFE y clasificacion de cierres`.
+- [x] Step 1: tests — (a) serie sintética: toca SL y luego +12% sobre entrada en 10 sesiones → `stop_estrecho`; (b) nunca recupera → `tesis_rota`; (c) tras el toque cae > 2× distancia → `correcto`; (d) TP exit no se autopsia como SL (class=`tp` informativo); (e) doble ventana consistente; (f) idempotente (2 llamadas → 1 fila).
+- [x] Step 2: FAIL → Step 3: implementar modelo+servicio+comando → Step 4: PASS → Step 5: commit `feat(autopsy): MAE/MFE y clasificacion de cierres`.
 
-### Task 6: KronosForecast (modelo) + cliente HTTP + endpoint batch
+### Task 6: KronosForecast (modelo) + cliente HTTP + endpoint batch — ✅ `b9d8577, 6c1c6e4`
+
 
 **Files:**
 - Modify: `apps/market/models.py` (KronosForecast)
@@ -130,10 +136,11 @@
 - Produces: `KronosForecast` (company FK PROTECT unique-ish por (company, created_at date), model, pred_len, lookback, paths JSON, p_up_5d/10d/20d Decimal(5,4) null, expected_close_20d Decimal(12,4) null, realized_5d/10d/20d Decimal(8,4) null, evaluated_at null); `build_shadow_universe() -> list[ticker]` (watchlist ∪ ACTIVE ∪ RESTING, cap `KRONOS_SHADOW_CAP=60`); `run_shadow_batch() -> dict` (persiste, idempotente por día+company+model); `evaluate_forecasts() -> dict` (realized_* para forecasts con ≥h días).
 - Cliente: `kronos_predict(ticker, bars, *, lookback, pred_len, T, top_p, sample_count) -> list[list[float]]` httpx POST a `KRONOS_ENGINE_URL` timeout 120s.
 
-- [ ] Step 1: tests — (a) `build_shadow_universe` dedup + cap; (b) `run_shadow_batch` con fake `kronos_predict` (monkeypatch) persiste p_up correctos y es idempotente (2 llamadas → mismas filas, sin duplicar); (c) `evaluate_forecasts` con precios posteriores en DB llena realized y no toca los que aún no maduran; (d) cliente con engine caído → error controlado (no crudo).
-- [ ] Step 2: FAIL → Step 3: implementar (p_up = fracción de paths con close(h) > último close real; expected_close_20d = media de paths) → Step 4: PASS → Step 5: commit `feat(kronos): telemetria de forecast + batch shadow`.
+- [x] Step 1: tests — (a) `build_shadow_universe` dedup + cap; (b) `run_shadow_batch` con fake `kronos_predict` (monkeypatch) persiste p_up correctos y es idempotente (2 llamadas → mismas filas, sin duplicar); (c) `evaluate_forecasts` con precios posteriores en DB llena realized y no toca los que aún no maduran; (d) cliente con engine caído → error controlado (no crudo).
+- [x] Step 2: FAIL → Step 3: implementar (p_up = fracción de paths con close(h) > último close real; expected_close_20d = media de paths) → Step 4: PASS → Step 5: commit `feat(kronos): telemetria de forecast + batch shadow`.
 
-### Task 7: Servicio `kronos_engine` (FastAPI + Docker GPU)
+### Task 7: Servicio `kronos_engine` (FastAPI + Docker GPU) — ✅ `b9d8577`
+
 
 **Files:**
 - Create: `kronos_engine/__init__.py`, `kronos_engine/main.py`
@@ -144,10 +151,11 @@
 **Interfaces:**
 - Produces: `POST /predict` body `{ticker, bars: [{timestamps, open, high, low, close, volume}], lookback, pred_len, temperature, top_p, sample_count}` → `{paths: [[close...]], model}`; `GET /health` → `{"status": "ok", "model_loaded": bool}`. Carga perezosa del modelo al primer /predict (el healthcheck no depende de HF).
 
-- [ ] Step 1: test contrato — TestClient: /health sin modelo cargado → 200 model_loaded false (mockeando lazy loader); /predict con fake predictor devuelve paths del tamaño pedido.
-- [ ] Step 2: FAIL → Step 3: implementar main.py (lazy load KronosPredictor desde env KRONOS_MODEL/KRONOS_TOKENIZER; validación de columnas minúsculas; truncado a lookback) → Step 4: PASS (host, sin torch si el test fanea el loader) → Step 5: commit `feat(kronos): servicio de inferencia + compose GPU`.
+- [x] Step 1: test contrato — TestClient: /health sin modelo cargado → 200 model_loaded false (mockeando lazy loader); /predict con fake predictor devuelve paths del tamaño pedido.
+- [x] Step 2: FAIL → Step 3: implementar main.py (lazy load KronosPredictor desde env KRONOS_MODEL/KRONOS_TOKENIZER; validación de columnas minúsculas; truncado a lookback) → Step 4: PASS (host, sin torch si el test fanea el loader) → Step 5: commit `feat(kronos): servicio de inferencia + compose GPU`.
 
-### Task 8: Backtest walk-forward + backfill OHLCV
+### Task 8: Backtest walk-forward + backfill OHLCV — ✅ `b9d8577, 1dc5272, f6f74c8, d3210ea`
+
 
 **Files:**
 - Create: `apps/market/management/commands/backfill_daily_prices.py`
@@ -158,10 +166,11 @@
 - Consumes: `ingest_prices(symbol)` (pipeline existente) para backfill; `kronos_predict`; `active_universe()`.
 - Produces: `backfill_daily_prices --years N` idempotente; `kronos_backtest --windows 8 --cap 40`: por ticker, 8 anclas espaciadas con ≥lookback días de historia y ≥pred_len futuros; hit direccional a 5/10/20d; SystemEvent `score` con accuracy por horizonte; exit code 0 con cap.
 
-- [ ] Step 1: tests — (a) backfill 2 llamadas → mismas filas (idempotente, upsert); (b) backtest con fake predict perfecto → accuracy 1.0; (c) ticker sin historia suficiente → skipped count, sin crash; (d) SystemEvent escrito con resumen.
-- [ ] Step 2: FAIL → Step 3: implementar → Step 4: PASS → Step 5: commit `feat(kronos): backtest walk-forward + backfill OHLCV`.
+- [x] Step 1: tests — (a) backfill 2 llamadas → mismas filas (idempotente, upsert); (b) backtest con fake predict perfecto → accuracy 1.0; (c) ticker sin historia suficiente → skipped count, sin crash; (d) SystemEvent escrito con resumen.
+- [x] Step 2: FAIL → Step 3: implementar → Step 4: PASS → Step 5: commit `feat(kronos): backtest walk-forward + backfill OHLCV`.
 
-### Task 9: n8n workflow 14 (shadow nocturno) + despliegue + verificación en vivo
+### Task 9: n8n workflow 14 (shadow nocturno) + despliegue + verificación en vivo — ✅ `eb8b54e`
+
 
 **Files:**
 - Create: `infrastructure/n8n/14_lv2130_kronos_shadow.json` (export tras crear)
@@ -169,10 +178,10 @@
 - Deploy: `docker compose up -d --build kronos web` + `docker compose exec` health.
 - Verificación en vivo: (1) `GET :8603/health` → ok; (2) `docker compose run --rm web python manage.py backfill_daily_prices --years 2` (una vez); (3) `kronos_backtest --windows 8 --cap 40` → SystemEvent con accuracies; (4) `POST /kronos/forecast-batch` manual → filas KronosForecast reales; (5) `run_trade_autopsy` + `retro_score_outcomes` en prod → informes en `/admin/diagnostico/`.
 
-- [ ] Step 1: crear+publicar wf 14 (seguir el flujo del MCP: SDK reference → search_nodes → types → create → validate → publish).
-- [ ] Step 2: deploy compose (kronos + web recreate por extra_hosts) y healthcheck verde.
-- [ ] Step 3: backfill + backtest real + shadow manual — verificar filas en DB y SystemEvent.
-- [ ] Step 4: gates ×4 + suite completa → commit `feat(kronos): shadow nocturno en n8n + despliegue` → reporte final con cifras (accuracy Kronos, fast hit-rate, autopsia).
+- [x] Step 1: crear+publicar wf 14 (seguir el flujo del MCP: SDK reference → search_nodes → types → create → validate → publish).
+- [x] Step 2: deploy compose (kronos + web recreate por extra_hosts) y healthcheck verde.
+- [x] Step 3: backfill + backtest real + shadow manual — verificar filas en DB y SystemEvent.
+- [x] Step 4: gates ×4 + suite completa → commit `feat(kronos): shadow nocturno en n8n + despliegue` → reporte final con cifras (accuracy Kronos, fast hit-rate, autopsia).
 
 ## Fuera de alcance de este plan
 - Fase 3 del spec (ajustes de stops/filtro BUY/timing RESTING): se especificará

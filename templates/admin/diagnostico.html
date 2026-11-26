@@ -43,7 +43,7 @@
     <div class="diag-kpis">
         <div class="diag-kpi">
             <div class="v">{{ fast.hit_rate_pct|default_if_none:"—" }}%</div>
-            <div class="k">Fast hit-rate (horizonte más corto medido)</div>
+            <div class="k">Fast hit-rate (horizonte maduro más largo)</div>
         </div>
         <div class="diag-kpi">
             <div class="v">{{ fast.n }}</div>
@@ -112,6 +112,42 @@
         {% endfor %}
     </table>
     <p class="dim" style="font-size:0.6rem">n forecasts evaluados: {{ kronos_n }}</p>
+
+    <div class="diag-title">Ejecución — línea base (90d)</div>
+    <div class="diag-kpis">
+        <div class="diag-kpi">
+            <div class="v">{{ execution.utilization.idle_pct|default_if_none:"—" }}%</div>
+            <div class="k">Capital ocioso</div>
+        </div>
+        <div class="diag-kpi">
+            <div class="v">{{ execution.utilization.heat_peak_pct|default_if_none:"—" }}%</div>
+            <div class="k">Heat pico / cap {{ execution.utilization.heat_cap_pct }}%</div>
+        </div>
+        <div class="diag-kpi">
+            <div class="v">{{ execution.fills.fill_rate_real_pct|default_if_none:"—" }}%</div>
+            <div class="k">Fill real RESTING · sim 5d {{ execution.fills.fill_sim5_pct|default_if_none:"—" }}%</div>
+        </div>
+        <div class="diag-kpi">
+            <div class="v">{{ execution.results.expectancy_pct|default_if_none:"—" }}%</div>
+            <div class="k">Expectancy · {{ execution.results.n }} cierres</div>
+        </div>
+    </div>
+    <table class="diag-table">
+        <tr><th>Cierre</th><th>N</th><th>Win rate</th><th>R medio</th><th>Días</th></tr>
+        <tr>
+            <td>TP / SL</td>
+            <td>{{ execution.results.tp }} / {{ execution.results.sl }}</td>
+            <td class="{% if execution.results.win_rate_pct != None and execution.results.win_rate_pct >= 50 %}pos{% elif execution.results.win_rate_pct != None %}neg{% else %}dim{% endif %}">{{ execution.results.win_rate_pct|default_if_none:"—" }}%</td>
+            <td>{{ execution.results.mean_r|default_if_none:"—" }}</td>
+            <td>{{ execution.results.median_days|default_if_none:"—" }}</td>
+        </tr>
+    </table>
+    <p class="dim" style="font-size:0.6rem">
+        BUY {{ execution.funnel.buy_verdicts }} · pólizas {{ execution.funnel.blueprints_by_status }} ·
+        abortos distintos {{ execution.funnel.aborts.total_distinct }} (cota inferior) ·
+        capital-días {{ execution.exposure.capital_days_pct|default_if_none:"—" }}%
+        {% if execution.treasury.alert %} · ⚠ nominal vs broker {{ execution.treasury.delta_pct }}%{% endif %}
+    </p>
 
     {% if autopsies %}
         <div class="diag-title">Autopsia de cierres</div>

@@ -466,17 +466,32 @@ def build_scorecard() -> dict[str, Any]:
     return scorecard
 
 
+FAST_VOTE_ORDER = (90, 60, 30, 15)
+
+
+def _fast_alpha(outcome: VerdictOutcome, horizon: int) -> float | None:
+    """Alpha de UN horizonte fast. Tolerante a JSON basura: una clave no-dict
+    se salta, no tumba."""
+    entry = (outcome.fast_results or {}).get(str(horizon))
+    if not isinstance(entry, dict):
+        return None
+    alpha = entry.get("alpha_pct")
+    return float(alpha) if alpha is not None else None
+
+
 def _fast_scorecard() -> dict[str, Any]:
     """Bucket fast-track (auditoría 2026-10-19): hit-rate sobre los horizontes
     cortos ya medidos en fast_results. El 6m canónico sigue mandando en el
-    bucket principal; esto da feedback en semanas, no en meses."""
-    rows = [
-        (o, _fast_alpha(o))
-        for o in VerdictOutcome.objects.filter(
-            fast_status=VerdictOutcome.FastStatus.MATURED
-        ).select_related("verdict")
-    ]
-    rows = [(o, a) for o, a in rows if a is not None]
+    bucket principal; esto da feedback en semanas, no en meses.
+
+    Un outcome = un voto: usa su horizonte maduro MÁS LARGO (90 → 15), jamás
+    los cuatro a la vez — un veredicto viejo no puede pesar 4x. El detalle
+    desagregado vive en `by_horizon`."""
+    outcomes = list(
+        VerdictOutcome.objects.filter(fast_status=VerdictOutcome.FastStatus.MATURED).select_related(
+            "verdict"
+        )
+    )
 
     def bucket(subset: list[tuple[VerdictOutcome, float]]) -> dict[str, Any]:
         if not subset:
@@ -490,28 +505,31 @@ def _fast_scorecard() -> dict[str, Any]:
             "median_alpha_pct": round(statistics.median(alphas), 2),
         }
 
-    def group(field: str) -> dict[str, dict[str, Any]]:
+    def group(field: str, subset: list[tuple[VerdictOutcome, float]]) -> dict[str, dict[str, Any]]:
         values: dict[str, list[tuple[VerdictOutcome, float]]] = {}
-        for o, a in rows:
+        for o, a in subset:
             key = str(getattr(o.verdict, field)) or "(sin modelo)"
             values.setdefault(key, []).append((o, a))
-        return {key: bucket(subset) for key, subset in sorted(values.items())}
+        return {key: bucket(rows) for key, rows in sorted(values.items())}
 
-    out = bucket(rows)
-    out.update({"by_verdict_level": group("verdict"), "by_source": group("source")})
+    by_h = {
+        str(h): [(o, a) for o in outcomes if (a := _fast_alpha(o, h)) is not None]
+        for h in (15, 30, 60, 90)
+    }
+    ballots: list[tuple[VerdictOutcome, float]] = []
+    for o in outcomes:
+        for h in FAST_VOTE_ORDER:
+            a = _fast_alpha(o, h)
+            if a is not None:
+                ballots.append((o, a))
+                break
+
+    out = bucket(ballots)
+    out.update(
+        {
+            "by_verdict_level": group("verdict", ballots),
+            "by_source": group("source", ballots),
+            "by_horizon": {h: bucket(rows) for h, rows in by_h.items()},
+        }
+    )
     return out
-
-
-def _fast_alpha(outcome: VerdictOutcome) -> float | None:
-    """Alpha del horizonte fast más corto medido (15 antes que 30, etc.).
-
-    Tolerante a JSON basura: una clave no-dict se salta, no tumba."""
-    results = outcome.fast_results or {}
-    for horizon in sorted((k for k in results if str(k).isdigit()), key=lambda k: int(k)):
-        entry = results[horizon]
-        if not isinstance(entry, dict):
-            continue
-        alpha = entry.get("alpha_pct")
-        if alpha is not None:
-            return float(alpha)
-    return None

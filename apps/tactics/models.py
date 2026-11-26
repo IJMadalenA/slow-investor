@@ -236,6 +236,7 @@ class TradeAutopsy(TimeStampedUUIDModel):
         STOP_ESTRECHO = "stop_estrecho"
         TESIS_ROTA = "tesis_rota"
         CORRECTO = "correcto"
+        TRINQUETE = "trinquete"  # stop sobre la entrada: protegía ganancia, no riesgo
         TP = "tp"  # salida por TP: no hay qué autopsiar
         SIN_BLUEPRINT = "sin_blueprint"
         SIN_DATOS = "sin_datos"  # sin precios suficientes tras el toque
