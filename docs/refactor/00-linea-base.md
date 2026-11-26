@@ -95,7 +95,7 @@ Sobre blueprints con `oco_resolved_at` no nulo:
 ## Entregables
 
 1. `apps/tactics/services/execution_metrics.py`: funciones puras de cálculo sobre ORM. Sin escrituras, sin red (el broker entra por parámetro opcional).
-2. `apps/core/management/commands/tactical_report.py`: imprime el informe en texto; `--days`, `--broker` (lee cuenta real), `--save`.
+2. `apps/tactics/management/commands/tactical_report.py`: imprime el informe en texto; `--days`, `--no-broker` (degrada a `SIN_BROKER`), `--save`.
 3. Sección "Ejecución" en `config/admin_views.py::diagnostico_overview` y su template: los seis bloques en formato compacto.
 4. Test `tests/test_execution_metrics.py`: un blueprint RESTING que llena, uno que no, una salida TP y una SL; verifica fill rate, expectancy y R múltiplo con valores calculados a mano.
 

@@ -18,7 +18,7 @@ El sistema actual es estable y resiliente: stops derivados, OCO, re-escudo, trai
 
 | Etapa | Documento | Depende de | Estado |
 |-------|-----------|------------|--------|
-| 00 | [00-linea-base.md](00-linea-base.md) — medir ocupación, embudo, fills, PnL | — | ⬜ |
+| 00 | [00-linea-base.md](00-linea-base.md) — medir ocupación, embudo, fills, PnL | — | ✅ 2026-11-26 |
 | 01 | [01-breaker-diario.md](01-breaker-diario.md) — halt por pérdida diaria y drawdown | — (paralela) | ⬜ |
 | 02 | [02-decision.md](02-decision.md) — elegir palanca con los datos de 00 | 00 | ⬜ |
 | 03 | [03-ocupacion-capital.md](03-ocupacion-capital.md) — subir exposición | 00, 01, 02 | ⬜ |

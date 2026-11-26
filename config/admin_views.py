@@ -2486,6 +2486,9 @@ def diagnostico_overview(request: HttpRequest) -> HttpResponse:
     from apps.market.services.kronos import kronos_accuracy_report
 
     kronos_acc = kronos_accuracy_report()
+    from apps.tactics.services.execution_metrics import build_report
+
+    execution = build_report(90)
     context = {
         "fast": fast,
         "fast_by_verdict": fast.get("by_verdict_level", {}),
@@ -2494,5 +2497,6 @@ def diagnostico_overview(request: HttpRequest) -> HttpResponse:
         "autopsies": autopsy_rows_for_admin(),
         "kronos": kronos_acc.get("by_horizon", {}),
         "kronos_n": kronos_acc.get("n_forecasts", 0),
+        "execution": execution,
     }
     return render(request, "admin/diagnostico.html", _ctx(request, **context))
