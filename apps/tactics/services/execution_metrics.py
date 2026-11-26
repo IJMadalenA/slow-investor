@@ -195,20 +195,26 @@ def _funnel(days_start: date, bps: list[TradeBlueprint]) -> dict[str, Any]:
 
 def _prices_by_company(
     company_ids: set[Any], start: date, end: date
-) -> dict[Any, list[tuple[date, float]]]:
+) -> dict[Any, list[tuple[date, float, float | None]]]:
+    # El close previo a la creación reconstruye la distancia real de entrada:
+    # entry_price == limit_price en el blueprint, así que restarlos siempre da 0.
     rows = (
         DailyPrice.objects.filter(
             company_id__in=company_ids,
-            trade_date__gt=start,
+            trade_date__gte=start - timedelta(days=10),
             trade_date__lte=end + timedelta(days=30),
             low__isnull=False,
         )
         .order_by("company_id", "trade_date")
-        .values_list("company_id", "trade_date", "low")
+        .values_list("company_id", "trade_date", "low", "close")
     )
-    grouped: dict[Any, list[tuple[date, float]]] = defaultdict(list)
-    for company_id, trade_date, low in rows:
-        grouped[company_id].append((trade_date, float(low)))
+    grouped: dict[Any, list[tuple[date, float, float | None]]] = defaultdict(list)
+    for company_id, trade_date, low, close in rows:
+        if low is None:  # el filtro low__isnull=False lo garantiza; ty no lo sabe
+            continue
+        grouped[company_id].append(
+            (trade_date, float(low), float(close) if close is not None else None)
+        )
     return grouped
 
 
@@ -222,20 +228,23 @@ def _fills(bps: list[TradeBlueprint], start: date, end: date) -> dict[str, Any]:
     evaluable: list[dict[str, Any]] = []
     for bp in resting:
         created = bp.created_at.date()
-        future = [
-            (d, low) for d, low in prices.get(bp.outcome.verdict.company_id, []) if d > created
-        ]
+        series = prices.get(bp.outcome.verdict.company_id, [])
+        future = [(d, low) for d, low, _close in series if d > created]
         if len(future) < 5:
             continue
         limit = float(bp.limit_price)
         cross = [i + 1 for i, (_d, low) in enumerate(future[:10]) if low <= limit]
+        # Cierre previo a la creación = precio de mercado al firmar. entry_price
+        # del blueprint es el propio limit, por eso no sirve como referencia.
+        closes = [close for d, _low, close in series if d <= created and close is not None]
+        market = closes[-1] if closes else float(bp.entry_price)
         evaluable.append(
             {
                 "real": bp.order_status == TradeBlueprint.OrderStatus.FILLED,
                 "sim5": any(low <= limit for _, low in future[:5]),
                 "sim10": bool(cross),
                 "days_to_fill": cross[0] if cross else None,
-                "distance_atr": _ratio(_dec(bp.entry_price) - _dec(bp.limit_price), bp.atr_value),
+                "distance_atr": _ratio(_dec(market) - _dec(bp.limit_price), bp.atr_value),
             }
         )
 

@@ -161,6 +161,23 @@ def test_fill_simulation_gap_and_distance(company: Company) -> None:
     assert fills["median_distance_atr"] == 0.35
 
 
+@pytest.mark.django_db
+def test_fill_distance_uses_market_close_not_entry(company: Company) -> None:
+    created = (NOW - timedelta(days=10)).date()
+    DailyPrice.objects.create(company=company, trade_date=created, low=99.0, close=100.0)
+    for i in range(1, 7):
+        DailyPrice.objects.create(
+            company=company, trade_date=created + timedelta(days=i), low=99.0, close=99.0
+        )
+
+    bp = _bp(_outcome(company), limit_price=D("98.7500"))
+    _age(bp, 10)
+
+    fills = build_report(30, account={"equity": D("10000")})["fills"]
+    # (cierre 100 - límite 98.75) / ATR 2.5 = 0.5; entry_price daría 0.
+    assert fills["median_distance_atr"] == 0.5
+
+
 # --- resultados por causa ---------------------------------------------------
 
 
