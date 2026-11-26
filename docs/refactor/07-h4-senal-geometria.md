@@ -139,3 +139,26 @@ El comando imprime las dos secciones y, con `--save`, escribe el Markdown. Exit 
 | Intrabar ambiguo | SL primero, siempre |
 | 44 trades: rejilla sobreajustada | Split temporal + mínimo n=20 + haircut 0.15R |
 | El filtro aborta por Fair Value desactualizado y no por valoración real | 4A mide el efecto; si el filtro protege, se audita el Tribunal, no el FV |
+
+## Resultados 2026-11-26 (ejecutado)
+
+Informe: `baselines/2026-11-26-h4.md`.
+
+**4A — 496 abortos por valoración** (453 evaluados, 43 sin precio; 247 con ventana corta):
+
+- ret 30d mediana **−1.91%** (ventana completa n=206: −1.91%).
+- MFE 30d **+6.05%**, MAE 30d **−7.63%**; 34.22% tocó +10% en algún momento.
+- Hipotético con geometría base (SL 2×ATR, TP 1.5R): **−0.02R** de expectancy, **−9.22R** total, 30.68% de acierto.
+- Control operado: ret 30d −1.86%, expectancy real **−0.12R**.
+
+Lectura: el filtro **no roba alpha**. Los abortados no superan a los operados (−1.91% vs −1.86%) y, si se hubieran operado con la geometría base, el resultado agregado habría sido negativo (−9.22R). El filtro evita operaciones que tampoco tenían edge.
+
+**4B — 44 fills, rejilla completa:**
+
+- Control de sanidad: real −0.12R vs simulado −0.02R (delta +0.10R, OK).
+- Ninguna celda pasa los cinco filtros (n≥20, acierto≥20%, racha≤10, neta>0, OOS>0).
+- Mejor celda: SL 2×ATR / TP 3R → +0.22R bruto, +0.07R neto, acierto 38.64%, racha 5, **OOS no**.
+
+Lectura: la señal actual no tiene una geometría estable. El geometry-shopping sobre 44 trades produce una celda apenas positiva en muestra completa que no sobrevive al corte temporal.
+
+**Conclusión:** ni el Fair Value ni los stops son el cuello de botella recuperable. El problema es el generador de señal (Tribunal: compra techos y cambios de régimen). La siguiente línea debe atacar régimen/timing de entrada, no la valoración ni la geometría.

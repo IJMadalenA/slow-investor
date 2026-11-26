@@ -25,7 +25,7 @@ El sistema actual es estable y resiliente: stops derivados, OCO, re-escudo, trai
 | 04 | [04-fills-limit.md](04-fills-limit.md) — agresividad del LIMIT | 00, 01, 02 | ❌ descartada (H2) |
 | 05 | [05-compuerta-juez.md](05-compuerta-juez.md) — umbral de la compuerta B | 00, 01, 02 | ❌ descartada (H3) |
 | 06 | [06-validacion.md](06-validacion.md) — 30 días paper contra la línea base | etapa elegida | ⬜ |
-| 07 | [07-h4-senal-geometria.md](07-h4-senal-geometria.md) — muro de valoración y geometría TP/SL | 00, 02 | 🟡 borrador |
+| 07 | [07-h4-senal-geometria.md](07-h4-senal-geometria.md) — muro de valoración y geometría TP/SL | 00, 02 | ✅ 2026-11-26 |
 
 Solo se implementa **una** de las ramas 03/04/05. Las otras dos quedan documentadas como candidatas.
 
