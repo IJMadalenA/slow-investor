@@ -26,10 +26,11 @@ El sistema actual es estable y resiliente: stops derivados, OCO, re-escudo, trai
 | 05 | [05-compuerta-juez.md](05-compuerta-juez.md) — umbral de la compuerta B | 00, 01, 02 | ❌ descartada (H3) |
 | 06 | [06-validacion.md](06-validacion.md) — 30 días paper contra la línea base | etapa elegida | ⬜ |
 | 07 | [07-h4-senal-geometria.md](07-h4-senal-geometria.md) — muro de valoración y geometría TP/SL | 00, 02 | ✅ 2026-11-26 |
+| 08 | [08-h5-regimen-timing.md](08-h5-regimen-timing.md) — régimen y timing de entrada (brief) | 02, 07 | 🟡 brief |
 
 Solo se implementa **una** de las ramas 03/04/05. Las otras dos quedan documentadas como candidatas.
 
-**Cierre 2026-11-26:** 03/04/05 descartadas por datos; la línea H4 (07) cerró sin geometría viable y sin evidencia de que el filtro de valoración robe alpha. La siguiente línea —régimen y timing de entrada— no está abierta.
+**Cierre 2026-11-26:** 03/04/05 descartadas por datos; la línea H4 (07) cerró sin geometría viable y sin evidencia de que el filtro de valoración robe alpha. La siguiente línea —régimen y timing (08)— tiene brief redactado y está pendiente de aprobación; no está abierta.
 
 ## Cómo se ejecuta la etapa 00 (cuando exista)
 
