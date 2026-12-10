@@ -48,6 +48,28 @@ Ingesta de filings SEC, scoring determinista, tribunal multi-agente y medición 
 
 *Fig. 1 — De datos primarios a outcome medido. El retorno del outcome vuelve al scoring y a la memoria del comité.*
 
+## Arquitectura
+
+El sistema se organiza en cuatro capas. La regla es que la lógica de negocio no vive en el workflow, ni en la view, ni en el prompt.
+
+| Capa | Piezas | Frontera |
+|---|---|---|
+| **Clientes** | n8n, agentes MCP, admin de Django | Disparan trabajo; no implementan decisiones. |
+| **Borde** | API Django-Ninja, servidor FastMCP | Serializan, autentican y validan; delegan. |
+| **Dominio** | `apps/*/services/`: fundamentales, Tribunal, tácticas, ballenas, descubrimiento | Lógica pura y testeable, sin saber quién la llama. |
+| **Adaptadores** | openbb, OpenRouter, FinBERT, SearXNG, Alpaca | Aíslan lo externo; el dominio no depende de un proveedor. |
+
+Postgres es la única fuente de verdad. `TribunalVerdict`, `ThesisTransition`, `SystemEvent` e `IngestionRun` forman un ledger append-only: la historia se añade, no se reescribe. n8n puede fallar y reintentar; el comité se invoca por `POST /tribunal/evaluate` y la decisión no está escondida en un nodo. La única mano que registra cartera es la del operador en el admin.
+
+<p align="center">
+  <picture>
+    <source media="(min-width: 1012px)" srcset="./docs/assets/architecture.svg">
+    <img alt="Arquitectura en cuatro capas: n8n, agentes MCP y admin entran por la API Django-Ninja y FastMCP; los servicios puros del dominio usan adaptadores de openbb, OpenRouter, FinBERT y Alpaca; Postgres es la única fuente de verdad" src="./docs/assets/architecture-mobile.svg" width="840">
+  </picture>
+</p>
+
+*Fig. 2 — Arquitectura. Clientes, borde, dominio y adaptadores; Postgres como fuente de verdad. El dominio no depende de n8n, del LLM ni del broker.*
+
 ## El Tribunal
 
 El núcleo no es un prompt largo: son **cinco roles con información distinta** y un Juez que solo entra cuando hay una razón explícita.
@@ -76,7 +98,7 @@ La doctrina es explícita:
   </picture>
 </p>
 
-*Fig. 2 — El Tribunal. Las compuertas A, B y C son la válvula de escape hacia el Juez.*
+*Fig. 3 — El Tribunal. Las compuertas A, B y C son la válvula de escape hacia el Juez.*
 
 ### Escala de veredictos
 
@@ -90,6 +112,28 @@ La doctrina es explícita:
 | `TOXIC` | Quiebra, fraude o single point of failure letal. |
 
 No existe `HOLD`. El sistema está obligado a mojarse.
+
+## Patrones agénticos
+
+El comité no es un prompt con cinco nombres. Es una composición de patrones que limitan lo que un LLM puede hacer y hacen visible el desacuerdo.
+
+| Patrón | Dónde vive | Qué evita |
+|---|---|---|
+| **Fan-out / fan-in** | Quant, Supply y Geo en paralelo; Devil integra | Un único punto de vista. |
+| **Revisión adversarial** | El Devil rechaza por diseño; si hay conflicto factual, dispara C y el Quant responde una vez | Sesgo de confirmación. |
+| **Compuertas de escalada** | A confianza baja, B riesgo de capital, C conflicto Quant-Devil; el Juez solo entra con causa | Coste y latencia sin motivo. |
+| **Memoria + grounding** | Tesis previas y lecciones en los prompts del Devil y del CIO; grounding numérico report-only | Repetir errores e inventar cifras. |
+
+No hay autoaprendizaje que reescriba prompts, umbrales o cartera. La memoria es contexto, no un fine-tune. El grounding check no bloquea el veredicto: deja telemetría para auditar. El sistema propone; el operador decide.
+
+<p align="center">
+  <picture>
+    <source media="(min-width: 1012px)" srcset="./docs/assets/patterns.svg">
+    <img alt="Cuatro patrones agénticos: fan-out/fan-in de Quant, Supply y Geo hacia Devil; revisión adversarial con compuerta C; compuertas A, B y C hacia el Juez; memoria y grounding en el bucle de veredicto y outcome" src="./docs/assets/patterns-mobile.svg" width="840">
+  </picture>
+</p>
+
+*Fig. 4 — Patrones agénticos. Paralelismo, revisión adversarial, compuertas de escalada y memoria con grounding: cuatro límites al LLM, no cuatro adornos.*
 
 ## Qué lo hace distinto
 
@@ -113,6 +157,28 @@ La decisión no termina en el veredicto. La capa táctica convierte una tesis en
 | Alpaca paper | Espejo de posiciones, trailing y órdenes OCO. Opcional; el sistema funciona sin broker. |
 
 El backtest v2 tampoco supera a SPY en ningún tramo. Por eso, desde el **16 de noviembre de 2026**, las compras nuevas están congeladas (`TACTICAL_BUY_PAUSED=true`). Salidas, trailing, sincronización, OCO, ingesta, Tribunal y medición siguen operativos.
+
+## Ciclo de vida de una tesis
+
+Un veredicto es una hipótesis con fecha. El sistema la mide con precios point-in-time y la convierte en una transición de estado, no en una narrativa que se puede reescribir.
+
+| Estado | Criterio | Lectura |
+|---|---|---|
+| `VIGENTE` | Dentro del horizonte de 6 meses y premisas intactas | La tesis sigue viva. |
+| `CUMPLIDA` | El precio cruzó el fair value | Convergencia con el valor intrínseco. |
+| `VENCIDA` | Horizonte superado sin reconocimiento del mercado, fundamentales intactos | El mercado no acompañó; no es lo mismo que estar equivocado. |
+| `INVALIDADA` | Las premisas originales se corrompieron | La tesis se rompió; la lección viaja al siguiente prompt. |
+
+Cada salto se registra en `ThesisTransition` (append-only). El outcome alimenta la memoria del comité y el monitor de prudencia; la siguiente deliberación recibe las lecciones, no una versión editada del pasado. El KPI oficial se mide a 63 sesiones contra SPY; a menor plazo hay ventanas de 15 y 30 sesiones con intervalo de confianza.
+
+<p align="center">
+  <picture>
+    <source media="(min-width: 1012px)" srcset="./docs/assets/lifecycle.svg">
+    <img alt="Ciclo de vida de una tesis: veredicto, outcome point-in-time, ThesisTransition append-only y memoria; estados VIGENTE, CUMPLIDA, VENCIDA e INVALIDADA; KPI a 63 sesiones contra SPY" src="./docs/assets/lifecycle-mobile.svg" width="840">
+  </picture>
+</p>
+
+*Fig. 5 — Ciclo de vida. La tesis se mide, se clasifica y vuelve como memoria; el veredicto no es el final del proceso.*
 
 ## Otras capas
 
