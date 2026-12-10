@@ -115,16 +115,16 @@ No existe `HOLD`. El sistema está obligado a mojarse.
 
 ## Patrones agénticos
 
-El comité no es un prompt con cinco nombres. Es una composición de patrones que limitan lo que un LLM puede hacer y hacen visible el desacuerdo.
+El comité no es un prompt con cinco nombres y un Juez de adorno. Es una composición de patrones que limitan lo que un LLM puede hacer y hacen visible el desacuerdo.
 
 | Patrón | Dónde vive | Qué evita |
 |---|---|---|
-| **Fan-out / fan-in** | Quant, Supply y Geo en paralelo; Devil integra | Un único punto de vista. |
-| **Revisión adversarial** | El Devil rechaza por diseño; si hay conflicto factual, dispara C y el Quant responde una vez | Sesgo de confirmación. |
+| **Fan-out / fan-in** | Quant, Supply y Geo en paralelo; Devil recibe y contrasta | Un único punto de vista. |
+| **Revisión adversarial** | El Devil rechaza por diseño; si hay conflicto factual, dispara C y el Quant replica una vez | Sesgo de confirmación. |
 | **Compuertas de escalada** | A confianza baja, B riesgo de capital, C conflicto Quant-Devil; el Juez solo entra con causa | Coste y latencia sin motivo. |
 | **Memoria + grounding** | Tesis previas y lecciones en los prompts del Devil y del CIO; grounding numérico report-only | Repetir errores e inventar cifras. |
 
-No hay autoaprendizaje que reescriba prompts, umbrales o cartera. La memoria es contexto, no un fine-tune. El grounding check no bloquea el veredicto: deja telemetría para auditar. El sistema propone; el operador decide.
+Los cuatro se encadenan en la misma corrida: el fan-out alimenta al Devil, la compuerta C abre la réplica, el Juez decide y la memoria vuelve al prompt. No hay autoaprendizaje que reescriba prompts, umbrales o cartera. La memoria es contexto, no un fine-tune. El grounding check no bloquea el veredicto: deja telemetría para auditar. El sistema propone; el operador decide.
 
 <p align="center">
   <picture>
