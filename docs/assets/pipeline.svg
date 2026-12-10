@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="840" height="260" viewBox="0 0 840 260" role="img" aria-labelledby="sfc9034f-title sfc9034f-desc" class="sfc9034f-root">
-<title id="sfc9034f-title">Flow diagram</title>
-<desc id="sfc9034f-desc">Flow: feeds to ingest; ingest to Postgres; Postgres to scoring; scoring to Tribunal; Tribunal to tactics; tactics to broker; broker to outcome; outcome to scoring</desc>
+<title id="sfc9034f-title">Pipeline de inversión</title>
+<desc id="sfc9034f-desc">Pipeline: las fuentes SEC y de mercado alimentan la ingesta; Postgres guarda la verdad; el scoring determinista y el Tribunal deciden; la orden pasa a tácticas y broker paper; el outcome vuelve al scoring.</desc>
 <style>.sfc9034f-m{font-family:'JetBrains Mono','SFMono-Regular',Consolas,'Liberation Mono',Menlo,monospace;font-weight:700;letter-spacing:1.2px}.sfc9034f-s{font-family:'Segoe UI',Inter,-apple-system,BlinkMacSystemFont,Helvetica,Arial,sans-serif;font-weight:600}.sfc9034f-b{font-family:'Segoe UI',Inter,-apple-system,BlinkMacSystemFont,Helvetica,Arial,sans-serif;font-weight:800}</style>
 <defs><linearGradient id="sfc9034f-bg" x1="0" y1="0" x2="0.6" y2="1"><stop offset="0" stop-color="#0e1a24"/><stop offset="0.6" stop-color="#0b1012"/></linearGradient><marker id="sfc9034f-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M1 1L7 4L1 7" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></marker></defs>
 <rect x="0.5" y="0.5" width="839" height="259" rx="14" fill="url(#sfc9034f-bg)" stroke="rgba(255,255,255,0.09)"/>

@@ -10,7 +10,7 @@ Markup for every card in readme-pack.json, in pack order. Copy what you need int
 
 <picture>
   <source media="(min-width: 1012px)" srcset="./pipeline.svg">
-  <img alt="Arquitectura: fuentes SEC y de mercado alimentan Postgres, el scoring determinista y el Tribunal; la decisión pasa a tácticas y broker paper, y el outcome vuelve al scoring" src="./pipeline-mobile.svg" width="840">
+  <img alt="Pipeline: fuentes SEC y de mercado alimentan Postgres, el scoring determinista y el Tribunal; la decisión pasa a tácticas y broker paper, y el outcome vuelve al scoring" src="./pipeline-mobile.svg" width="840">
 </picture>
 
 <picture>

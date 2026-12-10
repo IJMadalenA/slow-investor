@@ -32,7 +32,7 @@
       "name": "pipeline",
       "kind": "flow",
       "timing": "medium",
-      "alt": "Arquitectura: fuentes SEC y de mercado alimentan Postgres, el scoring determinista y el Tribunal; la decisión pasa a tácticas y broker paper, y el outcome vuelve al scoring",
+      "alt": "Pipeline: fuentes SEC y de mercado alimentan Postgres, el scoring determinista y el Tribunal; la decisión pasa a tácticas y broker paper, y el outcome vuelve al scoring",
       "data": "feeds -> ingest -> Postgres -> scoring -> Tribunal -> tactics -> broker -> outcome\noutcome -> scoring"
     },
     {

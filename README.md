@@ -42,7 +42,7 @@ Ingesta de filings SEC, scoring determinista, tribunal multi-agente y medición 
 <p align="center">
   <picture>
     <source media="(min-width: 1012px)" srcset="./docs/assets/pipeline.svg">
-    <img alt="Arquitectura: fuentes SEC y de mercado alimentan Postgres, el scoring determinista y el Tribunal; la decisión pasa a tácticas y broker paper, y el outcome vuelve al scoring" src="./docs/assets/pipeline-mobile.svg" width="840">
+    <img alt="Pipeline: fuentes SEC y de mercado alimentan Postgres, el scoring determinista y el Tribunal; la decisión pasa a tácticas y broker paper, y el outcome vuelve al scoring" src="./docs/assets/pipeline-mobile.svg" width="840">
   </picture>
 </p>
 
