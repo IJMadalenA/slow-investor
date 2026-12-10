@@ -1,0 +1,46 @@
+{
+  "theme": "dark",
+  "accent": "#e3b341",
+  "device": "both",
+  "out_dir": ".",
+  "cards": [
+    {
+      "name": "hero",
+      "kind": "hero",
+      "timing": "long",
+      "alt": "slow-investor: motor de inversión deep value con un tribunal multi-agente que mide sus veredictos contra SPY",
+      "data": {
+        "title": "slow-investor",
+        "kicker": "Deep value, medido contra SPY",
+        "taglines": [
+          "Cinco agentes. Un veredicto auditable.",
+          "Cero cifras sin grounding.",
+          "Si no bate a SPY, se congela."
+        ],
+        "status": "research",
+        "meta": "Python · Django · Postgres",
+        "nodes": [
+          "SEC",
+          "XBRL",
+          "n8n",
+          "MCP",
+          "SPY"
+        ]
+      }
+    },
+    {
+      "name": "pipeline",
+      "kind": "flow",
+      "timing": "medium",
+      "alt": "Arquitectura: fuentes SEC y de mercado alimentan Postgres, el scoring determinista y el Tribunal; la decisión pasa a tácticas y broker paper, y el outcome vuelve al scoring",
+      "data": "feeds -> ingest -> Postgres -> scoring -> Tribunal -> tactics -> broker -> outcome\noutcome -> scoring"
+    },
+    {
+      "name": "tribunal",
+      "kind": "flow",
+      "timing": "long",
+      "alt": "Flujo del Tribunal: Quant, Supply y Geo informan al Devil's Advocate, que pasa la tesis al CIO; el Juez emite el veredicto de seis niveles y puede escalar de vuelta al CIO",
+      "data": "Quant, Supply, Geo -> Devil -> CIO -> Judge -> 6 levels\nJudge -> CIO"
+    }
+  ]
+}
