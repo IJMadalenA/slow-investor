@@ -396,6 +396,23 @@ uv run pytest -q
 
 ## Operación y observabilidad
 
+La aplicación se vigila en tres circuitos separados. No comparten el mismo camino: un fallo de n8n no puede tapar una caída de la API, y una alerta de logs no depende de que el workflow de error esté vivo.
+
+<picture>
+    <source media="(min-width: 1012px)" srcset="./docs/assets/monitoring.svg">
+    <img alt="Monitorización en tres circuitos: los logs de los contenedores pasan por Promtail y Loki hasta Grafana, que alimenta los dashboards y las reglas de alerta; la salud se consulta con healthchecks, /health y /health/ingestion; los errores de n8n pasan por el Error Handler a SystemEvent y Telegram" src="./docs/assets/monitoring-mobile.svg" width="840">
+</picture>
+
+*Fig. 6 — Monitorización. Los logs se centralizan en Loki y se consultan en Grafana; la salud se mide con healthchecks y el ledger de ingesta; los errores de n8n se relevan a `SystemEvent` y Telegram.*
+
+| Circuito | Señal | Salida |
+|---|---|---|
+| **Logs** | `stdout/stderr` de los contenedores de compose; Promtail los descubre por `docker.sock` y los etiqueta por servicio y stream. | Loki 3.4 los indexa; Grafana 13.2 sirve los dashboards **Salud de Flujo** y **Logs**. |
+| **Salud** | `GET /health` comprueba la DB; los `healthcheck` de Docker vigilan DB, web, n8n, NLP, Kronos y Loki; `GET /health/ingestion` agrega el ledger. | `depends_on: service_healthy` gatea el arranque de n8n y Grafana; el ledger muestra bloqueos y ventanas de 24h/7d. |
+| **Errores** | El workflow `99 · Permanente · Error Handler` llama a `POST /api/v1/alerts/error`. | `SystemEvent` conserva la auditoría; Telegram recibe el aviso. |
+
+Grafana evalúa el grupo `logs-errors` cada minuto: más de 5 errores reales de Django en 5 minutos, o más de 3 de n8n, sostenidos 2 minutos, disparan el contact point `n8n-relay`; el workflow `11 · 24/7 · Relay Grafana` entrega el aviso por Telegram.
+
 - **Salud de ingesta:** `GET /health/ingestion` agrega `IngestionRun` y ventanas de 24h/7d.
 - **Ledger:** `SystemEvent` registra tesis, scores, errores, propuestas y descubrimientos con `dedup_key`; las condiciones idénticas no re-alertan.
 - **Alertas:** Telegram para el digest diario/semanal, margen, misses del Tribunal y anomalías de cartera.
